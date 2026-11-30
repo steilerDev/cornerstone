@@ -926,28 +926,76 @@ describe('ManagePage (Settings > Project setup)', () => {
       ]);
     });
 
-    it('marks the cost list aria-busy only while the mismatch re-fetch is pending', async () => {
-      const user = userEvent.setup();
-      budgetApi.reorderBudgetCategories.mockRejectedValue(
-        new ApiClientError(409, { code: 'REORDER_SET_MISMATCH', message: 'x' }),
-      );
-      let release: (value: { categories: BudgetCategory[] }) => void = () => {};
-      const held = new Promise<{ categories: BudgetCategory[] }>((resolve) => {
-        release = resolve;
-      });
-      budgetApi.fetchBudgetCategories.mockResolvedValueOnce({ categories: [BUILT_IN, TILES] });
-      budgetApi.fetchBudgetCategories.mockReturnValueOnce(held);
-      await loaded();
-      const costList = () =>
-        within(screen.getByTestId('project-setup-cost-categories')).getByRole('list');
-      expect(costList()).not.toHaveAttribute('aria-busy');
+    it.each([
+      {
+        name: 'cost categories',
+        section: 'project-setup-cost-categories',
+        menu: 'cost-categories-menu-bc-1',
+        action: 'cost-categories-move-down-bc-1',
+        reorder: () => budgetApi.reorderBudgetCategories,
+        hold: (held: Promise<unknown>) =>
+          budgetApi.fetchBudgetCategories
+            .mockResolvedValueOnce({ categories: [BUILT_IN, TILES] })
+            .mockReturnValueOnce(held as Promise<{ categories: BudgetCategory[] }>),
+        fresh: { categories: [TILES, BUILT_IN] },
+      },
+      {
+        name: 'purchase categories',
+        section: 'project-setup-purchase-categories',
+        menu: 'purchase-categories-menu-hic-1',
+        action: 'purchase-categories-move-down-hic-1',
+        reorder: () => householdApi.reorderHouseholdItemCategories,
+        hold: (held: Promise<unknown>) =>
+          householdApi.fetchHouseholdItemCategories
+            .mockResolvedValueOnce({ categories: [FURNITURE, APPLIANCES] })
+            .mockReturnValueOnce(held as Promise<{ categories: HouseholdItemCategoryEntity[] }>),
+        fresh: { categories: [APPLIANCES, FURNITURE] },
+      },
+      {
+        name: 'photo orientations',
+        section: 'project-setup-photo-orientations',
+        menu: 'photo-orientations-menu-or-1',
+        action: 'photo-orientations-move-down-or-1',
+        reorder: () => orientationApi.reorderOrientations,
+        hold: (held: Promise<unknown>) =>
+          orientationApi.fetchOrientations
+            .mockResolvedValueOnce({ orientations: [NORTH, SOUTH] })
+            .mockReturnValueOnce(held as Promise<{ orientations: OrientationResponse[] }>),
+        fresh: { orientations: [SOUTH, NORTH] },
+      },
+    ])(
+      'marks only the $name list aria-busy while its mismatch re-fetch is pending',
+      async ({ section, menu, action, reorder, hold, fresh }) => {
+        const user = userEvent.setup();
+        (reorder() as jest.Mock<(ids: string[]) => Promise<unknown>>).mockRejectedValue(
+          new ApiClientError(409, { code: 'REORDER_SET_MISMATCH', message: 'x' }),
+        );
+        let release: (value: unknown) => void = () => {};
+        hold(
+          new Promise((resolve) => {
+            release = resolve;
+          }),
+        );
+        await loaded();
+        const sections = [
+          'project-setup-cost-categories',
+          'project-setup-purchase-categories',
+          'project-setup-photo-orientations',
+        ];
+        const list = (id: string) => within(screen.getByTestId(id)).getByRole('list');
+        for (const id of sections) expect(list(id)).not.toHaveAttribute('aria-busy');
 
-      await chooseCostAction(user, 'bc-1', 'move-down');
-      await waitFor(() => expect(costList()).toHaveAttribute('aria-busy', 'true'));
+        await user.click(screen.getByTestId(menu));
+        await user.click(await screen.findByTestId(action));
+        await waitFor(() => expect(list(section)).toHaveAttribute('aria-busy', 'true'));
+        for (const id of sections.filter((other) => other !== section)) {
+          expect(list(id)).not.toHaveAttribute('aria-busy');
+        }
 
-      release({ categories: [TILES, BUILT_IN] });
-      await waitFor(() => expect(costList()).not.toHaveAttribute('aria-busy'));
-    });
+        release(fresh);
+        await waitFor(() => expect(list(section)).not.toHaveAttribute('aria-busy'));
+      },
+    );
 
     it('restores the previous order and shows the banner on another failure, without reloading', async () => {
       const user = userEvent.setup();
