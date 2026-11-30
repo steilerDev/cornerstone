@@ -21,6 +21,7 @@ Lessons from the 2026-09-30 `/dependabot` orphan-alert spec:
 - **Re-check the bundled-npm residual on every run.** npm 11.21.1 (2026-10-15) finally bundled fixed brace-expansion, ip-address, undici, http-cache-semantics and postcss-selector-parser. Moving the `npm@` override retired the CLAUDE.md residual.
 
 - **i18next 27 TFunction rejects hand-written callbacks with an optional 2nd param.** `(key, options?: X) => string` fails (no 1-arg tuple in the non-strict overload); `(key) => string`, required-options, `TFunction<string>`, and an overload interface `{ (key: string): string; (key: string, options: X): string }` all pass. Prefer the overload interface: plain test mocks still fit (TFunction is branded). Probe with tsc in a scratch dir symlinked to node_modules. pdfmake 0.3.14 renamed internal `virtualfs` to `sharedVirtualfs`.
+- **A range key spanning two majors silently crosses a major (2026-11-30).** `"undici@>=6.0.0 <7.29.1": "7.29.1"` forced `@actions/http-client` (`undici ^6.23.0`) onto 7.x with no error. When a line gains its own patch, split the key per major (`>=6 <6.x.y`, `>=7 <7.x.y`). Check `npm ls <pkg>` for `overridden` edges whose parent range is another major.
 
 **Why:** these pitfalls turned a "bump 4 transitive deps" task into a cascade across 3 other override entries.
 **How to apply:** in any dependency or Dependabot spec, audit the full `overrides` block, not just the alerted package.
