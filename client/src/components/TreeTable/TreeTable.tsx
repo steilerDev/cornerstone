@@ -79,6 +79,8 @@ export interface TreeTableProps {
   /** Content of the actions cell of a (non-quiet) row. */
   readonly renderActions: (row: TreeTableRow) => ReactNode;
   readonly testIdPrefix: string;
+  /** Marks the tree aria-busy during a silent reload; no visual change. */
+  readonly busy?: boolean;
 }
 
 /**
@@ -98,6 +100,7 @@ export function TreeTable({
   onAnnounce,
   renderActions,
   testIdPrefix,
+  busy,
 }: TreeTableProps) {
   const baseId = useId();
   const wide = useMediaQuery('(min-width: 768px)');
@@ -133,7 +136,7 @@ export function TreeTable({
   };
 
   return (
-    <div className={styles.table}>
+    <div className={styles.table} aria-busy={busy || undefined}>
       <span hidden id={shared.instructionsId}>
         {labels.reorderInstructions}
       </span>

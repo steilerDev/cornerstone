@@ -926,6 +926,29 @@ describe('ManagePage (Settings > Project setup)', () => {
       ]);
     });
 
+    it('marks the cost list aria-busy only while the mismatch re-fetch is pending', async () => {
+      const user = userEvent.setup();
+      budgetApi.reorderBudgetCategories.mockRejectedValue(
+        new ApiClientError(409, { code: 'REORDER_SET_MISMATCH', message: 'x' }),
+      );
+      let release: (value: { categories: BudgetCategory[] }) => void = () => {};
+      const held = new Promise<{ categories: BudgetCategory[] }>((resolve) => {
+        release = resolve;
+      });
+      budgetApi.fetchBudgetCategories.mockResolvedValueOnce({ categories: [BUILT_IN, TILES] });
+      budgetApi.fetchBudgetCategories.mockReturnValueOnce(held);
+      await loaded();
+      const costList = () =>
+        within(screen.getByTestId('project-setup-cost-categories')).getByRole('list');
+      expect(costList()).not.toHaveAttribute('aria-busy');
+
+      await chooseCostAction(user, 'bc-1', 'move-down');
+      await waitFor(() => expect(costList()).toHaveAttribute('aria-busy', 'true'));
+
+      release({ categories: [TILES, BUILT_IN] });
+      await waitFor(() => expect(costList()).not.toHaveAttribute('aria-busy'));
+    });
+
     it('restores the previous order and shows the banner on another failure, without reloading', async () => {
       const user = userEvent.setup();
       budgetApi.reorderBudgetCategories.mockRejectedValue(

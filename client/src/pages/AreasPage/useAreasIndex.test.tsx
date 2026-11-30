@@ -316,4 +316,115 @@ describe('useAreasIndex', () => {
       expect(result.current.areas).toEqual(TREE);
     });
   });
+
+  describe('refreshing', () => {
+    const UNDO = { token: 'undo-r', expiresAt: '2026-01-01T00:00:30.000Z' };
+
+    async function readyHook() {
+      mockFetchAreasWithCounts.mockResolvedValueOnce(TREE);
+      const view = renderHook(() => useAreasIndex());
+      await waitFor(() => expect(view.result.current.status).toBe('ready'));
+      return view;
+    }
+
+    it('is false during the initial load and after it', async () => {
+      const pending = deferred<AreaWithCounts[]>();
+      mockFetchAreasWithCounts.mockReturnValueOnce(pending.promise);
+      const { result } = renderHook(() => useAreasIndex());
+      expect(result.current.status).toBe('loading');
+      expect(result.current.refreshing).toBe(false);
+
+      await act(async () => {
+        pending.resolve(TREE);
+      });
+      await waitFor(() => expect(result.current.status).toBe('ready'));
+      expect(result.current.refreshing).toBe(false);
+    });
+
+    it('is false during retry()', async () => {
+      mockFetchAreasWithCounts.mockRejectedValueOnce(new Error('offline'));
+      const { result } = renderHook(() => useAreasIndex());
+      await waitFor(() => expect(result.current.status).toBe('error'));
+
+      const pending = deferred<AreaWithCounts[]>();
+      mockFetchAreasWithCounts.mockReturnValueOnce(pending.promise);
+      act(() => result.current.retry());
+      expect(result.current.status).toBe('loading');
+      expect(result.current.refreshing).toBe(false);
+
+      await act(async () => {
+        pending.resolve(TREE);
+      });
+      await waitFor(() => expect(result.current.status).toBe('ready'));
+      expect(result.current.refreshing).toBe(false);
+    });
+
+    it('is true while the refetch after remove() is pending, false once it resolves', async () => {
+      const { result } = await readyHook();
+      const pending = deferred<AreaWithCounts[]>();
+      mockDeleteArea.mockResolvedValueOnce({ undo: UNDO });
+      mockFetchAreasWithCounts.mockReturnValueOnce(pending.promise);
+
+      let removal: Promise<unknown> = Promise.resolve();
+      act(() => {
+        removal = result.current.remove('b');
+      });
+      await waitFor(() => expect(result.current.refreshing).toBe(true));
+
+      await act(async () => {
+        pending.resolve([TREE[0]!]);
+        await removal;
+      });
+      expect(result.current.refreshing).toBe(false);
+    });
+
+    it('is false again after the refetch rejects', async () => {
+      const { result } = await readyHook();
+      const pending = deferred<AreaWithCounts[]>();
+      mockDeleteArea.mockResolvedValueOnce({ undo: UNDO });
+      mockFetchAreasWithCounts.mockReturnValueOnce(pending.promise);
+
+      let removal: Promise<unknown> = Promise.resolve();
+      act(() => {
+        removal = result.current.remove('b');
+      });
+      await waitFor(() => expect(result.current.refreshing).toBe(true));
+
+      await act(async () => {
+        pending.reject(new Error('offline'));
+        await removal;
+      });
+      expect(result.current.refreshing).toBe(false);
+      expect(result.current.status).toBe('ready');
+    });
+
+    it('stays true until both of two overlapping refetches settle', async () => {
+      const { result } = await readyHook();
+      const first = deferred<AreaWithCounts[]>();
+      const second = deferred<AreaWithCounts[]>();
+      mockFetchAreasWithCounts
+        .mockReturnValueOnce(first.promise)
+        .mockReturnValueOnce(second.promise);
+
+      let p1: Promise<unknown> = Promise.resolve();
+      let p2: Promise<unknown> = Promise.resolve();
+      act(() => {
+        p1 = result.current.refetch();
+        p2 = result.current.refetch();
+      });
+      await waitFor(() => expect(result.current.refreshing).toBe(true));
+
+      await act(async () => {
+        second.resolve([TREE[0]!]);
+        await p2;
+      });
+      expect(result.current.refreshing).toBe(true);
+
+      await act(async () => {
+        first.resolve(TREE);
+        await p1;
+      });
+      expect(result.current.refreshing).toBe(false);
+    });
+  });
 });

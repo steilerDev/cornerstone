@@ -205,6 +205,74 @@ describe('useReferenceListData', () => {
     expect(view.result.current.status).toBe('ready');
   });
 
+  describe('refreshing', () => {
+    const mismatch = () => new ApiClientError(409, { code: 'REORDER_SET_MISMATCH', message: 'x' });
+
+    it('is false after the initial load', async () => {
+      const view = await ready();
+      expect(view.result.current.refreshing).toBe(false);
+    });
+
+    it('is true while the mismatch re-fetch is pending and false after it succeeds', async () => {
+      const view = await ready();
+      const pending = deferred<Row[]>();
+      adapter.reorder.mockRejectedValue(mismatch());
+      adapter.list.mockReturnValueOnce(pending.promise);
+
+      let outcome: Promise<unknown> = Promise.resolve();
+      act(() => {
+        outcome = view.result.current.reorder(['c', 'b', 'a']).catch(() => undefined);
+      });
+      await waitFor(() => expect(view.result.current.refreshing).toBe(true));
+      expect(view.result.current.status).toBe('ready');
+
+      await act(async () => {
+        pending.resolve([C, A]);
+        await outcome;
+      });
+      expect(view.result.current.refreshing).toBe(false);
+      expect(view.result.current.rows).toEqual([C, A]);
+    });
+
+    it('goes back to false after the mismatch re-fetch fails', async () => {
+      const view = await ready();
+      const pending = deferred<Row[]>();
+      adapter.reorder.mockRejectedValue(mismatch());
+      adapter.list.mockReturnValueOnce(pending.promise);
+
+      let outcome: Promise<unknown> = Promise.resolve();
+      act(() => {
+        outcome = view.result.current.reorder(['c', 'b', 'a']).catch(() => undefined);
+      });
+      await waitFor(() => expect(view.result.current.refreshing).toBe(true));
+
+      await act(async () => {
+        pending.reject(new Error('offline'));
+        await outcome;
+      });
+      expect(view.result.current.refreshing).toBe(false);
+      expect(view.result.current.rows).toEqual([A, B, C]);
+    });
+
+    it('stays false for a normal reorder', async () => {
+      const view = await ready();
+      const pending = deferred<Row[]>();
+      adapter.reorder.mockReturnValue(pending.promise);
+
+      let outcome: Promise<unknown> = Promise.resolve();
+      act(() => {
+        outcome = view.result.current.reorder(['c', 'b', 'a']);
+      });
+      expect(view.result.current.refreshing).toBe(false);
+
+      await act(async () => {
+        pending.resolve([C, B, A]);
+        await outcome;
+      });
+      expect(view.result.current.refreshing).toBe(false);
+    });
+  });
+
   it('does not reload for an ordinary conflict code', async () => {
     const view = await ready();
     adapter.reorder.mockRejectedValue(new ApiClientError(409, { code: 'CONFLICT', message: 'x' }));

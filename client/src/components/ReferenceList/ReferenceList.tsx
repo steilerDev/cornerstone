@@ -95,6 +95,8 @@ export interface ReferenceListProps {
   readonly deleteImpactType?: DeleteImpactEntityType;
   /** Page-level polite announcement (added, saved, deleted, reorder positions). */
   readonly onAnnounce: (message: string) => void;
+  /** True while a silent re-fetch runs; marks the list aria-busy. */
+  readonly refreshing?: boolean;
 }
 
 type DialogState = { readonly mode: 'new' } | { readonly mode: 'edit'; readonly id: string };
@@ -136,6 +138,7 @@ export function ReferenceList({
   onReorder,
   deleteImpactType,
   onAnnounce,
+  refreshing,
 }: ReferenceListProps) {
   const { t } = useTranslation('common');
   const { t: tErrors } = useTranslation('errors');
@@ -386,6 +389,7 @@ export function ReferenceList({
         {!matchesNothing && (
           <ul
             ref={listRef}
+            aria-busy={refreshing || undefined}
             className={styles.list}
             aria-label={labels.title}
             data-has-color={fields.color ? 'true' : undefined}

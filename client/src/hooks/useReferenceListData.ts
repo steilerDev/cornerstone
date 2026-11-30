@@ -14,6 +14,8 @@ export type ReferenceListStatus = 'loading' | 'error' | 'ready';
 export interface UseReferenceListDataResult<Row, Create, Update> {
   readonly rows: readonly Row[];
   readonly status: ReferenceListStatus;
+  /** True while a silent re-fetch runs (never during the initial load). */
+  readonly refreshing: boolean;
   /** Re-runs the initial load. */
   readonly retry: () => void;
   /** Appends the returned row. */
@@ -40,6 +42,7 @@ export function useReferenceListData<Row extends { id: string }, Create, Update>
   const [rows, setRows] = useState<readonly Row[]>([]);
   const [status, setStatus] = useState<ReferenceListStatus>('loading');
   const [attempt, setAttempt] = useState(0);
+  const [refreshing, setRefreshing] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -105,10 +108,13 @@ export function useReferenceListData<Row extends { id: string }, Create, Update>
       } catch (err) {
         setRows(previous);
         if (err instanceof ApiClientError && err.error.code === 'REORDER_SET_MISMATCH') {
+          setRefreshing(true);
           try {
             setRows(await adapter.list());
           } catch {
             // Keep the restored rows; the caller's banner already says the move failed.
+          } finally {
+            setRefreshing(false);
           }
         }
         throw err;
@@ -117,5 +123,5 @@ export function useReferenceListData<Row extends { id: string }, Create, Update>
     [adapter, rows],
   );
 
-  return { rows, status, retry, create, update, remove, reorder };
+  return { rows, status, refreshing, retry, create, update, remove, reorder };
 }

@@ -7,6 +7,8 @@ export type AreasIndexStatus = 'loading' | 'error' | 'ready';
 export interface UseAreasIndexResult {
   readonly areas: readonly AreaWithCounts[];
   readonly status: AreasIndexStatus;
+  /** True while a silent reload runs (never during the initial load or retry). */
+  readonly refreshing: boolean;
   /** After a load error: back to the loading state, then load again. */
   readonly retry: () => void;
   /**
@@ -29,6 +31,7 @@ export function useAreasIndex(): UseAreasIndexResult {
   const [status, setStatus] = useState<AreasIndexStatus>('loading');
   const areasRef = useRef<readonly AreaWithCounts[]>([]);
   const sequenceRef = useRef(0);
+  const [inFlight, setInFlight] = useState(0);
 
   const commit = useCallback((next: readonly AreaWithCounts[]) => {
     areasRef.current = next;
@@ -37,6 +40,7 @@ export function useAreasIndex(): UseAreasIndexResult {
 
   const refetch = useCallback(async (): Promise<readonly AreaWithCounts[] | null> => {
     const sequence = ++sequenceRef.current;
+    setInFlight((n) => n + 1);
     try {
       const loaded = await fetchAreasWithCounts();
       if (sequence !== sequenceRef.current) return null;
@@ -47,6 +51,8 @@ export function useAreasIndex(): UseAreasIndexResult {
       if (sequence !== sequenceRef.current) return null;
       setStatus((previous) => (previous === 'ready' ? 'ready' : 'error'));
       return null;
+    } finally {
+      setInFlight((n) => n - 1);
     }
   }, [commit]);
 
@@ -93,5 +99,7 @@ export function useAreasIndex(): UseAreasIndexResult {
     [refetch],
   );
 
-  return { areas, status, retry, refetch, reorder, remove };
+  const refreshing = status === 'ready' && inFlight > 0;
+
+  return { areas, status, refreshing, retry, refetch, reorder, remove };
 }

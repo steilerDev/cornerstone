@@ -80,7 +80,7 @@ export function AreasPage() {
   const title = tCommon('navigation.areas');
   useDocumentTitle(title);
 
-  const { areas, status, retry, refetch, reorder, remove } = useAreasIndex();
+  const { areas, status, refreshing, retry, refetch, reorder, remove } = useAreasIndex();
   const { showUndoToast } = useToast();
   const { formatCurrency } = useFormatters();
   const originState = useOriginState();
@@ -534,6 +534,7 @@ export function AreasPage() {
           </div>
         ) : (
           <TreeTable
+            busy={refreshing}
             rows={tableRows}
             columns={columns}
             labels={labels}

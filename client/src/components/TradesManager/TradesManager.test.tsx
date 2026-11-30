@@ -236,8 +236,13 @@ describe('TradesManager', () => {
       hook.isLoading = true;
       hook.isInitialLoading = false;
       renderManager();
-      expect(screen.getByRole('list', { name: 'Trades' })).toBeInTheDocument();
+      expect(screen.getByRole('list', { name: 'Trades' })).toHaveAttribute('aria-busy', 'true');
       expect(screen.queryByRole('status', { name: /loading/i })).toBeNull();
+    });
+
+    it('has no aria-busy when idle', () => {
+      renderManager();
+      expect(screen.getByRole('list', { name: 'Trades' })).not.toHaveAttribute('aria-busy');
     });
 
     it('shows a load error with Try again, which refetches', async () => {

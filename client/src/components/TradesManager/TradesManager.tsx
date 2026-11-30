@@ -83,6 +83,7 @@ export function TradesManager({
 
   const {
     trades,
+    isLoading,
     isInitialLoading,
     error: loadError,
     refetch,
@@ -351,7 +352,11 @@ export function TradesManager({
     }
     if (sorted.length === 0) return <p className={styles.empty}>{t('tradesManager.empty')}</p>;
     return (
-      <ul className={styles.list} aria-label={t('tradesManager.listLabel')}>
+      <ul
+        className={styles.list}
+        aria-label={t('tradesManager.listLabel')}
+        aria-busy={(isLoading && !isInitialLoading) || undefined}
+      >
         {sorted.map((trade) => {
           const name = displayName(trade);
           const editing = editingId === trade.id;

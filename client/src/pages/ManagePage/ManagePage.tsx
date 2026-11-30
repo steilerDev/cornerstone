@@ -105,6 +105,7 @@ export function ManagePage() {
           renderForm={(request) => <CostCategoryForm request={request} />}
           items={costItems}
           status={costCategories.status}
+          refreshing={costCategories.refreshing}
           onRetry={costCategories.retry}
           onCreate={costCategories.create}
           onUpdate={costCategories.update}
@@ -141,6 +142,7 @@ export function ManagePage() {
           renderForm={(request) => <PurchaseCategoryForm request={request} />}
           items={purchaseItems}
           status={purchaseCategories.status}
+          refreshing={purchaseCategories.refreshing}
           onRetry={purchaseCategories.retry}
           onCreate={purchaseCategories.create}
           onUpdate={purchaseCategories.update}
@@ -176,6 +178,7 @@ export function ManagePage() {
           renderForm={(request) => <OrientationForm request={request} />}
           items={orientationItems}
           status={orientations.status}
+          refreshing={orientations.refreshing}
           onRetry={orientations.retry}
           onCreate={orientations.create}
           onUpdate={orientations.update}
