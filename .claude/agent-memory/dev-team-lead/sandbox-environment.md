@@ -119,7 +119,7 @@ The `wiki/` submodule checkout starts in detached HEAD (matching `origin/master`
 
 ```bash
 cd wiki && git checkout -B master origin/master   # exit detached HEAD, keep working-tree changes
-git config user.name "Frank Steiler" && git config user.email "frank@steiler.dev"  # mirror main repo's local config
+git config user.name "$(git -C .. config user.name)" && git config user.email "$(git -C .. config user.email)"  # mirror main repo's local config (never write the values into a file)
 git add <file> && git commit -m "..." && git push origin master
 ```
 

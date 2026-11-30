@@ -95,3 +95,4 @@ You operate in three modes: `[MODE: spec]`, `[MODE: review]`, `[MODE: commit]`. 
 - [Lint rule specs](lint-rule-specs.md) — probe selectors on the tree first, flat-config array replacement, message-tagged probe tests, × in À-ÿ, Refs for closed issues
 - [Accessibility pass specs](accessibility-pass-specs.md) — translucent focus variants, drop-shadow spread, output=status, a11y-name churn, no fragment skip link, control-border token
 - [Wiki final-pass specs](wiki-final-pass-specs.md) — stale stage counts, unbuilt "Planned" contracts, anchor renames, scanner false positives, detached wiki HEAD
+- [Clean-repo sweep specs](clean-repo-sweep-specs.md) — scan recipe for repo/issues/PRs, memory-file identities, scanner-safe fake addresses, `[]` not deleted allowances
