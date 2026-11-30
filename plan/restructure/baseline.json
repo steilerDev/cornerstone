@@ -212,7 +212,7 @@
     "windowConfirm": 0,
     "handRolledDialogs": 0
   },
-  "allowedAdditions": { "sharedComponents": ["UndoToast"] },
+  "allowedAdditions": { "sharedComponents": [] },
   "audited": {
     "createPatterns": {
       "count": 11,
