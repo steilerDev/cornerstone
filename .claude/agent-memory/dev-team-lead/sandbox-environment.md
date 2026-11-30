@@ -123,6 +123,8 @@ git config user.name "$(git -C .. config user.name)" && git config user.email "$
 git add <file> && git commit -m "..." && git push origin master
 ```
 
+If the parent repo has no `user.name`/`user.email` in git config (empty result → "empty ident name"), take them from its last commit instead: `git config user.name "$(git -C .. log -1 --format=%an)"` and `--format=%ae` for the email; never write the values into a file.
+
 Then `git add wiki` in the main repo to stage the submodule pointer bump alongside the rest of the commit.
 
 ## gh GraphQL rate limit: create PRs via REST
