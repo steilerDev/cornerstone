@@ -16,7 +16,7 @@ The worktree sandbox frequently has corrupted packages. Common symptoms and fixe
 - **saxes fails**: Copy `node_modules/saxes` from main project.
 - **Pattern**: `cp -r /path/to/main/node_modules/<package> /path/to/worktree/node_modules/<package>`
 
-The main project is always at `/Users/franksteiler/Documents/Sandboxes/cornerstone/`.
+The main project is the base checkout (`<repo-root>`, the parent of `.claude/worktrees/`); derive it with `git rev-parse --path-format=absolute --git-common-dir` (strip `/.git`), never hard-code a home-directory path.
 
 **Worktree has no `node_modules` at all** (not corruption, just missing): symlinking the whole
 directory works for spot-checking lint/tests during `[MODE: review]`: `ln -s /path/to/main/node_modules node_modules`

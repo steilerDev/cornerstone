@@ -15,3 +15,9 @@ wiki prose (seen on #2229):
 **Why:** the scan must be clean before an EPIC-21 wiki push; rewording is cheaper than arguing it.
 **How to apply:** scan the `git diff` of every wiki/plan change (write the diff to a /tmp file first;
 the worktree guard refuses `git -C … | …` pipes), and reword these patterns rather than ignore them.
+
+## False negatives (scanner-blind)
+
+- Absolute home-dir paths embed the owner's username (a joined personal name); no generic pattern
+  catches them. In clean-repo reviews, `git grep -nIi <local username>` across `.claude/agent-memory`
+  (PR #2383 found 4 left after a git-identity sweep).
