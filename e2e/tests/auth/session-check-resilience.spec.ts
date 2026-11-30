@@ -41,6 +41,12 @@ async function delaySessionCheck(page: Page): Promise<void> {
   });
 }
 
+declare global {
+  interface Window {
+    __r1BeforeReload?: boolean;
+  }
+}
+
 test.describe('Session check resilience', () => {
   test.beforeEach(() => {
     test.skip(test.info().project.name !== 'desktop', 'logic is viewport independent');
@@ -78,12 +84,16 @@ test.describe('Session check resilience', () => {
         ).toBeVisible();
       }
 
-      // Double reload: the first reload is cancelled by the second while its check is in flight
-      // Both reloads tolerate a cancelled navigation: since Playwright 1.65 the second one can
-      // reject with "Not attached to an active page" while the first is torn down. The URL and
-      // heading assertions below are what prove the session survived.
+      // Double reload: the first reload is cancelled by the second while its check is in flight.
+      // A marker on the current document proves a NEW document loaded: since Playwright 1.65 the
+      // second reload can reject with "Not attached to an active page", and the old document
+      // would still pass the URL and heading assertions until its delayed /login redirect.
+      await page.evaluate(() => {
+        window.__r1BeforeReload = true;
+      });
       await page.reload({ waitUntil: 'commit' }).catch(() => undefined);
       await page.reload().catch(() => undefined);
+      await page.waitForFunction(() => !window.__r1BeforeReload);
       await expect(page).toHaveURL(ROUTES.budget);
       await expect(page).not.toHaveURL(/\/login/);
       await expect(
