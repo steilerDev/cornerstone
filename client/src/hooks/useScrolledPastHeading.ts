@@ -39,19 +39,16 @@ export function useScrolledPastHeading(
       setShown({ key: resetKey, title });
     };
 
-    const attach = () => {
+    // Finds the current h1 and (re)observes it. Returns true when the shown title may have
+    // changed and must be published; never publishes itself, so the first run in the effect
+    // sets no state (nothing is shown yet, so there is nothing to publish).
+    const attach = (): boolean => {
       const next = main.querySelector('h1');
-      if (next === heading) {
-        if (scrolledPast) publish();
-        return;
-      }
+      if (next === heading) return scrolledPast;
       intersection?.disconnect();
       heading = next;
       scrolledPast = false;
-      if (!heading) {
-        publish();
-        return;
-      }
+      if (!heading) return true;
       const height = Math.round(header.getBoundingClientRect().height);
       intersection = new IntersectionObserver(
         (entries) => {
@@ -64,10 +61,13 @@ export function useScrolledPastHeading(
         { rootMargin: `-${height}px 0px 0px 0px`, threshold: 0 },
       );
       intersection.observe(heading);
+      return false;
     };
 
     attach();
-    const mutations = new MutationObserver(attach);
+    const mutations = new MutationObserver(() => {
+      if (attach()) publish();
+    });
     mutations.observe(main, { childList: true, subtree: true, characterData: true });
 
     return () => {

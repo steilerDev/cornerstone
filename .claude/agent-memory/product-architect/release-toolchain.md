@@ -71,3 +71,12 @@ the preset into a throwaway `/tmp` prefix, then run that binary with **cwd = the
 `GITHUB_EVENT_NAME=push`, `GITHUB_REF=refs/heads/beta` and a token so `env-ci` resolves the branch
 and `verifyConditions` passes — otherwise `--branches <name>` is rejected for a branch that does
 not exist on the remote, and the run never reaches `generateNotes`.
+
+## semantic-release v26 hold (PR #2384, 2026-11-30)
+
+semantic-release 26 and `@semantic-release/core` require Node `>=26.13`, so the Docker `npm ci --engine-strict`
+fails with EBADENGINE. Held at 25.0.9 via a dependabot.yml semver-major ignore; lift it when the repo moves to
+Node >=26.13. The ccc v9 hold depends on it: release-notes-generator@15 (writer@9) ships only with v26.
+**Why:** a group bump can carry an engine floor above our Node major; CI on `.nvmrc` 24 only catches it in Docker.
+**How to apply:** on every dev-group fix, check `engines.node` of changed packages against the root floor
+(script over `package-lock.json` `packages[*].engines.node` with `semver.satisfies`).

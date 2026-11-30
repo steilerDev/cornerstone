@@ -308,7 +308,6 @@ export function ReportWizardPage() {
       guardedUpdate(() => {
         const requestId = nextRequestId();
         // Also reached from the deep-link effect; the flag must clear in the same batch as SELECT_SOURCE.
-        // eslint-disable-next-line @eslint-react/set-state-in-effect
         setPresetSourceMissing(false);
         dispatch({ type: 'SELECT_SOURCE', payload: { sourceId: sid, requestId } });
 
