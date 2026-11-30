@@ -45,67 +45,68 @@ import { FinancingPage } from '../../pages/FinancingPage.js';
 import { API } from '../../fixtures/testData.js';
 
 test.describe('Financing: cards', { tag: '@responsive' }, () => {
-  test('F1: a loan card shows type, status, rate, the five figures and Ready to submit', async ({
-    page,
-    testPrefix,
-  }) => {
-    const cleanup = newCleanup();
-    try {
-      const financing = new FinancingPage(page);
-      const name = `${testPrefix} F1 Loan`;
-      const sourceId = await createSource(page, cleanup, {
-        name,
-        totalAmount: 100000,
-        interestRate: 3.5,
-      });
-      // One paid, not yet submitted invoice on the loan: it is ready to submit
-      const vendorId = await createVendor(page, cleanup, `${testPrefix} F1 Company`);
-      const taskId = await createTask(page, cleanup, `${testPrefix} F1 Task`);
-      const invoice = await createInvoice(page, cleanup, vendorId, {
-        amount: 500,
-        status: 'paid',
-        invoiceNumber: `${testPrefix}-F1`,
-      });
-      await createLinkedCostLine(page, invoice.id, {
-        kind: 'work_item',
-        hostId: taskId,
-        budgetSourceId: sourceId,
-        description: 'F1 line',
-        plannedAmount: 500,
-        itemizedAmount: 500,
-      });
+  test(
+    'F1: a loan card shows type, status, rate, the five figures and Ready to submit',
+    { tag: '@smoke' },
+    async ({ page, testPrefix }) => {
+      const cleanup = newCleanup();
+      try {
+        const financing = new FinancingPage(page);
+        const name = `${testPrefix} F1 Loan`;
+        const sourceId = await createSource(page, cleanup, {
+          name,
+          totalAmount: 100000,
+          interestRate: 3.5,
+        });
+        // One paid, not yet submitted invoice on the loan: it is ready to submit
+        const vendorId = await createVendor(page, cleanup, `${testPrefix} F1 Company`);
+        const taskId = await createTask(page, cleanup, `${testPrefix} F1 Task`);
+        const invoice = await createInvoice(page, cleanup, vendorId, {
+          amount: 500,
+          status: 'paid',
+          invoiceNumber: `${testPrefix}-F1`,
+        });
+        await createLinkedCostLine(page, invoice.id, {
+          kind: 'work_item',
+          hostId: taskId,
+          budgetSourceId: sourceId,
+          description: 'F1 line',
+          plannedAmount: 500,
+          itemizedAmount: 500,
+        });
 
-      await financing.goto();
-      const card = financing.sourceCard(sourceId);
-      await expect(card).toBeVisible();
-      await expect(card.getByRole('heading', { level: 3 })).toHaveText(name);
-      await expect(card).toContainText('Bank loan');
-      await expect(card).toContainText('Active');
-      await expect(card).toContainText('3.50%');
-      for (const label of ['Amount', 'Paid']) {
-        await expect(
-          card.locator('dt').filter({ hasText: new RegExp(`^${label}$`) }),
-        ).toBeVisible();
-      }
-      // Hinted labels hold an always-in-DOM tooltip bubble, so their <dt> text is not just the label.
-      for (const label of ['Allocated', 'Submitted', 'Unallocated']) {
-        await expect(financing.termHint(sourceId, label)).toBeVisible();
-      }
+        await financing.goto();
+        const card = financing.sourceCard(sourceId);
+        await expect(card).toBeVisible();
+        await expect(card.getByRole('heading', { level: 3 })).toHaveText(name);
+        await expect(card).toContainText('Bank loan');
+        await expect(card).toContainText('Active');
+        await expect(card).toContainText('3.50%');
+        for (const label of ['Amount', 'Paid']) {
+          await expect(
+            card.locator('dt').filter({ hasText: new RegExp(`^${label}$`) }),
+          ).toBeVisible();
+        }
+        // Hinted labels hold an always-in-DOM tooltip bubble, so their <dt> text is not just the label.
+        for (const label of ['Allocated', 'Submitted', 'Unallocated']) {
+          await expect(financing.termHint(sourceId, label)).toBeVisible();
+        }
 
-      // Ready to submit n · amount: the money service's answer
-      const api = (await readFinancing(page)).sources.find((source) => source.id === sourceId)!;
-      await expect(card).toContainText('Ready to submit');
-      await expect(financing.readyCount(sourceId)).toHaveText(String(api.readyToSubmit.count));
-      expect(api.readyToSubmit.count).toBeGreaterThan(0);
-      await expect(financing.readyAmount(sourceId)).toContainText(
-        (api.readyToSubmit.amount / 1).toFixed(2).replace(/\.00$/, ''),
-      );
-      // Not over-allocated: no note, no overflow
-      await expect(financing.overAllocatedNote(sourceId)).toHaveCount(0);
-    } finally {
-      await runCleanup(cleanup);
-    }
-  });
+        // Ready to submit n · amount: the money service's answer
+        const api = (await readFinancing(page)).sources.find((source) => source.id === sourceId)!;
+        await expect(card).toContainText('Ready to submit');
+        await expect(financing.readyCount(sourceId)).toHaveText(String(api.readyToSubmit.count));
+        expect(api.readyToSubmit.count).toBeGreaterThan(0);
+        await expect(financing.readyAmount(sourceId)).toContainText(
+          (api.readyToSubmit.amount / 1).toFixed(2).replace(/\.00$/, ''),
+        );
+        // Not over-allocated: no note, no overflow
+        await expect(financing.overAllocatedNote(sourceId)).toHaveCount(0);
+      } finally {
+        await runCleanup(cleanup);
+      }
+    },
+  );
 
   test('F1: an over-allocated source shows a negative Unallocated, the note and a drawn overflow', async ({
     page,

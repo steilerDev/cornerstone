@@ -79,8 +79,11 @@ test.describe('Session check resilience', () => {
       }
 
       // Double reload: the first reload is cancelled by the second while its check is in flight
+      // Both reloads tolerate a cancelled navigation: since Playwright 1.65 the second one can
+      // reject with "Not attached to an active page" while the first is torn down. The URL and
+      // heading assertions below are what prove the session survived.
       await page.reload({ waitUntil: 'commit' }).catch(() => undefined);
-      await page.reload();
+      await page.reload().catch(() => undefined);
       await expect(page).toHaveURL(ROUTES.budget);
       await expect(page).not.toHaveURL(/\/login/);
       await expect(
