@@ -110,23 +110,25 @@ test.describe('New menu (#2212)', { tag: '@responsive' }, () => {
       );
     });
 
-    test('N1: rows are Diary entry, Task, Purchase, Invoice, Offer, Company, Milestone', async ({
-      page,
-    }) => {
-      const createMenu = new CreateMenu(page);
-      await page.goto(ROUTES.home);
+    test(
+      'N1: rows are Diary entry, Task, Purchase, Invoice, Offer, Company, Milestone',
+      { tag: '@smoke' },
+      async ({ page }) => {
+        const createMenu = new CreateMenu(page);
+        await page.goto(ROUTES.home);
 
-      await expect(createMenu.trigger).toHaveAttribute('aria-haspopup', 'menu');
-      await expect(createMenu.trigger).toHaveAttribute('aria-expanded', 'false');
-      await createMenu.open();
-      await expect(createMenu.trigger).toHaveAttribute('aria-expanded', 'true');
+        await expect(createMenu.trigger).toHaveAttribute('aria-haspopup', 'menu');
+        await expect(createMenu.trigger).toHaveAttribute('aria-expanded', 'false');
+        await createMenu.open();
+        await expect(createMenu.trigger).toHaveAttribute('aria-expanded', 'true');
 
-      await expect(createMenu.rows()).toHaveText(GENERAL_LABELS);
-      await expect(createMenu.rows()).toHaveCount(GENERAL_CREATE_ENTRIES.length);
-      for (const id of MONEY_CREATE_ENTRIES) {
-        await expect(createMenu.row(id)).toHaveCount(0);
-      }
-    });
+        await expect(createMenu.rows()).toHaveText(GENERAL_LABELS);
+        await expect(createMenu.rows()).toHaveCount(GENERAL_CREATE_ENTRIES.length);
+        for (const id of MONEY_CREATE_ENTRIES) {
+          await expect(createMenu.row(id)).toHaveCount(0);
+        }
+      },
+    );
 
     test('N1: Money pages add a separator, Funding source and Grant', async ({ page }) => {
       const createMenu = new CreateMenu(page);

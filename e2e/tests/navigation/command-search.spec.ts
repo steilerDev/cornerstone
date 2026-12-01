@@ -279,47 +279,48 @@ test.describe('Command search', () => {
     await expect(page.getByRole('heading', { level: 1, name, exact: true })).toBeVisible();
   });
 
-  test('S6: arrows move the active row, Enter opens the company, Back returns', async ({
-    page,
-    testPrefix,
-  }) => {
-    const tag = newTag(testPrefix);
-    await seedCompany(page, `Grüner Testbau ${tag} A`);
-    await seedCompany(page, `Grüner Testbau ${tag} B`);
+  test(
+    'S6: arrows move the active row, Enter opens the company, Back returns',
+    { tag: '@smoke' },
+    async ({ page, testPrefix }) => {
+      const tag = newTag(testPrefix);
+      await seedCompany(page, `Grüner Testbau ${tag} A`);
+      await seedCompany(page, `Grüner Testbau ${tag} B`);
 
-    const search = new CommandSearchPanel(page);
-    await page.goto(ROUTES.home);
-    await pageHeading(page);
-    await search.openWithShortcut();
-    await search.search(`gruener testbau ${tag}`);
-    await expect(search.options('vendor')).toHaveCount(2);
+      const search = new CommandSearchPanel(page);
+      await page.goto(ROUTES.home);
+      await pageHeading(page);
+      await search.openWithShortcut();
+      await search.search(`gruener testbau ${tag}`);
+      await expect(search.options('vendor')).toHaveCount(2);
 
-    await expect(search.input).toHaveAttribute('aria-activedescendant', /.+/);
-    const firstActive = await search.activeDescendant();
-    await expect(search.activeOption()).toHaveCount(1);
+      await expect(search.input).toHaveAttribute('aria-activedescendant', /.+/);
+      const firstActive = await search.activeDescendant();
+      await expect(search.activeOption()).toHaveCount(1);
 
-    await page.keyboard.press('ArrowDown');
-    await expect.poll(() => search.activeDescendant()).not.toBe(firstActive);
-    await expect(search.activeOption()).toHaveCount(1);
-    const secondActive = await search.activeDescendant();
-    expect(await search.activeOption().getAttribute('id')).toBe(secondActive);
+      await page.keyboard.press('ArrowDown');
+      await expect.poll(() => search.activeDescendant()).not.toBe(firstActive);
+      await expect(search.activeOption()).toHaveCount(1);
+      const secondActive = await search.activeDescendant();
+      expect(await search.activeOption().getAttribute('id')).toBe(secondActive);
 
-    await page.keyboard.press('ArrowUp');
-    await expect.poll(() => search.activeDescendant()).toBe(firstActive);
+      await page.keyboard.press('ArrowUp');
+      await expect.poll(() => search.activeDescendant()).toBe(firstActive);
 
-    const testId = await search.activeOption().getAttribute('data-testid');
-    const companyId = (testId ?? '').replace('command-search-option-vendor-', '');
-    expect(companyId).not.toBe('');
-    await page.keyboard.press('Enter');
+      const testId = await search.activeOption().getAttribute('data-testid');
+      const companyId = (testId ?? '').replace('command-search-option-vendor-', '');
+      expect(companyId).not.toBe('');
+      await page.keyboard.press('Enter');
 
-    await page.waitForURL((url) => url.pathname === routeUrl('company', { id: companyId }));
-    await expect(search.dialog).toBeHidden();
-    await expect(page.locator('main h1').first()).toBeFocused();
+      await page.waitForURL((url) => url.pathname === routeUrl('company', { id: companyId }));
+      await expect(search.dialog).toBeHidden();
+      await expect(page.locator('main h1').first()).toBeFocused();
 
-    await page.goBack();
-    await page.waitForURL((url) => url.pathname === ROUTES.home);
-    await expect(search.dialog).toBeHidden();
-  });
+      await page.goBack();
+      await page.waitForURL((url) => url.pathname === ROUTES.home);
+      await expect(search.dialog).toBeHidden();
+    },
+  );
 
   test('S7a: a "Go to" destination shows the former name and replaces from its own section', async ({
     page,

@@ -405,28 +405,32 @@ test.describe('Capture screen', () => {
     }
   });
 
-  test('6. a title chip alone saves the entry with empty text', async ({ page, testPrefix }) => {
-    const seed = new CaptureSeed(page, testPrefix);
-    try {
-      const title = uniqueName(testPrefix, 'Screed');
-      await seedSavedEntry(page, seed, { title });
-      const capture = new DiaryCapturePage(page);
-      await capture.goto();
-      await capture.setTitleChip(title);
-      await capture.saveEntry();
-      const id = capture.entryIdFromUrl();
-      seed.trackEntry(id);
+  test(
+    '6. a title chip alone saves the entry with empty text',
+    { tag: '@smoke' },
+    async ({ page, testPrefix }) => {
+      const seed = new CaptureSeed(page, testPrefix);
+      try {
+        const title = uniqueName(testPrefix, 'Screed');
+        await seedSavedEntry(page, seed, { title });
+        const capture = new DiaryCapturePage(page);
+        await capture.goto();
+        await capture.setTitleChip(title);
+        await capture.saveEntry();
+        const id = capture.entryIdFromUrl();
+        seed.trackEntry(id);
 
-      await expect(capture.heading).toBeFocused();
-      await expect(capture.heading).toContainText(title);
-      const entry = await getEntry(page, id);
-      expect(entry.status).toBe('saved');
-      expect(entry.title).toBe(title);
-      expect(entry.body).toBe('');
-    } finally {
-      await seed.cleanup();
-    }
-  });
+        await expect(capture.heading).toBeFocused();
+        await expect(capture.heading).toContainText(title);
+        const entry = await getEntry(page, id);
+        expect(entry.status).toBe('saved');
+        expect(entry.title).toBe(title);
+        expect(entry.body).toBe('');
+      } finally {
+        await seed.cleanup();
+      }
+    },
+  );
 
   test('7. daily log suggestions, workers, and the start and end times', async ({
     page,

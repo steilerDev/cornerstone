@@ -80,70 +80,71 @@ async function createDailyLog(
 // ─────────────────────────────────────────────────────────────────────────────
 
 test.describe('Companies list - columns (AC1)', { tag: '@responsive' }, () => {
-  test('L1: columns in order, Last on site is the latest saved daily log, one current entry', async ({
-    page,
-    testPrefix,
-  }) => {
-    const list = new VendorsPage(page);
-    const shell = new AppShellPage(page);
-    const name = `${testPrefix} Sample Tiling Ltd`;
-    const quietName = `${testPrefix} Sample Quiet Ltd`;
-    const ids: string[] = [];
-    const entries: string[] = [];
+  test(
+    'L1: columns in order, Last on site is the latest saved daily log, one current entry',
+    { tag: '@smoke' },
+    async ({ page, testPrefix }) => {
+      const list = new VendorsPage(page);
+      const shell = new AppShellPage(page);
+      const name = `${testPrefix} Sample Tiling Ltd`;
+      const quietName = `${testPrefix} Sample Quiet Ltd`;
+      const ids: string[] = [];
+      const entries: string[] = [];
 
-    try {
-      const id = await createCompany(page, { name, tradeId: 'trade-tiling', phone: '555-0131' });
-      ids.push(id, await createCompany(page, { name: quietName }));
-      await createContact(page, id, { firstName: 'Alex', lastName: 'Sample' });
-      await createContact(page, id, { firstName: 'Sam', lastName: 'Sample' });
-      entries.push(await createDailyLog(page, id, '2026-03-14', `${testPrefix} older log`));
-      entries.push(await createDailyLog(page, id, '2026-04-02', `${testPrefix} newer log`));
+      try {
+        const id = await createCompany(page, { name, tradeId: 'trade-tiling', phone: '555-0131' });
+        ids.push(id, await createCompany(page, { name: quietName }));
+        await createContact(page, id, { firstName: 'Alex', lastName: 'Sample' });
+        await createContact(page, id, { firstName: 'Sam', lastName: 'Sample' });
+        entries.push(await createDailyLog(page, id, '2026-03-14', `${testPrefix} older log`));
+        entries.push(await createDailyLog(page, id, '2026-04-02', `${testPrefix} newer log`));
 
-      await list.goto({ q: `${testPrefix} Sample` });
-      await expect(list.heading).toHaveText(/^Companies \(/);
-      await list.waitForVendorsLoaded();
-      await expect(list.row(name)).toBeVisible();
+        await list.goto({ q: `${testPrefix} Sample` });
+        await expect(list.heading).toHaveText(/^Companies \(/);
+        await list.waitForVendorsLoaded();
+        await expect(list.row(name)).toBeVisible();
 
-      if (await list.isTableSurface()) {
-        // Table: Company, Trade, Phone, Still to pay, Offers, Contact persons, Last on site
-        // (#2244), then the row-actions column (its header is visually hidden text). E-mail,
-        // Address, Notes, Date added and Last updated are hidden by default (#2246 D10).
-        await expect(list.tableHeaders).toHaveText([
-          /^Company/,
-          /^Trade/,
-          /^Phone/,
-          /^Still to pay/,
-          /^Offers/,
-          /^Contact persons/,
-          /^Last on site/,
-          /^Actions$/,
-        ]);
+        if (await list.isTableSurface()) {
+          // Table: Company, Trade, Phone, Still to pay, Offers, Contact persons, Last on site
+          // (#2244), then the row-actions column (its header is visually hidden text). E-mail,
+          // Address, Notes, Date added and Last updated are hidden by default (#2246 D10).
+          await expect(list.tableHeaders).toHaveText([
+            /^Company/,
+            /^Trade/,
+            /^Phone/,
+            /^Still to pay/,
+            /^Offers/,
+            /^Contact persons/,
+            /^Last on site/,
+            /^Actions$/,
+          ]);
+        }
+
+        // The later of the two saved daily logs wins; the company without a log shows a dash
+        // (Last on site and Contact persons are table columns; the card shows Trade, Still to pay
+        // and Call)
+        await expect(list.row(name)).toContainText('Tiling');
+        if (await list.isTableSurface()) {
+          await expect(list.row(name)).toContainText('Apr 2, 2026');
+          await expect(list.row(name)).not.toContainText('Mar 14, 2026');
+          await expect(list.row(name)).toContainText('2');
+          await expect(list.row(quietName)).not.toContainText('2026');
+        }
+
+        // Exactly one entry is current: Companies, on the list and on a company page
+        await expect(shell.activeEntries).toHaveCount(1);
+        await expect(shell.sectionLink('companies')).toHaveAttribute('aria-current', 'page');
+        await list.nameLink(name).click();
+        await new VendorDetailPage(page).pageTitle.waitFor({ state: 'visible' });
+        await expect(page).toHaveURL((url) => url.pathname === routeUrl('company', { id }));
+        await expect(shell.activeEntries).toHaveCount(1);
+        await expect(shell.sectionLink('companies')).toHaveAttribute('aria-current', 'page');
+      } finally {
+        for (const entryId of entries) await deleteDiaryEntryViaApi(page, entryId);
+        await deleteCompanies(page, ids);
       }
-
-      // The later of the two saved daily logs wins; the company without a log shows a dash
-      // (Last on site and Contact persons are table columns; the card shows Trade, Still to pay
-      // and Call)
-      await expect(list.row(name)).toContainText('Tiling');
-      if (await list.isTableSurface()) {
-        await expect(list.row(name)).toContainText('Apr 2, 2026');
-        await expect(list.row(name)).not.toContainText('Mar 14, 2026');
-        await expect(list.row(name)).toContainText('2');
-        await expect(list.row(quietName)).not.toContainText('2026');
-      }
-
-      // Exactly one entry is current: Companies, on the list and on a company page
-      await expect(shell.activeEntries).toHaveCount(1);
-      await expect(shell.sectionLink('companies')).toHaveAttribute('aria-current', 'page');
-      await list.nameLink(name).click();
-      await new VendorDetailPage(page).pageTitle.waitFor({ state: 'visible' });
-      await expect(page).toHaveURL((url) => url.pathname === routeUrl('company', { id }));
-      await expect(shell.activeEntries).toHaveCount(1);
-      await expect(shell.sectionLink('companies')).toHaveAttribute('aria-current', 'page');
-    } finally {
-      for (const entryId of entries) await deleteDiaryEntryViaApi(page, entryId);
-      await deleteCompanies(page, ids);
-    }
-  });
+    },
+  );
 });
 
 // ─────────────────────────────────────────────────────────────────────────────

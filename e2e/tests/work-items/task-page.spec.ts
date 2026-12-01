@@ -182,41 +182,42 @@ async function fetchGrantIds(page: Page, taskId: string): Promise<string[]> {
 // ─────────────────────────────────────────────────────────────────────────────
 
 test.describe('Header primary (T1, AC1)', { tag: '@responsive' }, () => {
-  test('Start asks for a date, moves the task to In progress and Undo restores it', async ({
-    page,
-    testPrefix,
-  }) => {
-    const title = `${testPrefix} T1 Start Task`;
-    const id = await makeTask(page, title, {
-      status: 'not_started',
-      startDate: todayIso(2),
-      endDate: todayIso(9),
-    });
-    const task = new WorkItemDetailPage(page);
+  test(
+    'Start asks for a date, moves the task to In progress and Undo restores it',
+    { tag: '@smoke' },
+    async ({ page, testPrefix }) => {
+      const title = `${testPrefix} T1 Start Task`;
+      const id = await makeTask(page, title, {
+        status: 'not_started',
+        startDate: todayIso(2),
+        endDate: todayIso(9),
+      });
+      const task = new WorkItemDetailPage(page);
 
-    await task.goto(id);
-    // Not started: the one primary is Start; Mark done is not offered yet
-    await expect(task.startPrimary.trigger).toContainText('Start');
-    await expect(task.donePrimary.trigger).toHaveCount(0);
-    await expect(task.logPrimary).toHaveCount(0);
+      await task.goto(id);
+      // Not started: the one primary is Start; Mark done is not offered yet
+      await expect(task.startPrimary.trigger).toContainText('Start');
+      await expect(task.donePrimary.trigger).toHaveCount(0);
+      await expect(task.logPrimary).toHaveCount(0);
 
-    await task.startPrimary.actionToday();
+      await task.startPrimary.actionToday();
 
-    await expect(task.statusMenu.trigger).toHaveText('In progress');
-    await expect(task.toasts.undoToastWith(`${title} is now “In progress”.`)).toBeVisible();
-    // In progress: the primary became Mark done
-    await expect(task.donePrimary.trigger).toContainText('Mark done');
-    await expect(task.startPrimary.trigger).toHaveCount(0);
-    expect((await fetchTask(page, id)).actualStartDate).toBe(localToday());
+      await expect(task.statusMenu.trigger).toHaveText('In progress');
+      await expect(task.toasts.undoToastWith(`${title} is now “In progress”.`)).toBeVisible();
+      // In progress: the primary became Mark done
+      await expect(task.donePrimary.trigger).toContainText('Mark done');
+      await expect(task.startPrimary.trigger).toHaveCount(0);
+      expect((await fetchTask(page, id)).actualStartDate).toBe(localToday());
 
-    await task.toasts.undoViaButton();
+      await task.toasts.undoViaButton();
 
-    await expect(task.statusMenu.trigger).toHaveText('Not started');
-    await expect(task.startPrimary.trigger).toContainText('Start');
-    const restored = await fetchTask(page, id);
-    expect(restored.status).toBe('not_started');
-    expect(restored.actualStartDate).toBeNull();
-  });
+      await expect(task.statusMenu.trigger).toHaveText('Not started');
+      await expect(task.startPrimary.trigger).toContainText('Start');
+      const restored = await fetchTask(page, id);
+      expect(restored.status).toBe('not_started');
+      expect(restored.actualStartDate).toBeNull();
+    },
+  );
 
   test('Mark done with a picked date stores it, the primary becomes Log, Undo brings Mark done back', async ({
     page,
