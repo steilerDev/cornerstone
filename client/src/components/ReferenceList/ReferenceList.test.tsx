@@ -152,6 +152,7 @@ describe('ReferenceList', () => {
     fields = FIELDS,
     labels = LABELS,
     deleteImpactType,
+    refreshing,
   }: {
     initial?: Item[];
     status?: 'loading' | 'error' | 'ready';
@@ -159,6 +160,7 @@ describe('ReferenceList', () => {
     fields?: ListTypes.ReferenceListFields;
     labels?: ListTypes.ReferenceListLabels;
     deleteImpactType?: ListTypes.ReferenceListProps['deleteImpactType'];
+    refreshing?: boolean;
   }) {
     const [items, setItems] = useState<Item[]>(initial);
     return (
@@ -171,6 +173,7 @@ describe('ReferenceList', () => {
         renderForm={(request) => <StandInForm request={request} seen={seen} />}
         items={items}
         status={status}
+        refreshing={refreshing}
         deleteImpactType={deleteImpactType}
         onRetry={h.onRetry}
         onAnnounce={h.onAnnounce}
@@ -229,6 +232,21 @@ describe('ReferenceList', () => {
       await user.click(screen.getByTestId('sample-new'));
 
       expect(screen.queryByRole('dialog')).toBeNull();
+    });
+
+    it('marks the list aria-busy while refreshing, keeping the rows and no skeleton', () => {
+      render(<Host refreshing />);
+
+      expect(screen.getByRole('list')).toHaveAttribute('aria-busy', 'true');
+      expect(screen.getAllByRole('listitem')).toHaveLength(3);
+      expect(screen.queryByRole('status', { name: /loading/i })).toBeNull();
+    });
+
+    it('has no aria-busy and no skeleton by default', () => {
+      render(<Host />);
+
+      expect(screen.getByRole('list')).not.toHaveAttribute('aria-busy');
+      expect(screen.queryByRole('status', { name: /loading/i })).toBeNull();
     });
 
     it('shows the load error with Retry that focuses the heading and retries', async () => {

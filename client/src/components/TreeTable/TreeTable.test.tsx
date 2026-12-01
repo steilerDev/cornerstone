@@ -103,6 +103,26 @@ describe('TreeTable', () => {
       expect(within(screen.getByTestId('tt-row-a1')).getByTitle('A1')).toBeInTheDocument();
     });
 
+    it('marks the root aria-busy only while busy', () => {
+      const { container, rerender } = renderTable({ busy: true });
+      expect(container.firstElementChild).toHaveAttribute('aria-busy', 'true');
+      rerender(
+        <TreeTable
+          rows={ROWS}
+          columns={COLUMNS}
+          labels={LABELS}
+          isExpanded={() => true}
+          onToggle={onToggle}
+          reorderDisabled={false}
+          onReorder={onReorder}
+          onAnnounce={onAnnounce}
+          renderActions={() => null}
+          testIdPrefix="tt"
+        />,
+      );
+      expect(container.firstElementChild).not.toHaveAttribute('aria-busy');
+    });
+
     it('renders an empty root list when there are no rows', () => {
       renderTable({ rows: [] });
       expect(screen.getByRole('list', { name: 'Sample tree' })).toBeEmptyDOMElement();

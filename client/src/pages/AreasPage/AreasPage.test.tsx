@@ -989,6 +989,26 @@ describe('AreasPage', () => {
       expect(status()).not.toHaveTextContent('Shed deleted');
     });
 
+    it('marks the tree aria-busy while the reload after a delete is held, then clears it', async () => {
+      const user = userEvent.setup();
+      await renderReady();
+      expect(row('house').closest('[aria-busy]')).toBeNull();
+      const held = deferred<AreaWithCounts[]>();
+      mockFetchAreasWithCounts.mockReturnValueOnce(held.promise);
+
+      await chooseAction(user, 'shed', 'delete');
+      await user.click(await screen.findByTestId('areas-delete-dialog-confirm'));
+
+      await waitFor(() => expect(row('house').closest('[aria-busy="true"]')).not.toBeNull());
+      expect(screen.getByTestId('areas-tree-row-house')).toBeInTheDocument();
+
+      await act(async () => {
+        held.resolve(TREE.filter((a) => a.id !== 'shed'));
+      });
+      await waitFor(() => expect(screen.queryByTestId('areas-tree-row-shed')).toBeNull());
+      expect(row('house').closest('[aria-busy]')).toBeNull();
+    });
+
     it('names a sub-area by its full path in the title and toast', async () => {
       const user = userEvent.setup();
       await renderReady();
