@@ -7,11 +7,12 @@
  */
 
 import type { PaginationMeta } from './pagination.js';
-import type { SubsidyApplicationStatus } from './subsidyProgram.js';
+import type { ItemGrantChip, SubsidyApplicationStatus } from './subsidyProgram.js';
 import type { UserSummary } from './workItem.js';
 import type { AreaSummary } from './area.js';
 import type { TradeSummary } from './trade.js';
 import type { FilterMeta } from './filterMeta.js';
+import type { HouseholdItemBudgetLine } from './householdItemBudget.js';
 
 /**
  * Budget aggregates for a household item.
@@ -174,6 +175,7 @@ export interface HouseholdItem {
   earliestDeliveryDate: string | null;
   latestDeliveryDate: string | null;
   targetDeliveryDate: string | null;
+  /** Late: not arrived, no actual delivery date, and latest ?? earliest delivery date is before today (see isPurchaseLate). */
   isLate: boolean;
   createdBy: string | null;
   createdAt: string;
@@ -197,11 +199,14 @@ export interface HouseholdItemSummary {
   earliestDeliveryDate: string | null;
   latestDeliveryDate: string | null;
   targetDeliveryDate: string | null;
+  /** Late: not arrived, no actual delivery date, and latest ?? earliest delivery date is before today (see isPurchaseLate). */
   isLate: boolean;
   url: string | null;
   budgetLineCount: number;
   totalPlannedAmount: number;
   budgetSummary: HouseholdItemBudgetAggregate;
+  /** Always sent on GET list rows (rejected grants excluded, by name); absent elsewhere. */
+  grants?: ItemGrantChip[];
   createdBy: UserSummary | null;
   createdAt: string;
   updatedAt: string;
@@ -213,6 +218,38 @@ export interface HouseholdItemSummary {
 export interface HouseholdItemDetail extends HouseholdItemSummary {
   dependencies: HouseholdItemDepDetail[];
   subsidies: HouseholdItemSubsidySummary[];
+}
+
+/** The company of a purchase page, with the phone for the Call button (#2249). */
+export interface HouseholdItemPageVendor extends HouseholdItemVendorSummary {
+  phone: string | null;
+}
+
+/** The category entry of a purchase page (name plus translation key). */
+export interface HouseholdItemPageCategory {
+  id: string;
+  name: string;
+  translationKey: string | null;
+}
+
+/** First unfinished predecessor (latest end date first) and how many more (#2249). */
+export interface PurchaseWaitsFor {
+  type: HouseholdItemDepPredecessorType;
+  id: string;
+  title: string;
+  more: number;
+}
+
+/** GET /api/household-items/:id only (#2249). */
+export interface HouseholdItemPageDetail extends Omit<HouseholdItemDetail, 'vendor'> {
+  vendor: HouseholdItemPageVendor | null;
+  categoryEntry: HouseholdItemPageCategory;
+  budgets: HouseholdItemBudgetLine[];
+  /** As HouseholdItemListRow.expectedCost (money engine); null without cost lines. */
+  expectedCost: number | null;
+  /** As HouseholdItemListRow.grants (rejected excluded). */
+  grants: ItemGrantChip[];
+  waitsFor: PurchaseWaitsFor | null;
 }
 
 /**
@@ -252,6 +289,23 @@ export interface UpdateHouseholdItemRequest {
   actualDeliveryDate?: string | null;
 }
 
+/** Sort keys of GET /api/household-items (`delivery` = actual ?? target delivery date). */
+export const HOUSEHOLD_ITEM_LIST_SORTS = [
+  'name',
+  'category',
+  'status',
+  'order_date',
+  'target_delivery_date',
+  'actual_delivery_date',
+  'delivery',
+  'expected_cost',
+  'invoiced',
+  'created_at',
+  'updated_at',
+] as const;
+
+export type HouseholdItemListSort = (typeof HOUSEHOLD_ITEM_LIST_SORTS)[number];
+
 /**
  * Query parameters for GET /api/household-items.
  */
@@ -276,19 +330,55 @@ export interface HouseholdItemListQuery {
   actualCostMax?: number;
   budgetLinesMin?: number;
   budgetLinesMax?: number;
-  sortBy?:
-    | 'name'
-    | 'category'
-    | 'status'
-    | 'order_date'
-    | 'target_delivery_date'
-    | 'created_at'
-    | 'updated_at';
+  sortBy?: HouseholdItemListSort;
+  /** Group by status: rows ordered by status rank first, `groupCounts` returned. */
+  group?: 'status';
+  expectedCostMin?: number;
+  expectedCostMax?: number;
+  grantsMin?: number;
+  grantsMax?: number;
+  afterGrantsMin?: number;
+  afterGrantsMax?: number;
+  /** YYYY-MM-DD, inclusive. */
+  targetDeliveryFrom?: string;
+  targetDeliveryTo?: string;
+  actualDeliveryFrom?: string;
+  actualDeliveryTo?: string;
   sortOrder?: 'asc' | 'desc';
 }
 
+/** A Purchases list row (#2246): the summary plus the money engine's figures. */
+export interface HouseholdItemListRow extends HouseholdItemSummary {
+  grants: ItemGrantChip[];
+  /** Money engine expected cost (major units); null when the purchase has no cost lines. */
+  expectedCost: number | null;
+  /** expectedCost − budgetSummary.subsidyReduction; null when expectedCost is null. */
+  afterGrants: number | null;
+  /** Paid (ADR-039 attribution, money service). */
+  paid: number;
+}
+
+export interface HouseholdItemListTotals {
+  expectedCost: number;
+  invoiced: number;
+  paid: number;
+}
+
+/** Response for GET /api/household-items. */
+export interface HouseholdItemListRowsResponse {
+  items: HouseholdItemListRow[];
+  pagination: PaginationMeta;
+  /** Only with group=status: all four statuses, rows matching the query. */
+  groupCounts?: Record<HouseholdItemStatus, number>;
+  /** Rows matching only `status` (the chip): the heading's "of m". */
+  scopeTotal: number;
+  /** Over every row matching the query (not just the page). Invoiced = Σ budgetSummary.totalActual. */
+  totals: HouseholdItemListTotals;
+}
+
 /**
- * Response for GET /api/household-items (paginated list with filter metadata).
+ * Legacy list response shape (paginated list with filter metadata); `filterMeta` is no longer
+ * sent by GET /api/household-items.
  */
 export interface HouseholdItemListResponse {
   items: HouseholdItemSummary[];

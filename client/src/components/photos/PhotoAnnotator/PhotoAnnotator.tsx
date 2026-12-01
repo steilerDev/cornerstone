@@ -41,7 +41,7 @@ import { translateApiError } from '../../../lib/errorTranslation.js';
 import styles from './PhotoAnnotator.module.css';
 
 interface PhotoAnnotatorProps {
-  photo: Photo;
+  photo: Pick<Photo, 'id' | 'width' | 'height'>;
   onSave: (updatedPhoto: Photo) => void;
   onCancel: () => void;
 }
@@ -1041,7 +1041,7 @@ export function PhotoAnnotator({ photo, onSave, onCancel }: PhotoAnnotatorProps)
 
       {saveError && <FormError message={saveError} />}
 
-      <div ref={liveRegionRef} role="status" aria-live="polite" aria-atomic />
+      <div ref={liveRegionRef} role="status" aria-atomic />
     </section>
   );
 }

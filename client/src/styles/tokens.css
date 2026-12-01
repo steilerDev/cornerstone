@@ -25,8 +25,9 @@
   --color-gray-200: #e5e7eb;
   --color-gray-300: #d1d5db;
   --color-gray-400: #9ca3af;
+  --color-gray-450: #868c96; /* control borders, >=3:1 on every surface */
   --color-gray-500: #6b7280;
-  --color-gray-550: #656c7a;
+  --color-gray-550: #5f6674;
   --color-gray-600: #4b5563;
   --color-gray-700: #374151;
   --color-gray-800: #1f2937;
@@ -49,6 +50,7 @@
   --color-red-500: #dc2626;
   --color-red-600: #b91c1c;
   --color-red-700: #991b1b;
+  --color-red-800: #7f1d1d;
 
   /* --- Green ---
    * Note: these values map to Tailwind's mixed green/emerald scales.
@@ -61,19 +63,20 @@
   --color-green-200: #bbf7d0;
   --color-green-500: #10b981;
   --color-green-600: #059669;
+  --color-green-650: #047857;
   --color-green-700: #166534;
   --color-green-900: #065f46;
 
   /* --- Dark Palette (used exclusively in dark theme overrides) --- */
   /* Slate scale — backgrounds, borders, text in dark mode */
+  --color-slate-950: #0c1424;
   --color-slate-900: #0f172a;
-  --color-slate-800: #1a1a2e;
-  --color-slate-700: #16213e;
   --color-slate-600: #1e293b;
+  --color-slate-550: #273449;
   --color-slate-500: #334155;
   --color-slate-400: #475569;
   --color-slate-300: #64748b;
-  --color-slate-250: #8392aa;
+  --color-slate-275: #7f8ca1; /* control borders, >=3:1 on every surface */
   --color-slate-200: #94a3b8;
   --color-slate-150: #cbd5e1;
   --color-slate-100: #e2e8f0;
@@ -84,11 +87,13 @@
 
   /* Red scale additions — dark mode danger variants */
   --color-red-300: #fca5a5;
+  --color-red-350: #f87171;
 
   /* Orange scale — critical path accent, warning text */
   --color-orange-300: #fdba74;
   --color-orange-400: #fb923c;
   --color-orange-700: #c2410c;
+  --color-orange-800: #9a3412;
 
   /* Amber scale — household item scheduled status */
   --color-amber-100: #fef3c7;
@@ -110,6 +115,7 @@
   --color-bg-tertiary: var(--color-gray-100);
   --color-bg-inverse: var(--color-gray-800);
   --color-bg-hover: var(--color-gray-50);
+  --color-bg-page: var(--color-gray-50);
 
   /* --- Text --- */
   --color-text-primary: var(--color-gray-900);
@@ -118,28 +124,29 @@
   --color-text-muted: var(--color-gray-550);
   --color-text-subtle: var(--color-gray-600);
   --color-text-inverse: var(--color-white);
-  --color-text-placeholder: var(--color-gray-400);
+  --color-text-placeholder: var(--color-gray-550);
   --color-text-disabled: var(--color-gray-400);
   --color-text-quoted: var(--color-gray-550);
 
   /* --- Borders --- */
   --color-border: var(--color-gray-200);
   --color-border-strong: var(--color-gray-300);
-  --color-border-focus: var(--color-blue-500);
+  --color-border-control: var(--color-gray-450); /* form-control borders, WCAG 1.4.11 >=3:1 */
+  --color-border-focus: var(--color-blue-600);
 
   /* --- Primary action (blue) --- */
-  --color-primary: var(--color-blue-500);
-  --color-primary-hover: var(--color-blue-600);
-  --color-primary-active: var(--color-blue-700);
+  --color-primary: var(--color-blue-600);
+  --color-primary-hover: var(--color-blue-700);
+  --color-primary-active: var(--color-blue-800);
   --color-primary-text: var(--color-white);
   --color-primary-bg: var(--color-blue-100);
   --color-primary-bg-hover: var(--color-blue-200);
   --color-primary-badge-text: var(--color-blue-800);
 
   /* --- Danger / Error (red) --- */
-  --color-danger: var(--color-red-500);
-  --color-danger-hover: var(--color-red-600);
-  --color-danger-active: var(--color-red-700);
+  --color-danger: var(--color-red-600);
+  --color-danger-hover: var(--color-red-700);
+  --color-danger-active: var(--color-red-800);
   --color-danger-text: var(--color-white);
   --color-danger-bg: var(--color-red-50);
   --color-danger-bg-strong: var(--color-red-100);
@@ -152,10 +159,11 @@
   --color-warning-bg: #fff7ed;
   --color-warning-text-on-light: var(--color-orange-700);
   --color-warning-badge-bg: rgba(251, 146, 60, 0.15);
+  --color-warning-badge-text: var(--color-orange-800);
 
   /* --- Success (green) --- */
-  --color-success: var(--color-green-500);
-  --color-success-hover: var(--color-green-600);
+  --color-success: var(--color-green-650);
+  --color-success-hover: var(--color-green-700);
   --color-success-text: var(--color-white);
   --color-success-bg: var(--color-green-50);
   --color-success-border: var(--color-green-200);
@@ -168,15 +176,12 @@
   --color-sidebar-bg: var(--color-gray-800);
   --color-sidebar-text: var(--color-gray-50);
   --color-sidebar-hover: var(--color-gray-700);
-  --color-sidebar-active: var(--color-blue-500);
   --color-sidebar-focus-ring: var(--color-blue-400);
   --color-sidebar-separator: var(--color-gray-700);
 
-  /* --- Focus ring --- */
-  --color-focus-ring: rgba(59, 130, 246, 0.3);
-  --color-focus-ring-subtle: rgba(59, 130, 246, 0.1);
-  --color-focus-ring-danger: rgba(220, 38, 38, 0.1);
-  --color-focus-ring-primary-alt: rgba(37, 99, 235, 0.1);
+  /* --- Navigation: active item (same in both themes) --- */
+  --color-nav-active-bg: var(--color-blue-600);
+  --color-nav-active-text: var(--color-white);
 
   /* --- Overlay / backdrop --- */
   --color-overlay: rgba(0, 0, 0, 0.5);
@@ -263,11 +268,11 @@
   --shadow-inset-deep: 0 10px 25px rgba(0, 0, 0, 0.2);
   --shadow-kbd: 0 1px 0 rgba(0, 0, 0, 0.05);
 
-  /* Focus rings (box-shadow form) */
-  --shadow-focus: 0 0 0 3px rgba(59, 130, 246, 0.3);
+  /* Focus rings (box-shadow form). --shadow-focus and -danger are solid 3:1 indicators (#2261);
+     -subtle is a halo only and must be paired with a >=3:1 border-color in the same rule. */
+  --shadow-focus: 0 0 0 2px var(--color-bg-primary), 0 0 0 4px var(--color-border-focus);
   --shadow-focus-subtle: 0 0 0 3px rgba(59, 130, 246, 0.1);
-  --shadow-focus-primary-alt: 0 0 0 3px rgba(37, 99, 235, 0.1);
-  --shadow-focus-danger: 0 0 0 3px rgba(220, 38, 38, 0.1);
+  --shadow-focus-danger: 0 0 0 2px var(--color-bg-primary), 0 0 0 4px var(--color-danger);
 
   /* Text overlay shadow */
   --shadow-text-overlay: 0 1px 3px rgba(0, 0, 0, 0.6);
@@ -292,6 +297,14 @@
   --spacing-10: 2.5rem; /* 40px */
   --spacing-12: 3rem; /* 48px */
   --spacing-16: 4rem; /* 64px */
+
+  /* ============================================================
+   * LAYER 2 — SIZING
+   * ============================================================ */
+
+  --touch-target-min: 2.75rem; /* 44px — minimum touch target */
+  --side-sheet-width: 30rem; /* 480px — Sheet variant="side" (Documents panel) */
+  --side-panel-width: 22rem; /* 352px — docked SidePanel (Schedule task panel, 1440px and wider) */
 
   /* ============================================================
    * LAYER 2 — BORDER RADIUS
@@ -347,6 +360,7 @@
   --z-overlay: 50;
   --z-sidebar: 100;
   --z-modal: 1000;
+  --z-toast: 1200; /* above every dialog layer and popover, so Undo stays clickable */
 
   /* ============================================================
    * LAYER 2 — BUDGET BAR TOKENS
@@ -362,7 +376,7 @@
     transparent
   );
   --color-budget-track: var(--color-bg-tertiary);
-  --color-budget-overflow: var(--color-danger-bg-strong);
+  --color-budget-overflow: var(--color-danger);
 
   /* ============================================================
    * LAYER 2 — SOURCE BUDGET LINE PANEL SURFACE TOKENS
@@ -435,9 +449,9 @@
    * ============================================================ */
 
   /* Bar fill colors by work item status */
-  --color-gantt-bar-not-started: var(--color-gray-400);
+  --color-gantt-bar-not-started: var(--color-gray-500);
   --color-gantt-bar-in-progress: var(--color-blue-500);
-  --color-gantt-bar-completed: var(--color-green-500);
+  --color-gantt-bar-completed: var(--color-green-600);
   --color-gantt-bar-blocked: var(--color-red-500);
 
   /* Today marker line */
@@ -453,12 +467,17 @@
 
   /* Dependency arrows */
   --color-gantt-arrow-default: var(--color-gray-500);
-  --color-gantt-arrow-critical: var(--color-orange-400);
+  --color-gantt-arrow-critical: var(--color-orange-700);
   /* Milestone linkage arrows (dashed, uses milestone accent color) */
   --color-gantt-arrow-milestone: var(--color-blue-500);
 
   /* Critical path bar border overlay */
-  --color-gantt-bar-critical-border: var(--color-orange-400);
+  --color-gantt-bar-critical-border: var(--color-orange-700);
+
+  /* Schedule: late-bar hatch stripe, planned ghost outline, reschedule preview outline */
+  --color-gantt-bar-late-hatch: var(--color-white);
+  --color-gantt-bar-ghost-stroke: var(--color-text-muted);
+  --color-gantt-bar-preview-stroke: var(--color-primary);
 
   /* ============================================================
    * LAYER 2 — GANTT TOOLTIP TOKENS
@@ -467,10 +486,6 @@
   --color-tooltip-subdued: rgba(255, 255, 255, 0.55);
   --color-tooltip-bullet: rgba(255, 255, 255, 0.4);
   --color-tooltip-separator: rgba(255, 255, 255, 0.15);
-  --color-tooltip-status-not-started-bg: rgba(156, 163, 175, 0.25);
-  --color-tooltip-status-in-progress-bg: rgba(59, 130, 246, 0.3);
-  --color-tooltip-status-completed-bg: rgba(16, 185, 129, 0.3);
-  --color-tooltip-status-late-bg: rgba(239, 68, 68, 0.3);
 
   /* ============================================================
    * LAYER 2 — PHOTO VIEWER/OVERLAY TOKENS (theme-invariant)
@@ -614,44 +629,6 @@
   /* Severity: critical (red) */
   --color-diary-severity-critical-bg: var(--color-red-100);
   --color-diary-severity-critical-text: var(--color-red-700);
-
-  /* ============================================================
-   * LAYER 2 — CALENDAR ITEM PALETTE TOKENS
-   * 8 visually distinct, brand-compatible colors for item differentiation.
-   * Used as background fill for CalendarItem bars; text must remain readable.
-   * ============================================================ */
-
-  /* 1. Blue */
-  --calendar-item-1-bg: #dbeafe;
-  --calendar-item-1-text: #1e40af;
-
-  /* 2. Green */
-  --calendar-item-2-bg: #d1fae5;
-  --calendar-item-2-text: #065f46;
-
-  /* 3. Orange */
-  --calendar-item-3-bg: #ffedd5;
-  --calendar-item-3-text: #9a3412;
-
-  /* 4. Purple */
-  --calendar-item-4-bg: #ede9fe;
-  --calendar-item-4-text: #4c1d95;
-
-  /* 5. Teal */
-  --calendar-item-5-bg: #ccfbf1;
-  --calendar-item-5-text: #134e4a;
-
-  /* 6. Rose */
-  --calendar-item-6-bg: #ffe4e6;
-  --calendar-item-6-text: #881337;
-
-  /* 7. Amber */
-  --calendar-item-7-bg: #fef3c7;
-  --calendar-item-7-text: #78350f;
-
-  /* 8. Indigo */
-  --calendar-item-8-bg: #e0e7ff;
-  --calendar-item-8-text: #312e81;
 }
 
 /* ============================================================
@@ -662,36 +639,38 @@
 
 [data-theme='dark'] {
   /* --- Backgrounds --- */
-  --color-bg-primary: var(--color-slate-800);
-  --color-bg-secondary: var(--color-slate-700);
-  --color-bg-tertiary: var(--color-slate-600);
+  --color-bg-primary: var(--color-slate-600);
+  --color-bg-secondary: var(--color-slate-550);
+  --color-bg-tertiary: var(--color-slate-500);
   --color-bg-inverse: var(--color-gray-100);
-  --color-bg-hover: var(--color-slate-600);
+  --color-bg-hover: var(--color-slate-550);
+  --color-bg-page: var(--color-slate-950);
 
   /* --- Source Budget Line Panel surface tints (dark mode) --- */
-  --color-surface-area-tint: var(--color-slate-700);
-  --color-surface-item-tint: var(--color-slate-800);
+  --color-surface-area-tint: var(--color-slate-550);
+  --color-surface-item-tint: var(--color-slate-600);
 
   /* --- Text --- */
   --color-text-primary: var(--color-slate-50);
   --color-text-secondary: var(--color-slate-150);
   --color-text-body: var(--color-slate-200);
-  --color-text-muted: var(--color-slate-250);
+  --color-text-muted: var(--color-slate-200);
   --color-text-subtle: var(--color-slate-200);
   --color-text-inverse: var(--color-gray-900);
-  --color-text-placeholder: var(--color-slate-400);
+  --color-text-placeholder: var(--color-slate-200);
   --color-text-disabled: var(--color-slate-400);
   --color-text-quoted: var(--color-slate-200);
 
   /* --- Borders --- */
-  --color-border: var(--color-slate-500);
-  --color-border-strong: var(--color-slate-400);
+  --color-border: var(--color-slate-400);
+  --color-border-strong: var(--color-slate-300);
+  --color-border-control: var(--color-slate-275);
   --color-border-focus: var(--color-blue-400);
 
   /* --- Primary action --- */
   --color-primary: var(--color-blue-400);
-  --color-primary-hover: var(--color-blue-500);
-  --color-primary-active: var(--color-blue-600);
+  --color-primary-hover: var(--color-blue-300);
+  --color-primary-active: var(--color-blue-500);
   --color-primary-text: var(--color-gray-900);
   --color-primary-bg: rgba(59, 130, 246, 0.15);
   --color-primary-bg-hover: rgba(59, 130, 246, 0.25);
@@ -702,14 +681,15 @@
   --color-warning-bg: rgba(251, 146, 60, 0.1);
   --color-warning-text-on-light: var(--color-orange-300);
   --color-warning-badge-bg: rgba(251, 146, 60, 0.2);
+  --color-warning-badge-text: var(--color-orange-300);
 
   /* --- Danger / Error --- */
-  --color-danger: var(--color-red-400);
-  --color-danger-hover: var(--color-red-400);
-  --color-danger-active: var(--color-red-500);
+  --color-danger: var(--color-red-350);
+  --color-danger-hover: var(--color-red-300);
+  --color-danger-active: var(--color-red-400);
   --color-danger-text: var(--color-gray-900);
   --color-danger-bg: rgba(239, 68, 68, 0.1);
-  --color-danger-bg-strong: rgba(239, 68, 68, 0.2);
+  --color-danger-bg-strong: rgba(239, 68, 68, 0.15);
   --color-danger-border: rgba(239, 68, 68, 0.3);
   --color-danger-text-on-light: var(--color-red-300);
   --color-danger-input-border: var(--color-red-400);
@@ -717,7 +697,7 @@
   /* --- Success --- */
   --color-success: var(--color-emerald-400);
   --color-success-hover: var(--color-green-500);
-  --color-success-text: var(--color-white);
+  --color-success-text: var(--color-gray-900);
   --color-success-bg: rgba(16, 185, 129, 0.1);
   --color-success-border: rgba(16, 185, 129, 0.3);
   --color-success-text-on-light: var(--color-emerald-300);
@@ -729,15 +709,8 @@
   --color-sidebar-bg: var(--color-slate-900);
   --color-sidebar-text: var(--color-slate-100);
   --color-sidebar-hover: var(--color-slate-600);
-  --color-sidebar-active: var(--color-blue-500);
   --color-sidebar-focus-ring: var(--color-blue-400);
   --color-sidebar-separator: var(--color-slate-500);
-
-  /* --- Focus rings --- */
-  --color-focus-ring: rgba(96, 165, 250, 0.4);
-  --color-focus-ring-subtle: rgba(96, 165, 250, 0.15);
-  --color-focus-ring-danger: rgba(239, 68, 68, 0.15);
-  --color-focus-ring-primary-alt: rgba(96, 165, 250, 0.15);
 
   /* --- Overlay / backdrop --- */
   --color-overlay: rgba(0, 0, 0, 0.7);
@@ -748,7 +721,7 @@
 
   /* --- Status badges --- */
   --color-status-not-started-bg: var(--color-slate-500);
-  --color-status-not-started-text: var(--color-slate-200);
+  --color-status-not-started-text: var(--color-slate-100);
   --color-status-in-progress-bg: rgba(59, 130, 246, 0.2);
   --color-status-in-progress-text: var(--color-blue-300);
   --color-status-completed-bg: rgba(16, 185, 129, 0.15);
@@ -760,7 +733,7 @@
   --color-role-admin-bg: rgba(59, 130, 246, 0.2);
   --color-role-admin-text: var(--color-blue-300);
   --color-role-member-bg: var(--color-slate-500);
-  --color-role-member-text: var(--color-slate-200);
+  --color-role-member-text: var(--color-slate-100);
 
   /* --- User status badges --- */
   --color-user-active-bg: rgba(16, 185, 129, 0.15);
@@ -838,27 +811,26 @@
   --shadow-2xl: 0 20px 25px rgba(0, 0, 0, 0.5);
   --shadow-inset-deep: 0 10px 25px rgba(0, 0, 0, 0.4);
   --shadow-kbd: 0 1px 0 rgba(255, 255, 255, 0.1);
-  --shadow-focus: 0 0 0 3px rgba(96, 165, 250, 0.4);
+  --shadow-focus: 0 0 0 2px var(--color-bg-primary), 0 0 0 4px var(--color-border-focus);
   --shadow-focus-subtle: 0 0 0 3px rgba(96, 165, 250, 0.15);
-  --shadow-focus-primary-alt: 0 0 0 3px rgba(96, 165, 250, 0.15);
-  --shadow-focus-danger: 0 0 0 3px rgba(239, 68, 68, 0.15);
+  --shadow-focus-danger: 0 0 0 2px var(--color-bg-primary), 0 0 0 4px var(--color-danger);
 
   /* --- Budget bar --- */
   --color-budget-claimed: var(--color-emerald-400);
   --color-budget-paid: var(--color-blue-400);
   --color-budget-pending: rgba(59, 130, 246, 0.15);
-  --color-budget-projected: rgba(59, 130, 246, 0.25);
+  --color-budget-projected: var(--color-blue-300);
   --color-budget-allocated: rgba(96, 165, 250, 0.35);
   --color-budget-projected-uncertainty: color-mix(
     in srgb,
     var(--color-budget-projected) 55%,
     transparent
   );
-  --color-budget-track: var(--color-slate-600);
-  --color-budget-overflow: rgba(239, 68, 68, 0.2);
+  --color-budget-track: var(--color-slate-500);
+  --color-budget-overflow: var(--color-danger);
 
   /* --- Gantt chart --- */
-  --color-gantt-bar-not-started: var(--color-slate-400);
+  --color-gantt-bar-not-started: var(--color-slate-200);
   --color-gantt-bar-in-progress: var(--color-blue-400);
   --color-gantt-bar-completed: var(--color-emerald-400);
   --color-gantt-bar-blocked: var(--color-red-400);
@@ -872,21 +844,20 @@
   --color-gantt-row-odd: var(--color-bg-secondary);
 
   /* Dependency arrows (brighter in dark mode for contrast) */
-  --color-gantt-arrow-default: var(--color-slate-400);
+  --color-gantt-arrow-default: var(--color-slate-200);
   --color-gantt-arrow-critical: var(--color-orange-300);
   --color-gantt-arrow-milestone: var(--color-blue-400);
 
   /* Critical path bar accent stripe (warmer orange in dark mode) */
   --color-gantt-bar-critical-border: var(--color-orange-300);
+  --color-gantt-bar-late-hatch: var(--color-slate-600);
+  --color-gantt-bar-ghost-stroke: var(--color-text-muted);
+  --color-gantt-bar-preview-stroke: var(--color-primary);
 
   /* --- Gantt tooltip tokens (dark mode) --- */
   --color-tooltip-subdued: rgba(0, 0, 0, 0.5);
   --color-tooltip-bullet: rgba(0, 0, 0, 0.3);
   --color-tooltip-separator: rgba(0, 0, 0, 0.15);
-  --color-tooltip-status-not-started-bg: rgba(107, 114, 128, 0.2);
-  --color-tooltip-status-in-progress-bg: rgba(59, 130, 246, 0.15);
-  --color-tooltip-status-completed-bg: rgba(16, 185, 129, 0.15);
-  --color-tooltip-status-late-bg: rgba(239, 68, 68, 0.15);
 
   /* Household item circle markers */
   --color-gantt-hi-fill: rgba(245, 158, 11, 0.2);
@@ -963,38 +934,4 @@
 
   --color-diary-severity-critical-bg: rgba(239, 68, 68, 0.15);
   --color-diary-severity-critical-text: var(--color-red-300);
-
-  /* --- Calendar item palette (dark mode — muted semi-transparent fills) --- */
-
-  /* 1. Blue */
-  --calendar-item-1-bg: rgba(59, 130, 246, 0.25);
-  --calendar-item-1-text: #93c5fd;
-
-  /* 2. Green */
-  --calendar-item-2-bg: rgba(16, 185, 129, 0.2);
-  --calendar-item-2-text: #6ee7b7;
-
-  /* 3. Orange */
-  --calendar-item-3-bg: rgba(249, 115, 22, 0.2);
-  --calendar-item-3-text: #fdba74;
-
-  /* 4. Purple */
-  --calendar-item-4-bg: rgba(139, 92, 246, 0.2);
-  --calendar-item-4-text: #c4b5fd;
-
-  /* 5. Teal */
-  --calendar-item-5-bg: rgba(20, 184, 166, 0.2);
-  --calendar-item-5-text: #5eead4;
-
-  /* 6. Rose */
-  --calendar-item-6-bg: rgba(244, 63, 94, 0.2);
-  --calendar-item-6-text: #fda4af;
-
-  /* 7. Amber */
-  --calendar-item-7-bg: rgba(245, 158, 11, 0.2);
-  --calendar-item-7-text: #fcd34d;
-
-  /* 8. Indigo */
-  --calendar-item-8-bg: rgba(99, 102, 241, 0.2);
-  --calendar-item-8-text: #a5b4fc;
 }

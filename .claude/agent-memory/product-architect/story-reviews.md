@@ -1045,3 +1045,25 @@ Also filed #2113: four forked `isValidIsoDate` copies, and only the new one roun
 
 - All round-2 findings fixed in dd1abf4: the lazy-load comments now state the real invariant (dynamic `import()` only, so the partial `index.js`/`paperlessApi.js` mocks in the page tests never see `parts.ts` → `attachments.ts` → `getDocumentPreviewUrl`); ADR-034 now covers `docDefinition.ts` (wiki f606537); and the included-invoice path is `ReadonlySet` from end to end.
 - Lesson: a lazy-load comment that gives "chunk splitting/perf" as its reason usually hides the real constraint, which is test-mock isolation. To verify such a claim, trace the transitive static edge to a partially mocked export.
+
+## PR #2269 (#2194 P0.3 Money truth, EPIC-21) — 2026-10-09, REQUEST_CHANGES (comment verdict, own token)
+
+- The vendor `outstandingBalance` is ADR-039 "Still to pay": `computeOpenAmounts(rows).openPayable.totalAmount`, with `rows` from `invoices LEFT JOIN invoice_deposits`. This is the same helper and row shape as `invoiceService.listAllInvoices`. Verified correct.
+- Findings:
+  - the local `toCents` in InvoiceLinkModal returns major units, but `client/src/lib/quotationConversion.ts` already exports a `toCents` that returns integer cents;
+  - the Over-allocated derivation is forked into two components;
+  - the wiki gitlink needs a bump.
+- I fixed API-Contract §8's planned `stillToPay` myself (wiki `a3b0486`): D-06 was fixed by #2194, and `outstandingBalance` is an alias of `stillToPay`. The PR gitlink must record `a3b0486`; verify that in round 2.
+- Lesson: before accepting a local money helper, grep for an existing helper with the SAME NAME. Identical names can hide a 100x unit mismatch.
+- **PR #2270 (#2195 P0.4 status words), r1 2026-10-10: REQUEST_CHANGES (verdict comment, own-token PR), 7 fix-in-session.**
+  The two Medium findings were the ReportContentEditor 9th colour map with undefined tokens, and milestone
+  "Completed" vs "Reached" across 4 surfaces. The Low findings were: forked `computeMilestoneStatus`/`milestoneDisplayStatus`,
+  `dueFlag` called 3x per cell, the dead negative at ReportContentEditor.test:917, stale comments plus
+  'No Invoice #', and the one-colour-map rule missing from CLAUDE.md. In r2, re-grep `statusPending|statusQuotation`
+  and `milestones.status`.
+- **PR #2275 (#2200, roles and contrast)**: one finding. `RoleGuard` (a pathless layout route, the client half of
+  `requireRole`) was documented only in the Style Guide. I wrote the Architecture › Frontend auth section myself
+  (wiki `52475afe`) and asked for a gitlink bump. Lesson: when a PR adds a client route or auth convention, check
+  Architecture as well as the Style Guide. Writing the wiki fix myself makes the PR fix one mechanical bump.
+
+- PR #2356 (#2249 purchase page): extracted `useCardDraft` left a byte-identical private copy in `CompanyDetailCards.tsx` (recurrence of "single helper vs older copies": grep the hook name repo-wide after any extraction); wiki block table named a hook input field wrong (`window` vs `dates`).

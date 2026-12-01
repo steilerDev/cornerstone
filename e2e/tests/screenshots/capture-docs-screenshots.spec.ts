@@ -16,6 +16,20 @@ import { fileURLToPath } from 'url';
 import { test, expect } from '@playwright/test';
 import type { Page, APIRequestContext } from '@playwright/test';
 import { ROUTES, API } from '../../fixtures/testData.js';
+import { routeUrl } from '../../../shared/src/routes/index.js';
+import {
+  agendaItem,
+  attentionResponse,
+  criticalLine,
+  dayOffset,
+  installHomeMocks,
+  lateTaskRow,
+  milestoneRow,
+  mockHomeDiaryEntry,
+  newHomeMockState,
+  overdueInvoiceRow,
+  weekResponse,
+} from '../../fixtures/homeMocks.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const SCREENSHOTS_DIR = path.resolve(__dirname, '../../../docs/static/img/screenshots');
@@ -416,16 +430,37 @@ test.describe('Documentation screenshots', () => {
     });
   });
 
-  test('Dashboard', async ({ page }) => {
+  test('Home', async ({ page }) => {
+    // Home reads aggregates of the whole database: a mocked Home with invented data keeps the
+    // documentation screenshot stable and free of real records.
+    await installHomeMocks(
+      page,
+      newHomeMockState({
+        houseName: 'Maple Street House',
+        attention: attentionResponse({
+          rows: [
+            lateTaskRow({ id: 'shot-1', title: 'Install roof trusses', daysLate: 3 }),
+            overdueInvoiceRow({ id: 'shot-2', title: 'INV-2041', companyName: 'Harbor Plumbing' }),
+            milestoneRow({ id: 'shot-3', title: 'Shell complete' }),
+          ],
+          criticalLine: criticalLine(),
+        }),
+        week: weekResponse([
+          agendaItem({ id: 'shot-w1', kind: 'starts', date: dayOffset(0) }),
+          agendaItem({ id: 'shot-w2', kind: 'delivery', date: dayOffset(2) }),
+        ]),
+        diary: [mockHomeDiaryEntry({ id: 'shot-d1', title: 'Concrete poured' })],
+      }),
+    );
     await page.goto(`${baseUrl}${ROUTES.home}`);
     await page.waitForLoadState('networkidle');
-    await expect(page.getByRole('heading', { level: 1, name: 'Project' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: 'Home', exact: true })).toBeVisible();
     await page.waitForTimeout(500);
 
     for (const theme of ['light', 'dark'] as const) {
       await setTheme(page, theme);
       await page.waitForTimeout(300);
-      await saveScreenshot(page, 'dashboard', theme);
+      await saveScreenshot(page, 'home', theme);
     }
   });
 
@@ -436,7 +471,7 @@ test.describe('Documentation screenshots', () => {
     // Ensure list is populated before screenshotting.
     // Use level: 1 to target only the page h1, not the sidebar nav link which
     // also matches /work items/i and would cause a strict-mode violation.
-    await expect(page.getByRole('heading', { level: 1, name: /project/i })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: 'Tasks' })).toBeVisible();
     await page.waitForTimeout(500);
 
     for (const theme of ['light', 'dark'] as const) {
@@ -476,6 +511,9 @@ test.describe('Documentation screenshots', () => {
     await page.goto(`${baseUrl}${ROUTES.workItems}/${firstId}`);
     await page.waitForLoadState('networkidle');
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+    // The strip and the Overview cards (#2248) are the page's content
+    await expect(page.getByTestId('task-summary')).toBeVisible();
+    await expect(page.getByTestId('section-task-details')).toBeVisible();
     await page.waitForTimeout(500);
 
     for (const theme of ['light', 'dark'] as const) {
@@ -489,6 +527,7 @@ test.describe('Documentation screenshots', () => {
     // Note: renamed from 'Tags page' in EPIC-18 (tagging system removed; page now shows Areas)
     await page.goto(`${baseUrl}/settings/manage`);
     await page.waitForLoadState('networkidle');
+    await expect(page.getByTestId('project-setup-house')).toBeVisible();
     await page.waitForTimeout(500);
 
     for (const theme of ['light', 'dark'] as const) {
@@ -527,7 +566,10 @@ test.describe('Documentation screenshots', () => {
   test('Budget overview', async ({ page }) => {
     await page.goto(`${baseUrl}${ROUTES.budget}`);
     await page.waitForLoadState('networkidle');
-    await expect(page.getByRole('heading', { level: 1, name: /budget/i })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: 'Money', exact: true })).toBeVisible();
+    // The headline, the facts and the breakdown tree (synthetic seed) are all on screen (#2237)
+    await expect(page.getByTestId('money-headline')).toBeVisible();
+    await expect(page.getByTestId('breakdown-toolbar')).toBeVisible();
     await page.waitForTimeout(500);
 
     for (const theme of ['light', 'dark'] as const) {
@@ -540,11 +582,8 @@ test.describe('Documentation screenshots', () => {
   test('Budget categories', async ({ page }) => {
     await page.goto(`${baseUrl}${ROUTES.budgetCategories}`);
     await page.waitForLoadState('networkidle');
-    // Visual cleanup #1185: the h1 "Manage" heading was removed from ManagePage.
-    // Wait for the always-visible create form heading as the readiness indicator.
-    await expect(
-      page.getByRole('heading', { level: 2, name: 'Create New Budget Category' }),
-    ).toBeVisible();
+    // Project setup (#2215): the legacy URL lands on the Cost categories section.
+    await expect(page.getByTestId('project-setup-cost-categories')).toBeVisible();
     await page.waitForTimeout(500);
 
     for (const theme of ['light', 'dark'] as const) {
@@ -554,10 +593,12 @@ test.describe('Documentation screenshots', () => {
     }
   });
 
-  test('Budget financing sources', async ({ page }) => {
-    await page.goto(`${baseUrl}${ROUTES.budgetSources}`);
+  test('Financing', async ({ page }) => {
+    await page.goto(`${baseUrl}${ROUTES.financing}`);
     await page.waitForLoadState('networkidle');
-    await expect(page.getByRole('heading', { level: 1, name: /budget/i })).toBeVisible();
+    await expect(
+      page.getByRole('heading', { level: 1, name: 'Financing', exact: true }),
+    ).toBeVisible();
     await page.waitForTimeout(500);
 
     for (const theme of ['light', 'dark'] as const) {
@@ -567,10 +608,37 @@ test.describe('Documentation screenshots', () => {
     }
   });
 
-  test('Budget subsidies', async ({ page }) => {
-    await page.goto(`${baseUrl}${ROUTES.budgetSubsidies}`);
+  test('Funding source page', async ({ page }) => {
+    const res = await page.request.get(`${baseUrl}${API.budgetSources}`);
+    const body = (await res.json()) as { budgetSources?: Array<{ id: string }> };
+    const sourceId = body.budgetSources?.[0]?.id;
+    if (!sourceId) {
+      test.skip(true, 'No funding sources available');
+      return;
+    }
+    await page.goto(`${baseUrl}${routeUrl('fundingSource', { id: sourceId })}`);
     await page.waitForLoadState('networkidle');
-    await expect(page.getByRole('heading', { level: 1, name: /budget/i })).toBeVisible();
+    await expect(page.getByTestId('source-summary')).toBeVisible();
+    await page.waitForTimeout(500);
+
+    for (const theme of ['light', 'dark'] as const) {
+      await setTheme(page, theme);
+      await page.waitForTimeout(300);
+      await saveScreenshot(page, 'budget-source-page', theme);
+    }
+  });
+
+  test('Grant page', async ({ page }) => {
+    const res = await page.request.get(`${baseUrl}${API.subsidyPrograms}`);
+    const body = (await res.json()) as { subsidyPrograms?: Array<{ id: string }> };
+    const grantId = body.subsidyPrograms?.[0]?.id;
+    if (!grantId) {
+      test.skip(true, 'No grants available');
+      return;
+    }
+    await page.goto(`${baseUrl}${routeUrl('grant', { id: grantId })}`);
+    await page.waitForLoadState('networkidle');
+    await expect(page.getByTestId('grant-summary')).toBeVisible();
     await page.waitForTimeout(500);
 
     for (const theme of ['light', 'dark'] as const) {
@@ -631,8 +699,10 @@ test.describe('Documentation screenshots', () => {
   test('Timeline Gantt chart', async ({ page }) => {
     await page.goto(`${baseUrl}${ROUTES.timeline}`);
     await page.waitForLoadState('networkidle');
-    // Wait for SVG bars to render
-    await expect(page.locator('svg rect').first()).toBeVisible({ timeout: 10000 });
+    // Wait for the Gantt's own SVG bars (a page-wide `svg rect` also matches sidebar icons)
+    await expect(page.getByTestId('gantt-chart').locator('rect').first()).toBeVisible({
+      timeout: 10000,
+    });
     await page.waitForTimeout(500);
 
     for (const theme of ['light', 'dark'] as const) {
@@ -645,27 +715,18 @@ test.describe('Documentation screenshots', () => {
   test('Timeline Gantt dependencies', async ({ page }) => {
     await page.goto(`${baseUrl}${ROUTES.timeline}`);
     await page.waitForLoadState('networkidle');
-    await expect(page.locator('svg rect').first()).toBeVisible({ timeout: 10000 });
+    await expect(page.getByTestId('gantt-chart').locator('rect').first()).toBeVisible({
+      timeout: 10000,
+    });
 
-    // Ensure dependency arrows are visible (toggle on if needed)
-    const arrowPath = page.locator('svg path.dependency-arrow, svg path[marker-end]').first();
-    if ((await arrowPath.count()) === 0) {
-      // Try toggling the dependency arrows button
-      const toggleBtn = page.locator('[aria-label*="dependencies"], [aria-label*="arrows"]');
-      if ((await toggleBtn.count()) > 0) {
-        await toggleBtn.first().click();
-        await page.waitForTimeout(500);
-      }
+    // Dependency arrows and the critical path are items of the Show menu (#2247): make sure both
+    // are on, then close the menu
+    await page.getByTestId('schedule-show-trigger').click();
+    for (const key of ['arrows', 'critical']) {
+      const item = page.getByTestId(`schedule-show-${key}`);
+      if ((await item.getAttribute('aria-checked')) !== 'true') await item.click();
     }
-
-    // Also toggle critical path on if available
-    const criticalPathBtn = page.locator(
-      '[aria-label*="critical path"], [aria-label*="Critical path"]',
-    );
-    if ((await criticalPathBtn.count()) > 0) {
-      await criticalPathBtn.first().click();
-      await page.waitForTimeout(500);
-    }
+    await page.keyboard.press('Escape');
 
     await page.waitForTimeout(300);
 
@@ -677,7 +738,7 @@ test.describe('Documentation screenshots', () => {
   });
 
   test('Timeline calendar view', async ({ page }) => {
-    await page.goto(`${baseUrl}${ROUTES.timeline}?view=calendar`);
+    await page.goto(`${baseUrl}/schedule/calendar`);
     await page.waitForLoadState('networkidle');
     await page.waitForTimeout(500);
 
@@ -691,7 +752,9 @@ test.describe('Documentation screenshots', () => {
   test('Timeline milestones panel', async ({ page }) => {
     await page.goto(`${baseUrl}${ROUTES.timeline}`);
     await page.waitForLoadState('networkidle');
-    await expect(page.locator('svg rect').first()).toBeVisible({ timeout: 10000 });
+    await expect(page.getByTestId('gantt-chart').locator('rect').first()).toBeVisible({
+      timeout: 10000,
+    });
 
     // Open milestones panel
     const milestonesBtn = page.locator('[data-testid="milestones-panel-button"]');
@@ -712,7 +775,7 @@ test.describe('Documentation screenshots', () => {
   test('Household items list', async ({ page }) => {
     await page.goto(`${baseUrl}${ROUTES.householdItems}`);
     await page.waitForLoadState('networkidle');
-    await expect(page.getByRole('heading', { level: 1, name: /project/i })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: 'Purchases' })).toBeVisible();
     await page.waitForTimeout(500);
 
     for (const theme of ['light', 'dark'] as const) {
@@ -744,7 +807,9 @@ test.describe('Documentation screenshots', () => {
     await expect(page.getByRole('heading', { level: 1, name: /diary/i })).toBeVisible();
 
     // Click first entry to navigate to detail
-    const firstEntry = page.locator('[data-testid="diary-entry-card"]').first();
+    const firstEntry = page
+      .locator('li[data-testid^="diary-entry-"] a[data-testid$="-link"]')
+      .first();
     if ((await firstEntry.count()) > 0) {
       await firstEntry.click();
       await page.waitForLoadState('networkidle');

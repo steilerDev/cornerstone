@@ -17,7 +17,7 @@ import type * as AuthContextTypes from '../../contexts/AuthContext.js';
 import { ApiClientError } from '../../lib/apiClient.js';
 import enErrors from '../../i18n/en/errors.json';
 import enSettings from '../../i18n/en/settings.json';
-import enCommon from '../../i18n/en/common.json';
+import { ownNavigations } from '../../test/navLandmarks.js';
 import badgeStyles from '../../components/Badge/Badge.module.css';
 import type {
   BackupListResponse,
@@ -156,6 +156,8 @@ describe('BackupsPage', () => {
         deactivatedAt: null,
       },
       oidcEnabled: false,
+      status: 'authenticated',
+      setupRequired: false,
       isLoading: false,
       error: null,
       refreshAuth: jest.fn(async () => Promise.resolve()),
@@ -233,8 +235,7 @@ describe('BackupsPage', () => {
       renderPage();
       await screen.findByText(backup1.filename);
       await user.click(screen.getByRole('button', { name: /delete/i }));
-      const confirmButtons = await screen.findAllByRole('button', { name: /^delete$/i });
-      await user.click(confirmButtons[confirmButtons.length - 1]!);
+      await user.click(await screen.findByTestId('backup-delete-confirm'));
       await waitFor(() => {
         expect(screen.getByText(enErrors.BACKUP_NOT_FOUND)).toBeInTheDocument();
       });
@@ -248,8 +249,7 @@ describe('BackupsPage', () => {
       renderPage();
       await screen.findByText(backup1.filename);
       await user.click(screen.getByRole('button', { name: /delete/i }));
-      const confirmButtons = await screen.findAllByRole('button', { name: /^delete$/i });
-      await user.click(confirmButtons[confirmButtons.length - 1]!);
+      await user.click(await screen.findByTestId('backup-delete-confirm'));
       await waitFor(() => {
         expect(screen.getByText(enSettings.backups.deleteModal.error)).toBeInTheDocument();
       });
@@ -263,7 +263,7 @@ describe('BackupsPage', () => {
       renderPage();
       await screen.findByText(backup1.filename);
       await user.click(screen.getByRole('button', { name: /restore/i }));
-      await user.click(await screen.findByRole('button', { name: /restore & restart/i }));
+      await user.click(await screen.findByTestId('backup-restore-confirm'));
       await waitFor(() => {
         expect(screen.getByText(enErrors.BACKUP_IN_PROGRESS)).toBeInTheDocument();
       });
@@ -277,7 +277,7 @@ describe('BackupsPage', () => {
       renderPage();
       await screen.findByText(backup1.filename);
       await user.click(screen.getByRole('button', { name: /restore/i }));
-      await user.click(await screen.findByRole('button', { name: /restore & restart/i }));
+      await user.click(await screen.findByTestId('backup-restore-confirm'));
       await waitFor(() => {
         expect(screen.getByText(enErrors.RESTORE_FAILED)).toBeInTheDocument();
       });
@@ -291,7 +291,7 @@ describe('BackupsPage', () => {
       renderPage();
       await screen.findByText(backup1.filename);
       await user.click(screen.getByRole('button', { name: /restore/i }));
-      await user.click(await screen.findByRole('button', { name: /restore & restart/i }));
+      await user.click(await screen.findByTestId('backup-restore-confirm'));
       await waitFor(() => {
         expect(screen.getByText(enSettings.backups.restoreModal.error)).toBeInTheDocument();
       });
@@ -312,13 +312,12 @@ describe('BackupsPage', () => {
   // ─── Modal cancel / dismiss ───────────────────────────────────────────────
 
   describe('navigation', () => {
-    it('labels the settings sub-navigation with common.subNav.settings', async () => {
+    it('renders no Settings tab row of its own: the sidebar lists the Settings views (AC5)', async () => {
       mockListBackups.mockResolvedValueOnce({ backups: [] } as BackupListResponse);
-      renderPage();
+      const { container } = renderPage();
+      await screen.findByRole('heading', { level: 1 });
 
-      expect(
-        await screen.findByRole('navigation', { name: enCommon.subNav.settings }),
-      ).toBeInTheDocument();
+      expect(ownNavigations(container)).toEqual([]);
     });
   });
 
@@ -330,18 +329,16 @@ describe('BackupsPage', () => {
       await screen.findByText(backup1.filename);
 
       await user.click(screen.getByRole('button', { name: /delete/i }));
-      await user.click(
-        await screen.findByRole('button', { name: enSettings.backups.deleteModal.cancel }),
-      );
+      await user.click(await screen.findByTestId('backup-delete-cancel'));
       await waitFor(() => {
-        expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+        expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
       });
 
       await user.click(screen.getByRole('button', { name: /delete/i }));
-      await screen.findByRole('dialog');
+      await screen.findByRole('alertdialog');
       await user.keyboard('{Escape}');
       await waitFor(() => {
-        expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+        expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
       });
       expect(mockDeleteBackup).not.toHaveBeenCalled();
     });
@@ -353,24 +350,57 @@ describe('BackupsPage', () => {
       await screen.findByText(backup1.filename);
 
       await user.click(screen.getByRole('button', { name: /restore/i }));
-      await user.click(
-        await screen.findByRole('button', { name: enSettings.backups.restoreModal.cancel }),
-      );
+      await user.click(await screen.findByTestId('backup-restore-cancel'));
       await waitFor(() => {
-        expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+        expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
       });
 
       await user.click(screen.getByRole('button', { name: /restore/i }));
-      await screen.findByRole('dialog');
+      await screen.findByRole('alertdialog');
       await user.keyboard('{Escape}');
       await waitFor(() => {
-        expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+        expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
       });
       expect(mockRestoreBackup).not.toHaveBeenCalled();
     });
   });
 
   // ─── Loading state ────────────────────────────────────────────────────────
+
+  describe('page identity (#2204)', () => {
+    it('renders exactly one level-1 heading, "Backups", while loading', () => {
+      mockListBackups.mockReturnValueOnce(new Promise(() => {}));
+
+      renderPage();
+
+      const h1s = screen.getAllByRole('heading', { level: 1 });
+      expect(h1s).toHaveLength(1);
+      expect(h1s[0]).toHaveTextContent(/^Backups$/);
+    });
+
+    it('keeps exactly one "Backups" level-1 heading once loaded', async () => {
+      renderPage();
+      await waitFor(() => expect(screen.queryByRole('status')).not.toBeInTheDocument());
+
+      const h1s = screen.getAllByRole('heading', { level: 1 });
+      expect(h1s).toHaveLength(1);
+      expect(h1s[0]).toHaveTextContent(/^Backups$/);
+    });
+
+    it('sets the tab title to "Backups · Settings · Cornerstone"', async () => {
+      renderPage();
+      await waitFor(() => expect(screen.queryByRole('status')).not.toBeInTheDocument());
+
+      expect(document.title).toBe('Backups · Settings · Cornerstone');
+    });
+
+    it('shows no "You are here" trail (it is a view-level page)', async () => {
+      renderPage();
+      await waitFor(() => expect(screen.queryByRole('status')).not.toBeInTheDocument());
+
+      expect(screen.queryByRole('navigation', { name: 'You are here' })).not.toBeInTheDocument();
+    });
+  });
 
   describe('while loading', () => {
     it('renders a Skeleton loading indicator', () => {
@@ -615,10 +645,9 @@ describe('BackupsPage', () => {
 
       // Modal should appear — the filename now appears in both table and modal
       await waitFor(() => {
-        expect(screen.getByText(/delete backup/i)).toBeInTheDocument();
-        // Filename appears in table row + modal <strong> tag = 2 elements
-        const filenameElements = screen.getAllByText(backup1.filename);
-        expect(filenameElements.length).toBeGreaterThanOrEqual(2);
+        expect(screen.getByRole('alertdialog', { name: /^Delete / })).toBeInTheDocument();
+        // The filename is in the table row and in the dialog title
+        expect(screen.getByRole('alertdialog')).toHaveAccessibleName(`Delete ${backup1.filename}?`);
       });
     });
 
@@ -640,14 +669,10 @@ describe('BackupsPage', () => {
 
       // Wait for modal
       await waitFor(() => {
-        expect(screen.getByText(/delete backup/i)).toBeInTheDocument();
+        expect(screen.getByRole('alertdialog', { name: /^Delete / })).toBeInTheDocument();
       });
 
-      // Click confirm button in the modal footer (role button with "Delete" text, not the row button)
-      const confirmButtons = screen.getAllByRole('button', { name: /^delete$/i });
-      // The last Delete button should be in the modal confirm footer
-      const confirmButton = confirmButtons[confirmButtons.length - 1]!;
-      await user.click(confirmButton);
+      await user.click(screen.getByTestId('backup-delete-confirm'));
 
       expect(mockDeleteBackup).toHaveBeenCalledWith(backup1.filename);
     });
@@ -668,16 +693,15 @@ describe('BackupsPage', () => {
       // Open modal
       await user.click(screen.getByRole('button', { name: /delete/i }));
       await waitFor(() => {
-        expect(screen.getByText(/delete backup/i)).toBeInTheDocument();
+        expect(screen.getByRole('alertdialog', { name: /^Delete / })).toBeInTheDocument();
       });
 
       // Confirm delete
-      const confirmButtons = screen.getAllByRole('button', { name: /^delete$/i });
-      await user.click(confirmButtons[confirmButtons.length - 1]!);
+      await user.click(screen.getByTestId('backup-delete-confirm'));
 
       // Modal should be closed
       await waitFor(() => {
-        expect(screen.queryByText(/delete backup/i)).not.toBeInTheDocument();
+        expect(screen.queryByRole('alertdialog', { name: /^Delete / })).not.toBeInTheDocument();
       });
     });
   });
@@ -701,10 +725,11 @@ describe('BackupsPage', () => {
       await user.click(screen.getByRole('button', { name: /restore/i }));
 
       await waitFor(() => {
-        expect(screen.getByText(/restore backup/i)).toBeInTheDocument();
-        // The filename should appear in the modal
-        const filenameElements = screen.getAllByText(backup1.filename);
-        expect(filenameElements.length).toBeGreaterThan(0);
+        expect(screen.getByRole('alertdialog', { name: /^Restore / })).toBeInTheDocument();
+        expect(screen.getByRole('alertdialog')).toHaveAccessibleName(
+          `Restore ${backup1.filename}?`,
+        );
+        expect(screen.getByTestId('backup-restore-cancel')).toHaveFocus();
       });
     });
 
@@ -749,11 +774,11 @@ describe('BackupsPage', () => {
       await user.click(screen.getByRole('button', { name: /restore/i }));
 
       await waitFor(() => {
-        expect(screen.getByText(/restore backup/i)).toBeInTheDocument();
+        expect(screen.getByRole('alertdialog', { name: /^Restore / })).toBeInTheDocument();
       });
 
       // Click "Restore & Restart" confirm button
-      await user.click(screen.getByRole('button', { name: /restore & restart/i }));
+      await user.click(screen.getByTestId('backup-restore-confirm'));
 
       expect(mockRestoreBackup).toHaveBeenCalledWith(backup1.filename);
     });
@@ -776,10 +801,10 @@ describe('BackupsPage', () => {
       await user.click(screen.getByRole('button', { name: /restore/i }));
 
       await waitFor(() => {
-        expect(screen.getByText(/restore backup/i)).toBeInTheDocument();
+        expect(screen.getByRole('alertdialog', { name: /^Restore / })).toBeInTheDocument();
       });
 
-      await user.click(screen.getByRole('button', { name: /restore & restart/i }));
+      await user.click(screen.getByTestId('backup-restore-confirm'));
 
       // Should now show the restarting message
       await waitFor(() => {
@@ -810,7 +835,7 @@ describe('BackupsPage', () => {
       expect(screen.getByRole('status', { name: /loading scheduler status/i })).toBeInTheDocument();
     });
 
-    it('renders the disabled badge and hint when the scheduler is disabled', async () => {
+    it('renders the Off chip and the off hint with an admin link when the scheduler is off', async () => {
       mockListBackups.mockResolvedValueOnce({ backups: [] } as BackupListResponse);
       mockGetSchedulerStatus.mockResolvedValueOnce({
         scheduler: { enabled: false, lastRun: null, nextRuns: [] },
@@ -818,16 +843,63 @@ describe('BackupsPage', () => {
 
       renderPage();
 
-      await waitFor(() => {
-        expect(screen.getByText('Disabled')).toBeInTheDocument();
+      const offChip = await screen.findByText('Off');
+      // Badge className regression guard: the real CSS module class, not a literal.
+      expect(offChip.className).toContain(badgeStyles.info);
+      expect(screen.queryByText('Disabled')).not.toBeInTheDocument();
+
+      const hint = screen.getByTestId('backups-scheduler-off');
+      expect(hint).toHaveTextContent('Automatic backups are off.');
+      expect(hint).not.toHaveTextContent(/BACKUP_CADENCE|environment variable/i);
+      expect(screen.getByTestId('backups-integrations-link')).toHaveAttribute(
+        'href',
+        '/settings/integrations#automatic-backups',
+      );
+    });
+
+    it('keeps the off hint outside the status definition list', async () => {
+      mockListBackups.mockResolvedValueOnce({ backups: [] } as BackupListResponse);
+
+      renderPage();
+
+      const hint = await screen.findByTestId('backups-scheduler-off');
+      expect(hint.closest('dl')).toBeNull();
+      expect(hint.tagName).toBe('P');
+    });
+
+    it('shows a member the off hint without the Integrations link', async () => {
+      mockUseAuth.mockReturnValue({
+        ...mockUseAuth(),
+        user: { ...mockUseAuth().user!, role: 'member' as const },
       });
+      mockListBackups.mockResolvedValueOnce({ backups: [] } as BackupListResponse);
 
-      expect(screen.getByText(/Set the BACKUP_CADENCE environment variable/i)).toBeInTheDocument();
+      renderPage();
 
-      // Badge className regression guard — the rendered Badge must use the
-      // real CSS module class (badgeStyles.info), not a hardcoded literal.
-      const disabledBadge = screen.getByText('Disabled');
-      expect(disabledBadge.className).toContain(badgeStyles.info);
+      await screen.findByTestId('backups-scheduler-off');
+      expect(screen.queryByTestId('backups-integrations-link')).not.toBeInTheDocument();
+    });
+
+    it('shows no off hint while loading, after an error, or when the scheduler is on', async () => {
+      mockListBackups.mockResolvedValue({ backups: [] } as BackupListResponse);
+      mockGetSchedulerStatus.mockReturnValueOnce(new Promise(() => {}));
+      const loading = renderPage();
+      await screen.findByRole('status', { name: /loading scheduler status/i });
+      expect(screen.queryByTestId('backups-scheduler-off')).not.toBeInTheDocument();
+      loading.unmount();
+
+      mockGetSchedulerStatus.mockRejectedValueOnce(new Error('network dropped'));
+      const failed = renderPage();
+      await screen.findByText(/Failed to load scheduler status/i);
+      expect(screen.queryByTestId('backups-scheduler-off')).not.toBeInTheDocument();
+      failed.unmount();
+
+      mockGetSchedulerStatus.mockResolvedValueOnce({
+        scheduler: { enabled: true, lastRun: null, nextRuns: ['2026-03-23T02:00:00.000Z'] },
+      } as BackupSchedulerStatusResponse);
+      renderPage();
+      await screen.findByText('On');
+      expect(screen.queryByTestId('backups-scheduler-off')).not.toBeInTheDocument();
     });
 
     it('renders enabled badge, a successful lastRun, and both next run times (primary + "then" secondary)', async () => {
@@ -843,7 +915,7 @@ describe('BackupsPage', () => {
       renderPage();
 
       await waitFor(() => {
-        expect(screen.getByText('Enabled')).toBeInTheDocument();
+        expect(screen.getByText('On')).toBeInTheDocument();
       });
 
       // Last run: success badge + formatted timestamp (identity-mocked formatDateTime)
@@ -857,7 +929,7 @@ describe('BackupsPage', () => {
       expect(screen.getByText(/2026-03-24T02:00:00\.000Z/)).toBeInTheDocument();
 
       // Badge className regression guard
-      const enabledBadge = screen.getByText('Enabled');
+      const enabledBadge = screen.getByText('On');
       expect(enabledBadge.className).toContain(badgeStyles.success);
       const successBadge = screen.getByText('Succeeded');
       expect(successBadge.className).toContain(badgeStyles.success);
@@ -948,11 +1020,11 @@ describe('BackupsPage', () => {
       renderPage();
 
       await waitFor(() => {
-        expect(screen.getByText('Enabled')).toBeInTheDocument();
+        expect(screen.getByText('On')).toBeInTheDocument();
       });
 
       expect(badgeStyles.success).toBeTruthy();
-      expect(screen.getByText('Enabled').className).toContain(badgeStyles.success);
+      expect(screen.getByText('On').className).toContain(badgeStyles.success);
       expect(screen.getByText('Succeeded').className).toContain(badgeStyles.success);
     });
   });

@@ -35,15 +35,15 @@ Cornerstone is designed for **homeowners managing a construction or renovation p
 
 ### Plan the build
 
-Break the project into [work items](guides/work-items) organized by [area and trade](guides/work-items/areas-and-trades), link their dependencies, and let the [Gantt chart](guides/timeline/gantt-chart) compute the critical path and schedule everything for you. When one trade slips, you see exactly what moves with it. [Milestones](guides/timeline/milestones) and a [calendar view](guides/timeline/calendar-view) keep the big dates in sight.
+Break the project into [tasks](guides/work-items) organized by [area and trade](guides/work-items/areas-and-trades), link their dependencies, and let the [schedule chart](guides/timeline/gantt-chart) compute the critical path and schedule everything for you. When one trade slips, you see exactly what moves with it. [Milestones](guides/timeline/milestones) and a [calendar view](guides/timeline/calendar-view) keep the big dates in sight.
 
 ### Know where every euro goes
 
-Spread costs across [loans, subsidies, and your own funds](guides/budget/financing-sources). Track quotes, [invoices](guides/budget/vendors-and-invoices), and [staged payments](guides/budget/invoice-deposits) against every budget line, and see at a glance what is spent, what is committed, and what is left in the [budget overview](guides/budget/budget-overview). When the bank asks for proof, generate a ready-to-send [bank report](guides/budget/bank-reports) in a few clicks.
+Spread costs across [loans, grants, and your own funds](guides/budget/financing-sources). Track quotes, [invoices](guides/budget/vendors-and-invoices), and [staged payments](guides/budget/invoice-deposits) against every budget line, and see at a glance what is spent, what is committed, and what is left in the [budget overview](guides/budget/budget-overview). When the bank asks for proof, generate a ready-to-send [bank report](guides/budget/bank-reports) in a few clicks.
 
 ### Let AI handle the paperwork
 
-Connect [Paperless-ngx](guides/documents) and link scanned documents to work items, purchases, and invoices. Optionally plug in any LLM provider (OpenAI, Anthropic, Gemini, Ollama) to [auto-itemize invoices](guides/budget/auto-itemize) -- reading line items straight off the PDF and booking them to the right budget lines.
+Connect [Paperless-ngx](guides/documents) and link scanned documents to tasks, purchases, and invoices. Optionally plug in any LLM provider (OpenAI, Anthropic, Gemini, Ollama) to [auto-itemize invoices](guides/budget/auto-itemize) -- reading line items straight off the PDF and booking them to the right budget lines.
 
 ### Document the site
 
@@ -55,19 +55,25 @@ Track [furniture, appliances, and fixtures](guides/household-items) alongside th
 
 ### See it all at a glance
 
-A customizable [dashboard](guides/dashboard) shows budget health, upcoming milestones, open invoices, and subsidy status the moment you log in.
+[Home](guides/home) opens the moment you log in. It puts what needs you first, then this week's dates, the money left to spend, and the tasks done so far.
 
 **Also built in:** [single sign-on via OIDC](guides/users/oidc-setup), shared access for your household with [admin and member roles](guides/users/admin-panel), [calendar and contact feeds](guides/feeds) for your phone, [scheduled backups](guides/backup), English and German, and [dark mode](guides/appearance/dark-mode).
+
+## Deleting and Undoing
+
+Deleting a record asks first. The dialog names the record and lists what else is affected, with counts, such as cost lines or linked tasks. You see the same dialog whether you delete from a list or from the record's page. The exception is a payment row on an invoice, which is removed at once with Undo.
+
+Status changes, unlinks and payment row removals happen at once. An **Undo** message appears for 6 seconds. Select **Undo**, or press `Ctrl Z` (Windows, Linux) or `⌘Z` (Mac) while the message shows, to take the change back.
 
 ## Quick Links
 
 - [Getting Started](getting-started) -- Deploy Cornerstone with Docker in minutes
-- [Work Items Guide](guides/work-items) -- Learn how to manage your project tasks
-- [Budget Guide](guides/budget) -- Track costs, invoices, and financing sources
-- [Timeline Guide](guides/timeline) -- Gantt chart, calendar view, and milestones
+- [Tasks Guide](guides/work-items) -- Learn how to manage your project tasks
+- [Budget Guide](guides/budget) -- Track costs, invoices, financing, and grants
+- [Schedule Guide](guides/timeline) -- schedule chart, calendar, and milestones
 - [Household Items Guide](guides/household-items) -- Manage furniture, appliances, and fixture purchases
-- [Diary Guide](guides/diary) -- Construction diary with manual entries and automatic events
-- [Dashboard Guide](guides/dashboard) -- Project health overview and card customization
+- [Diary Guide](guides/diary) -- Construction diary with manual entries and system events
+- [Home Guide](guides/home) -- What needs you, this week, and how to customize Home
 - [Documents Guide](guides/documents) -- Paperless-ngx integration for document linking
 - [Backups](guides/backup) -- Manual and scheduled backups, restore
 - [OIDC Setup](guides/users/oidc-setup) -- Connect your identity provider

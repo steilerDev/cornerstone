@@ -32,12 +32,15 @@ export class BackupsPage {
   readonly schedulerSection: Locator;
   readonly schedulerHeading: Locator;
   readonly schedulerErrorBanner: Locator;
+  /** "Automatic backups are off." line shown when the scheduler is off. */
   readonly schedulerDisabledHint: Locator;
+  /** Admin-only "See Integrations" link inside the off hint. */
+  readonly schedulerIntegrationsLink: Locator;
   readonly schedulerNoRunsYetText: Locator;
 
   constructor(page: Page) {
     this.page = page;
-    this.heading = page.getByRole('heading', { level: 1, name: 'Backup & Restore' });
+    this.heading = page.getByRole('heading', { level: 1, name: 'Backups', exact: true });
     this.createBackupButton = page.getByRole('button', { name: /Create Backup|Creating backup/i });
     this.backupTable = page.locator('table');
     this.emptyState = page.getByText('No backups yet', { exact: false });
@@ -46,30 +49,29 @@ export class BackupsPage {
     this.schedulerSection = page.locator('section[aria-labelledby="scheduler-status-heading"]');
     this.schedulerHeading = page.locator('#scheduler-status-heading');
     this.schedulerErrorBanner = this.schedulerSection.locator('[role="alert"]');
-    this.schedulerDisabledHint = this.schedulerSection.getByText(
-      'Set the BACKUP_CADENCE environment variable',
-      { exact: false },
-    );
+    this.schedulerDisabledHint = page.getByTestId('backups-scheduler-off');
+    this.schedulerIntegrationsLink = page.getByTestId('backups-integrations-link');
     this.schedulerNoRunsYetText = this.schedulerSection.getByText(
       'No automatic backups have run yet',
       { exact: false },
     );
 
-    // Delete modal — scoped to dialog to avoid button name collisions
-    this.deleteModal = page.getByRole('dialog', { name: 'Delete Backup' });
-    this.deleteConfirmButton = this.deleteModal.getByRole('button', { name: /^Delete$|Deleting/i });
-    this.deleteCancelButton = this.deleteModal.getByRole('button', { name: 'Cancel' });
-    this.deleteFilenameText = this.deleteModal.locator('strong');
-    this.deleteWarningText = this.deleteModal.getByText('This action cannot be undone', {
-      exact: false,
-    });
+    // Delete dialog: the shared ConfirmDialog (role="alertdialog", #2209), title "Delete <file>?"
+    this.deleteModal = page
+      .getByRole('alertdialog')
+      .filter({ has: page.getByTestId('backup-delete-cancel') });
+    this.deleteConfirmButton = this.deleteModal.getByTestId('backup-delete-confirm');
+    this.deleteCancelButton = this.deleteModal.getByTestId('backup-delete-cancel');
+    // The file name is part of the dialog title
+    this.deleteFilenameText = this.deleteModal.getByRole('heading', { level: 2 });
+    this.deleteWarningText = this.deleteModal.getByText("This can't be undone.");
 
-    // Restore modal — scoped to dialog
-    this.restoreModal = page.getByRole('dialog', { name: 'Restore Backup' });
-    this.restoreConfirmButton = this.restoreModal.getByRole('button', {
-      name: /Restore & Restart|Restoring/i,
-    });
-    this.restoreCancelButton = this.restoreModal.getByRole('button', { name: 'Cancel' });
+    // Restore dialog: ConfirmDialog, title "Restore <file>?", confirm "Restore"
+    this.restoreModal = page
+      .getByRole('alertdialog')
+      .filter({ has: page.getByTestId('backup-restore-cancel') });
+    this.restoreConfirmButton = this.restoreModal.getByTestId('backup-restore-confirm');
+    this.restoreCancelButton = this.restoreModal.getByTestId('backup-restore-cancel');
     this.restoreWarningText = this.restoreModal.getByText(
       'permanently replace all current application data',
       { exact: false },
@@ -140,7 +142,7 @@ export class BackupsPage {
       .locator('xpath=following-sibling::dd[1]');
   }
 
-  /** The "Automatic backups" row value — contains the Enabled/Disabled badge. */
+  /** The "Automatic backups" row value — contains the On/Off badge. */
   get schedulerStatusValue(): Locator {
     return this.schedulerRowValue('Automatic backups');
   }

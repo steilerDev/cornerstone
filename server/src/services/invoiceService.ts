@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { eq, desc, and, asc, sql, gte, lte, inArray } from 'drizzle-orm';
+import { eq, desc, and, asc, sql, gte, lte, inArray, type SQL } from 'drizzle-orm';
 import type { BetterSQLite3Database } from 'drizzle-orm/better-sqlite3';
 import type * as schemaTypes from '../db/schema.js';
 import {
@@ -7,41 +7,96 @@ import {
   vendors,
   users,
   invoiceDeposits,
-  budgetSources,
   invoiceBudgetLines,
+  budgetSources,
 } from '../db/schema.js';
 import type {
   Invoice,
   InvoiceStatus,
   InvoiceDeposit,
-  CreateInvoiceRequest,
+  CreateVendorInvoiceRequest,
   UpdateInvoiceRequest,
   UserSummary,
   PaginationMeta,
   InvoiceStatusBreakdown,
   InvoiceStatusSummary,
+  InvoiceChipCounts,
+  InvoiceChipTally,
+  InvoiceChipsOutsideToPay,
+  InvoiceListRow,
+  InvoiceRecordMoney,
+  InvoiceDetail,
+  InvoiceListSort,
+  InvoiceListTotals,
   FilterMeta,
 } from '@cornerstone/shared';
 import {
   NotFoundError,
   ValidationError,
   ItemizedSumExceedsInvoiceError,
-  DepositsExceedInvoiceTotalError,
 } from '../errors/AppError.js';
+import { toLikeContainsPattern } from './shared/likePattern.js';
 import { exceedsAmount, toCents } from './shared/money.js';
 import { isValidIsoDate } from './shared/validators.js';
-import { getDepositEntryTotals } from './invoiceDepositService.js';
-import { deleteLinksForEntity } from './documentLinkService.js';
-import { getInvoiceBudgetLinesForInvoice } from './invoiceBudgetLineService.js';
-import { onInvoiceStatusChanged } from './diaryAutoEventService.js';
+import { createLink, deleteLinksForEntity } from './documentLinkService.js';
+import {
+  createInvoiceBudgetLine,
+  getInvoiceBudgetLinesForInvoice,
+} from './invoiceBudgetLineService.js';
+import { createWorkItemBudget } from './workItemBudgetService.js';
+import { createHouseholdItemBudget } from './householdItemBudgetService.js';
+import { getReadyToSubmit, loadInvoiceLinks } from './moneyService.js';
+import {
+  NOT_YET_SPLIT_MIN_CENTS,
+  computePayments,
+  toMajor,
+  toOfferTotals,
+} from './shared/moneyEngine.js';
+import { PAYMENT_DUE_WINDOW_DAYS } from './shared/attentionRules.js';
+import {
+  onInvoiceStatusChanged,
+  SYSTEM_CONTEXT,
+  type EventContext,
+} from './diaryAutoEventService.js';
 import {
   aggregateInvoiceStatusBreakdown,
-  aggregateClaimableBreakdown,
+  computeQuotationCoveredByDeposits,
   computeFinalPaymentAmount,
   computeFinalPaymentAmounts,
   computeOpenAmounts,
-  type InvoiceDepositRowWithDiscretionary,
+  type InvoiceDepositRow,
 } from './shared/depositAggregateUtils.js';
+
+/** The (invoices LEFT JOIN invoice_deposits) column set the money helpers read (InvoiceDepositRow). */
+const RECORD_ROW_COLUMNS = {
+  invoice_id: invoices.id,
+  invoice_amount: invoices.amount,
+  invoice_status: invoices.status,
+  deposit_id: invoiceDeposits.id,
+  deposit_amount: invoiceDeposits.amount,
+  deposit_status: invoiceDeposits.status,
+  deposit_entry_type: invoiceDeposits.entryType,
+};
+
+/**
+ * The money service's per-record figures (ADR-039), shared by list rows and the detail.
+ * `recordRows` are the record's own (invoices LEFT JOIN invoice_deposits) rows.
+ */
+export function toRecordMoney(
+  recordRows: InvoiceDepositRow[],
+  invoiceId: string,
+  status: InvoiceStatus,
+  notYetSplit: boolean,
+): InvoiceRecordMoney {
+  const payments = computePayments(recordRows);
+  return {
+    openAmount: computeOpenAmounts(recordRows).byInvoice.get(invoiceId) ?? 0,
+    paid: toMajor(payments.paidCents),
+    remainingOnOffer:
+      status === 'quotation' ? toMajor(payments.offers.remainingOnOfferCents) : null,
+    notYetSplit,
+  };
+}
 
 type DbType = BetterSQLite3Database<typeof schemaTypes>;
 
@@ -165,7 +220,93 @@ export function listInvoices(db: DbType, vendorId: string): Invoice[] {
 }
 
 /**
+ * The one definition of "To pay" (an open item, story #2046 / MNY-055): the invoice is itself
+ * pending, OR it has at least one pending deposit (of either entryType) - a pending refund alone
+ * qualifies. Used by the `openOnly` list filter and by the chip counts.
+ */
+function openItemCondition(): SQL {
+  return sql`(${invoices.status} = 'pending' OR EXISTS (
+        SELECT 1 FROM invoice_deposits d
+        WHERE d.invoice_id = ${invoices.id} AND d.status = 'pending'
+      ))`;
+}
+
+/**
+ * Counts per list chip in ONE pass over invoices joined to vendors (EPIC-21 P4.2). The chips
+ * overlap (To pay includes quotations with a pending progress payment), so a GROUP BY status
+ * cannot produce them. `outside` counts the rows that are not in To pay.
+ */
+function countInvoiceChips(
+  db: DbType,
+  where: SQL | undefined,
+): { tally: InvoiceChipTally; outside: InvoiceChipsOutsideToPay } {
+  const open = openItemCondition();
+  const countIf = (cond: SQL) => sql<number>`COALESCE(SUM(CASE WHEN ${cond} THEN 1 ELSE 0 END), 0)`;
+  const isOffer = sql`${invoices.status} = 'quotation'`;
+  const isPaid = sql`${invoices.status} = 'paid'`;
+  const isSubmitted = sql`${invoices.status} = 'claimed'`;
+  const notOpen = sql`NOT ${open}`;
+  const row = db
+    .select({
+      all: sql<number>`COUNT(*)`,
+      toPay: countIf(open),
+      offers: countIf(isOffer),
+      paid: countIf(isPaid),
+      submitted: countIf(isSubmitted),
+      outAll: countIf(notOpen),
+      outOffers: countIf(sql`${isOffer} AND ${notOpen}`),
+      outPaid: countIf(sql`${isPaid} AND ${notOpen}`),
+      outSubmitted: countIf(sql`${isSubmitted} AND ${notOpen}`),
+    })
+    .from(invoices)
+    .innerJoin(vendors, eq(invoices.vendorId, vendors.id))
+    .where(where)
+    .get();
+  return {
+    tally: {
+      toPay: row!.toPay,
+      offers: row!.offers,
+      paid: row!.paid,
+      submitted: row!.submitted,
+      all: row!.all,
+    },
+    outside: {
+      offers: row!.outOffers,
+      paid: row!.outPaid,
+      submitted: row!.outSubmitted,
+      all: row!.outAll,
+    },
+  };
+}
+
+/**
+ * Ids of the records that are "Not yet split" (ADR-039): toCents(amount) minus the sum of
+ * toCents(itemized) over its links is at least NOT_YET_SPLIT_MIN_CENTS. The same rule as the
+ * money engine; feeds the `notYetSplit` filter and row field.
+ */
+export function notYetSplitInvoiceIds(db: DbType): Set<string> {
+  const itemizedByInvoice = new Map<string, number>();
+  for (const link of loadInvoiceLinks(db)) {
+    itemizedByInvoice.set(
+      link.invoiceId,
+      (itemizedByInvoice.get(link.invoiceId) ?? 0) + link.itemizedCents,
+    );
+  }
+  const ids = new Set<string>();
+  for (const row of db.select({ id: invoices.id, amount: invoices.amount }).from(invoices).all()) {
+    if (toCents(row.amount) - (itemizedByInvoice.get(row.id) ?? 0) >= NOT_YET_SPLIT_MIN_CENTS) {
+      ids.add(row.id);
+    }
+  }
+  return ids;
+}
+
+/** Most ids one `ids` request may name (and the page size of an `ids` response). */
+const MAX_LIST_IDS = 100;
+
+/**
  * List all invoices across all vendors with pagination, filtering, sorting, and a status summary.
+ * `q` matches the invoice number, the company (vendor) name, or the invoice description (notes).
  */
 export function listAllInvoices(
   db: DbType,
@@ -181,58 +322,94 @@ export function listAllInvoices(
     dateTo?: string;
     dueDateFrom?: string;
     dueDateTo?: string;
-    sortBy?: string;
+    sortBy?: InvoiceListSort;
     sortOrder?: 'asc' | 'desc';
     openOnly?: boolean;
+    notYetSplit?: boolean;
+    withoutDocument?: boolean;
+    refundsDue?: boolean;
+    due?: boolean;
+    ids?: string;
   },
 ): {
-  invoices: Invoice[];
+  invoices: InvoiceListRow[];
   pagination: PaginationMeta;
   summary: InvoiceStatusBreakdown;
   filterMeta: FilterMeta;
+  chipCounts: InvoiceChipCounts;
+  listTotals: InvoiceListTotals;
 } {
   const page = Math.max(1, query.page ?? 1);
   const pageSize = Math.min(100, Math.max(1, query.pageSize ?? 25));
   const sortOrder = query.sortOrder ?? 'desc';
   const openOnly = query.openOnly === true;
 
-  // Build base conditions (excluding numeric amount range filter)
-  const baseConditions = [];
+  // `ids`: usable ids only (trimmed, non-empty); narrows just the rows and the pagination.
+  const idList = (query.ids ?? '')
+    .split(',')
+    .map((id) => id.trim())
+    .filter((id) => id.length > 0);
+  if (idList.length > MAX_LIST_IDS) {
+    throw new ValidationError(`ids accepts at most ${MAX_LIST_IDS} ids`);
+  }
+  const byIds = idList.length > 0;
+  const notYetSplitSet = notYetSplitInvoiceIds(db);
+
+  // Filter conditions shared by the rows and the chip counts (everything except status,
+  // openOnly and the numeric amount range).
+  const filterConditions: SQL[] = [];
+  if (query.vendorId) {
+    filterConditions.push(eq(invoices.vendorId, query.vendorId));
+  }
+  if (query.q) {
+    const pattern = toLikeContainsPattern(query.q);
+    filterConditions.push(
+      sql`(LOWER(${invoices.invoiceNumber}) LIKE LOWER(${pattern}) ESCAPE '\\' OR LOWER(${vendors.name}) LIKE LOWER(${pattern}) ESCAPE '\\' OR LOWER(${invoices.notes}) LIKE LOWER(${pattern}) ESCAPE '\\')`,
+    );
+  }
+  if (query.dateFrom) {
+    filterConditions.push(gte(invoices.date, query.dateFrom));
+  }
+  if (query.dateTo) {
+    filterConditions.push(lte(invoices.date, query.dateTo));
+  }
+  if (query.dueDateFrom) {
+    filterConditions.push(gte(invoices.dueDate, query.dueDateFrom));
+  }
+  if (query.dueDateTo) {
+    filterConditions.push(lte(invoices.dueDate, query.dueDateTo));
+  }
+  if (query.notYetSplit) {
+    filterConditions.push(
+      sql`${invoices.id} IN (SELECT value FROM json_each(${JSON.stringify([...notYetSplitSet])}))`,
+    );
+  }
+  if (query.withoutDocument) {
+    filterConditions.push(
+      sql`NOT EXISTS (SELECT 1 FROM document_links dl WHERE dl.entity_type = 'invoice' AND dl.entity_id = ${invoices.id})`,
+    );
+  }
+  if (query.refundsDue) {
+    filterConditions.push(
+      sql`EXISTS (SELECT 1 FROM invoice_deposits d WHERE d.invoice_id = ${invoices.id} AND d.entry_type = 'refund' AND d.status = 'pending')`,
+    );
+  }
+  if (query.due) {
+    // No lower bound: overdue items count. Refunds never match.
+    const dueLimit = sql`date('now', 'localtime', ${`+${PAYMENT_DUE_WINDOW_DAYS} days`})`;
+    filterConditions.push(
+      sql`((${invoices.status} = 'pending' AND ${invoices.dueDate} IS NOT NULL AND ${invoices.dueDate} <= ${dueLimit}) OR EXISTS (SELECT 1 FROM invoice_deposits d WHERE d.invoice_id = ${invoices.id} AND d.status = 'pending' AND d.entry_type = 'deposit' AND d.due_date <= ${dueLimit}))`,
+    );
+  }
+  // Base conditions = filters + status + openOnly (excluding the numeric amount range).
+  // openOnly (story #2046 AC1/AC2) sits in baseConditions, not just `conditions`, so
+  // filterMeta's amount bounds reflect the open set being viewed, like `status`.
+  const baseConditions: SQL[] = [...filterConditions];
   if (query.status) {
     baseConditions.push(eq(invoices.status, query.status));
   }
-  if (query.vendorId) {
-    baseConditions.push(eq(invoices.vendorId, query.vendorId));
-  }
-  if (query.q) {
-    const escapedQ = query.q.replace(/%/g, '\\%').replace(/_/g, '\\_');
-    const pattern = `%${escapedQ}%`;
-    baseConditions.push(sql`LOWER(${invoices.invoiceNumber}) LIKE LOWER(${pattern}) ESCAPE '\\'`);
-  }
-  if (query.dateFrom) {
-    baseConditions.push(gte(invoices.date, query.dateFrom));
-  }
-  if (query.dateTo) {
-    baseConditions.push(lte(invoices.date, query.dateTo));
-  }
-  if (query.dueDateFrom) {
-    baseConditions.push(gte(invoices.dueDate, query.dueDateFrom));
-  }
-  if (query.dueDateTo) {
-    baseConditions.push(lte(invoices.dueDate, query.dueDateTo));
-  }
   if (openOnly) {
-    // Story #2046 (AC1/AC2): an invoice is an "open item" if it is itself pending,
-    // OR it has at least one pending deposit (of either entryType) — a pending
-    // refund alone qualifies (AC18/AC20). Placed in baseConditions (not just
-    // `conditions`) so filterMeta's amount bounds reflect the open set being viewed,
-    // consistent with how `status` is already handled.
-    baseConditions.push(
-      sql`(${invoices.status} = 'pending' OR EXISTS (
-        SELECT 1 FROM invoice_deposits d
-        WHERE d.invoice_id = ${invoices.id} AND d.status = 'pending'
-      ))`,
-    );
+    baseConditions.push(openItemCondition());
   }
 
   const baseWhereClause = baseConditions.length > 0 ? and(...baseConditions) : undefined;
@@ -249,25 +426,30 @@ export function listAllInvoices(
     .get();
 
   // Build full conditions with numeric amount range filter for main query
-  const conditions = [...baseConditions];
+  const amountConditions: SQL[] = [];
   if (query.amountMin !== undefined) {
-    conditions.push(gte(invoices.amount, query.amountMin));
+    amountConditions.push(gte(invoices.amount, query.amountMin));
   }
   if (query.amountMax !== undefined) {
-    conditions.push(lte(invoices.amount, query.amountMax));
+    amountConditions.push(lte(invoices.amount, query.amountMax));
   }
+  const conditions = [...baseConditions, ...amountConditions];
 
   const whereClause = conditions.length > 0 ? and(...conditions) : undefined;
+
+  // Rows and pagination are additionally narrowed by `ids`; nothing else is.
+  const rowWhereClause = byIds ? and(whereClause, inArray(invoices.id, idList)) : whereClause;
 
   // Count total
   const countResult = db
     .select({ count: sql<number>`COUNT(*)` })
     .from(invoices)
     .innerJoin(vendors, eq(invoices.vendorId, vendors.id))
-    .where(whereClause)
+    .where(rowWhereClause)
     .get();
-  const totalItems = countResult?.count ?? 0;
-  const totalPages = Math.ceil(totalItems / pageSize);
+  const totalItems = countResult!.count;
+  const effectivePageSize = byIds ? MAX_LIST_IDS : pageSize;
+  const totalPages = byIds ? (totalItems > 0 ? 1 : 0) : Math.ceil(totalItems / pageSize);
 
   // ORDER BY
   const sortColumn =
@@ -279,8 +461,15 @@ export function listAllInvoices(
           ? vendors.name
           : query.sortBy === 'due_date'
             ? invoices.dueDate
-            : invoices.date; // default: date
-  const orderBy = sortOrder === 'asc' ? asc(sortColumn) : desc(sortColumn);
+            : query.sortBy === 'invoice_number'
+              ? invoices.invoiceNumber
+              : invoices.date; // default: date
+  const direction = sortOrder === 'asc' ? asc(sortColumn) : desc(sortColumn);
+  // Empty due dates and invoice numbers sort last in both directions; id is the unique tiebreaker.
+  const nullsLast = query.sortBy === 'due_date' || query.sortBy === 'invoice_number';
+  const orderBy = nullsLast
+    ? [asc(sql`${sortColumn} IS NULL`), direction, asc(invoices.id)]
+    : [direction, asc(invoices.id)];
 
   // Story #2046 (AC22/AC23): earliest-open-due ordering, used as the default order
   // when openOnly=true and no explicit sortBy is given. SQLite's scalar MIN(a, b)
@@ -305,34 +494,26 @@ export function listAllInvoices(
     })
     .from(invoices)
     .innerJoin(vendors, eq(invoices.vendorId, vendors.id))
-    .where(whereClause)
-    .orderBy(...(useOpenDefaultOrder ? [asc(earliestOpenDue), asc(invoices.id)] : [orderBy]))
-    .limit(pageSize)
-    .offset(offset)
+    .where(rowWhereClause)
+    .orderBy(...(useOpenDefaultOrder ? [asc(earliestOpenDue), asc(invoices.id)] : orderBy))
+    .limit(effectivePageSize)
+    .offset(byIds ? 0 : offset)
     .all();
 
   // Compute deposit-aware GLOBAL summary across ALL invoices (filter-independent).
   // The page filters only narrow the listed rows; the header summary always shows totals
   // across the entire dataset so users can see what the other filter values would yield.
-  // budget_sources is joined to determine which deposits are discretionary (for claimable tile).
-  const summaryRawRows: InvoiceDepositRowWithDiscretionary[] = db
-    .select({
-      invoice_id: invoices.id,
-      invoice_amount: invoices.amount,
-      invoice_status: invoices.status,
-      deposit_id: invoiceDeposits.id,
-      deposit_amount: invoiceDeposits.amount,
-      deposit_status: invoiceDeposits.status,
-      deposit_entry_type: invoiceDeposits.entryType,
-      deposit_is_discretionary: budgetSources.isDiscretionary,
-    })
+  const summaryRawRows = db
+    .select(RECORD_ROW_COLUMNS)
     .from(invoices)
     .leftJoin(invoiceDeposits, eq(invoiceDeposits.invoiceId, invoices.id))
-    .leftJoin(budgetSources, eq(budgetSources.id, invoiceDeposits.budgetSourceId))
     .all();
 
   const aggregated = aggregateInvoiceStatusBreakdown(summaryRawRows);
-  const { claimable, quotationCoveredByDeposits } = aggregateClaimableBreakdown(summaryRawRows);
+  const quotationCoveredByDeposits = computeQuotationCoveredByDeposits(summaryRawRows);
+  // Ready to submit has one definition (ADR-039 §5): the money service's draw-down set.
+  const readyToSubmit = getReadyToSubmit(db);
+  const claimable = { count: readyToSubmit.count, totalAmount: readyToSubmit.amount };
   const finalPaymentAmountsByInvoice = computeFinalPaymentAmounts(summaryRawRows);
   // Story #2046 (AC14/AC16/AC19): the summaryRawRows query already spans every
   // invoice, so it is a superset of InvoiceDepositRow and can be passed straight in.
@@ -361,8 +542,8 @@ export function listAllInvoices(
     claimed: aggregated['claimed'] ?? { ...defaultSummary },
     quotation: aggregated['quotation'] ?? { ...defaultSummary },
     overdue: {
-      count: overdueRow?.count ?? 0,
-      totalAmount: overdueRow?.totalAmount ?? 0,
+      count: overdueRow!.count,
+      totalAmount: overdueRow!.totalAmount,
     },
     claimable,
     quotationCoveredByDeposits,
@@ -370,13 +551,12 @@ export function listAllInvoices(
     refundsDue: openAmounts.refundsDue,
   };
 
-  // Story #2046 (AC3/AC9): when openOnly, bulk-fetch full deposit rows for the
-  // invoices on the current page so the response can render pending deposits as
-  // child rows. Mapped exactly as toInvoice() does (ordering + createdBy resolution),
+  // Bulk-fetch full deposit rows for the invoices on the current page (every request), so the
+  // response can render deposits as child rows. Mapped exactly as toInvoice() does (ordering + createdBy resolution),
   // since the client derives the "Deposit n/N" ordinal from this order.
   const pageInvoiceIds = rows.map((r) => r.invoice.id);
   const depositsByInvoice = new Map<string, InvoiceDeposit[]>();
-  if (openOnly && pageInvoiceIds.length > 0) {
+  if (pageInvoiceIds.length > 0) {
     const depositRows = db
       .select()
       .from(invoiceDeposits)
@@ -388,11 +568,12 @@ export function listAllInvoices(
     const userCache = new Map<string, UserSummary | null>();
     const resolveCreatedBy = (createdBy: string | null): UserSummary | null => {
       if (!createdBy) return null;
-      if (!userCache.has(createdBy)) {
-        const user = db.select().from(users).where(eq(users.id, createdBy)).get();
-        userCache.set(createdBy, toUserSummary(user));
-      }
-      return userCache.get(createdBy) ?? null;
+      const cached = userCache.get(createdBy);
+      if (cached !== undefined) return cached;
+      const user = db.select().from(users).where(eq(users.id, createdBy)).get();
+      const summary = toUserSummary(user);
+      userCache.set(createdBy, summary);
+      return summary;
     };
 
     for (const depositRow of depositRows) {
@@ -417,10 +598,18 @@ export function listAllInvoices(
   }
 
   // Map rows directly (not using toInvoice()) to avoid fetching full deposits in list.
-  // NOTE: List endpoints set deposits: [] but finalPaymentAmount is now refund-aware (still computed from summary query).
+  // NOTE: List rows carry the full deposits list, openAmount, paid, remainingOnOffer and
+  // notYetSplit; finalPaymentAmount is refund-aware (computed from the summary query).
   // If new Invoice fields are added, ensure they are updated in BOTH toInvoice() (for detail endpoints)
   // AND here (for list endpoints).
-  const invoiceList: Invoice[] = rows.map(({ invoice: row, vendorName: vName }) => {
+  // Per-record figures are the money service's own (computePayments on the record's rows).
+  const rawRowsByInvoice = new Map<string, typeof summaryRawRows>();
+  for (const raw of summaryRawRows) {
+    const list = rawRowsByInvoice.get(raw.invoice_id) ?? [];
+    list.push(raw);
+    rawRowsByInvoice.set(raw.invoice_id, list);
+  }
+  const invoiceList: InvoiceListRow[] = rows.map(({ invoice: row, vendorName: vName }) => {
     const createdByUser = row.createdBy
       ? db.select().from(users).where(eq(users.id, row.createdBy)).get()
       : null;
@@ -443,9 +632,14 @@ export function listAllInvoices(
       notes: row.notes,
       budgetLines,
       remainingAmount,
-      deposits: openOnly ? (depositsByInvoice.get(row.id) ?? []) : [],
-      finalPaymentAmount: finalPaymentAmountsByInvoice.get(row.id) ?? row.amount,
-      ...(openOnly ? { openAmount: openAmounts.byInvoice.get(row.id) ?? 0 } : {}),
+      deposits: depositsByInvoice.get(row.id) ?? [],
+      finalPaymentAmount: finalPaymentAmountsByInvoice.get(row.id)!,
+      ...toRecordMoney(
+        rawRowsByInvoice.get(row.id)!,
+        row.id,
+        row.status as InvoiceStatus,
+        notYetSplitSet.has(row.id),
+      ),
       createdBy: toUserSummary(createdByUser),
       createdAt: row.createdAt,
       updatedAt: row.updatedAt,
@@ -453,14 +647,45 @@ export function listAllInvoices(
   });
 
   const filterMeta: FilterMeta = {
-    amount: { min: metaRow?.amountMin ?? 0, max: metaRow?.amountMax ?? 0 },
+    amount: { min: metaRow!.amountMin, max: metaRow!.amountMax },
+  };
+
+  // Chip counts (EPIC-21 P4.2): "matching" ignores status/openOnly, "totals" ignores everything.
+  const matchingConditions = [...filterConditions, ...amountConditions];
+  const matching = countInvoiceChips(
+    db,
+    matchingConditions.length > 0 ? and(...matchingConditions) : undefined,
+  );
+  const totals = countInvoiceChips(db, undefined);
+  const chipCounts: InvoiceChipCounts = {
+    matching: matching.tally,
+    outsideToPay: matching.outside,
+    totals: totals.tally,
+  };
+
+  // List totals over every matching row on all pages (`ids` is ignored).
+  const matchingIds = new Set(
+    db
+      .select({ id: invoices.id })
+      .from(invoices)
+      .innerJoin(vendors, eq(invoices.vendorId, vendors.id))
+      .where(whereClause)
+      .all()
+      .map((r) => r.id),
+  );
+  const matchingRawRows = summaryRawRows.filter((r) => matchingIds.has(r.invoice_id));
+  const listTotals: InvoiceListTotals = {
+    openPayable: computeOpenAmounts(matchingRawRows).openPayable,
+    offers: toOfferTotals(computePayments(matchingRawRows).offers),
   };
 
   return {
     invoices: invoiceList,
-    pagination: { page, pageSize, totalItems, totalPages },
+    pagination: { page: byIds ? 1 : page, pageSize: effectivePageSize, totalItems, totalPages },
     summary,
     filterMeta,
+    chipCounts,
+    listTotals,
   };
 }
 
@@ -477,6 +702,32 @@ export function getInvoiceById(db: DbType, invoiceId: string): Invoice {
 }
 
 /**
+ * Get a single invoice with the money service's per-record figures (GET /api/invoices/:id).
+ * @throws NotFoundError if invoice does not exist
+ */
+export function getInvoiceDetail(db: DbType, invoiceId: string): InvoiceDetail {
+  const row = db.select().from(invoices).where(eq(invoices.id, invoiceId)).get();
+  if (!row) {
+    throw new NotFoundError('Invoice not found');
+  }
+  const rows = db
+    .select(RECORD_ROW_COLUMNS)
+    .from(invoices)
+    .leftJoin(invoiceDeposits, eq(invoiceDeposits.invoiceId, invoices.id))
+    .where(eq(invoices.id, invoiceId))
+    .all();
+  return {
+    ...toInvoice(db, row),
+    ...toRecordMoney(
+      rows,
+      row.id,
+      row.status as InvoiceStatus,
+      notYetSplitInvoiceIds(db).has(row.id),
+    ),
+  };
+}
+
+/**
  * Create a new invoice for a vendor.
  * Validates: amount > 0, date is required ISO date, dueDate >= date if both present.
  * @throws NotFoundError if vendor does not exist
@@ -485,7 +736,7 @@ export function getInvoiceById(db: DbType, invoiceId: string): Invoice {
 export function createInvoice(
   db: DbType,
   vendorId: string,
-  data: CreateInvoiceRequest,
+  data: CreateVendorInvoiceRequest,
   userId: string,
 ): Invoice {
   const vendorName = assertVendorExists(db, vendorId);
@@ -513,21 +764,66 @@ export function createInvoice(
   const id = randomUUID();
   const now = new Date().toISOString();
 
-  db.insert(invoices)
-    .values({
-      id,
-      vendorId,
-      invoiceNumber: data.invoiceNumber ?? null,
-      amount: data.amount,
-      date: data.date,
-      dueDate: data.dueDate ?? null,
-      status: data.status ?? 'pending',
-      notes: data.notes ?? null,
-      createdBy: userId,
-      createdAt: now,
-      updatedAt: now,
-    })
-    .run();
+  const status = data.status ?? 'pending';
+
+  // One transaction: the invoice, its optional cost line and its optional document link
+  // are all created or none are (#2241).
+  db.transaction(() => {
+    db.insert(invoices)
+      .values({
+        id,
+        vendorId,
+        invoiceNumber: data.invoiceNumber ?? null,
+        amount: data.amount,
+        date: data.date,
+        dueDate: data.dueDate ?? null,
+        status,
+        notes: data.notes ?? null,
+        createdBy: userId,
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+
+    if (data.costLine) {
+      const { targetType, targetId } = data.costLine;
+      // The discretionary source is seeded by migration 0021 and can never be deleted or
+      // unflagged, so it always exists; budget lines require a source.
+      const sourceId = db
+        .select({ id: budgetSources.id })
+        .from(budgetSources)
+        .where(eq(budgetSources.isDiscretionary, true))
+        .get()!.id;
+      const payload = {
+        description: null,
+        plannedAmount: data.amount,
+        includesVat: true,
+        confidence: status === 'quotation' ? ('quote' as const) : ('invoice' as const),
+        vendorId,
+        budgetSourceId: sourceId,
+      };
+      const line =
+        targetType === 'work_item'
+          ? createWorkItemBudget(db, targetId, userId, payload)
+          : createHouseholdItemBudget(db, targetId, userId, payload);
+      createInvoiceBudgetLine(db, id, {
+        workItemBudgetId: targetType === 'work_item' ? line.id : null,
+        householdItemBudgetId: targetType === 'household_item' ? line.id : null,
+        itemizedAmount: data.amount,
+      });
+    }
+
+    if (data.paperlessDocumentId !== undefined) {
+      createLink(
+        db,
+        'invoice',
+        id,
+        data.paperlessDocumentId,
+        userId,
+        status === 'quotation' ? 'quotation' : 'invoice',
+      );
+    }
+  });
 
   const row = db.select().from(invoices).where(eq(invoices.id, id)).get()!;
   return toInvoice(db, row, vendorName);
@@ -540,20 +836,19 @@ export function createInvoice(
  * @throws NotFoundError if vendor or invoice not found, or if invoice doesn't belong to vendor
  * @throws ValidationError if any provided field is invalid
  * @throws ItemizedSumExceedsInvoiceError if a decreased amount is below the itemized total
- * @throws DepositsExceedInvoiceTotalError if a decreased amount is below deposits net of refunds
  *
  * @param db - Database connection
  * @param vendorId - Vendor ID (source vendor, from path param)
  * @param invoiceId - Invoice ID
  * @param data - Update request data (may include target vendorId)
- * @param diaryAutoEvents - Whether to create automatic diary entries (default: true)
+ * @param ctx - Event context for the status system event (acting user; undoable for PATCH routes)
  */
 export function updateInvoice(
   db: DbType,
   vendorId: string,
   invoiceId: string,
   data: UpdateInvoiceRequest,
-  diaryAutoEvents: boolean = true,
+  ctx: EventContext = SYSTEM_CONTEXT,
 ): Invoice {
   const vendorName = assertVendorExists(db, vendorId);
 
@@ -632,33 +927,18 @@ export function updateInvoice(
   updates.updatedAt = now;
 
   db.transaction((tx) => {
-    // Decreasing the amount must not strand itemized amounts or net deposits (#2108, #2109)
+    // Decreasing must not strand itemized amounts (#2108); deposits are never checked (#2188)
     if (data.amount !== undefined && toCents(data.amount) < toCents(existing.amount)) {
       const itemizedRow = tx
         .select({ sum: sql<number>`COALESCE(SUM(${invoiceBudgetLines.itemizedAmount}), 0)` })
         .from(invoiceBudgetLines)
         .where(eq(invoiceBudgetLines.invoiceId, invoiceId))
         .get();
-      const itemizedTotal = itemizedRow?.sum ?? 0;
+      const itemizedTotal = itemizedRow!.sum;
       if (exceedsAmount(itemizedTotal, data.amount)) {
         throw new ItemizedSumExceedsInvoiceError(
           `Sum of itemized amounts (${itemizedTotal}) would exceed invoice total (${data.amount})`,
           { invoiceTotal: data.amount, itemizedTotal },
-        );
-      }
-
-      const { depositTotal, refundTotal } = getDepositEntryTotals(tx, invoiceId);
-      const net = depositTotal - refundTotal;
-      if (exceedsAmount(net, data.amount)) {
-        throw new DepositsExceedInvoiceTotalError(
-          'Deposits net of refunds exceed the new invoice amount; add a refund entry or keep a higher amount',
-          {
-            invoiceTotal: data.amount,
-            depositTotal,
-            refundTotal,
-            netDeposits: Math.round(net * 100) / 100,
-            shortfall: Math.round((net - data.amount) * 100) / 100,
-          },
         );
       }
     }
@@ -666,16 +946,11 @@ export function updateInvoice(
     tx.update(invoices).set(updates).where(eq(invoices.id, invoiceId)).run();
   });
 
-  // Log status change to diary if enabled
+  // Log status change as a system event
   if (statusChanged && previousStatus !== undefined && newStatus !== undefined) {
-    onInvoiceStatusChanged(
-      db,
-      diaryAutoEvents,
-      invoiceId,
-      existing.invoiceNumber || 'N/A',
-      previousStatus,
-      newStatus,
-    );
+    onInvoiceStatusChanged(db, invoiceId, existing.invoiceNumber, previousStatus, newStatus, ctx, {
+      amount: data.amount ?? existing.amount,
+    });
   }
 
   const updated = db.select().from(invoices).where(eq(invoices.id, invoiceId)).get()!;

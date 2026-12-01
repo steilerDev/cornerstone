@@ -1940,3 +1940,375 @@ whatever its dependency type. `PhotoAnnotator.tsx` imported an undeclared `nanoi
 `server/src`, `shared/src` and `client/src` against each workspace's `dependencies`. Without a sweep, the
 rule's "covers exactly what ships" claim is unproven. Base-image OS packages are covered by Docker Scout
 (`release.yml`), not by npm audit.
+
+## "One map" consolidation PRs: the missed site and the half-moved vocabulary (PR #2270, 2026-10-10)
+
+- **Grep for the class names AND for undefined tokens.** A PR that says "every site now uses the shared
+  map" missed `ReportContentEditor`'s own `STATUS_BADGE_CLASSNAME`. Its CSS pointed at
+  `--color-status-{pending,paid,claimed,quotation}-*`, and none of those tokens exists, so the chip
+  rendered with no colour and no test noticed. Stylelint does not catch undefined custom properties.
+  - **How to apply:** grep the enum's members as class names (`statusQuotation|status_quotation|…`)
+    across `client/src/**/*.{tsx,css}`. Also check each `var(--color-status-*)` you find against
+    `tokens.css`.
+- **Moving one surface of a vocabulary to the canonical set can create a new two-word state.** In #2270,
+  the Gantt/Calendar aria labels switched to `statusVocabulary.milestone` ("Reached"), while the
+  tooltip, Milestones page and detail page kept three legacy sets ("Completed"). Before the PR, all of
+  them agreed.
+  - **How to apply:** when a PR introduces a canonical label helper, grep every other key set for the
+    same domain. Here that meant `status.completed`/`status.pending` in the namespace.
+- When deleting a union key set, re-diff the removed JSON keys against tests too. A negative such as
+  `queryByText('<deleted key>')).not…` becomes unconditional. See
+  "contract inversion makes pre-existing negatives unconditional".
+
+## Index of entries (moved from MEMORY.md, 2026-10-10)
+
+- [Recurring patterns & traps](recurring-patterns.md) — polymorphic FK cleanup, XOR CHECK vs SET NULL, forked-function drift, test smells, cross-layer contract drift, ajv `anyOf`, N+1 sites, async writes surviving state resets, the revert test for fixes that only relax an invariant — re-run it yourself on round 2 (#1968/PR #2002), cross-reference rot in documented-bound comments (#1939), usePreferences per-instance store + serialized-write-queue review (#1955), capability-retained-but-producer-removed (#1959), reinstated-producer-vs-negative-guards (#1965), AC reversal by a polish issue (#1959), amount-threshold booleans narrowing status-existence booleans (#1897), prettier is not CI-gated, single-occurrence delimiter guard tests + German ordinals vs list markers + pre-validating regex fix specs (#1952), `Pick<>` is not a forcing function + caller-supplied monotonic seq reintroduces the ref + cascade tables smuggle behaviour changes + neutralised-trigger-left-in-code (#1947), tier factory only forces the cases that spread it (#1988), regex mirroring a third-party grammar + `parseInt` trailing garbage + env vars documented in four places (#1970, PR #1989), guard-deleted-because-it-looked-like-the-bug + rate-limit identity-check gate + `request.ip` nullability types-lie + CVE test needs a negative control (#1995, PR #1998), prettier config resolution is path-based so /tmp baseline checks lie + document the invariant not the absence-of-code (#1998 wiki pass), comment-refreshed-but-assertion-left-behind + contract inversion makes pre-existing negatives unconditional + surgical tagging misses read-only value nodes (#1910, PR #2004 r2), the-prop-landed-is-not-the-prop-is-wired + redundant-tag-a-test-asserts + `aria-label` cannot be language-tagged (#1910, PR #2004 r3), `count >= 1` + all-match is a per-instance assertion masquerading as coverage — revert each call site individually, use `toBe(N)` (#1910, PR #2004 r4), **E2E `serial` is per-project — use Playwright locks; audit readers not just writers (PR #2139)**, untyped E2E route fixtures drift from shared contracts + consumer early-return masks an incomplete fixture + duplicate Playwright route globs are an ordering dependency (#2005, PR #2006), widen-then-`as`-narrow defeats union exhaustiveness + a hardening PR falsifies its own ADR in four predictable places + key-echo fixtures are non-discriminating (#2001, PR #2007), a revert test can prove a _different_ proposition than the one it licenses + implementing a documented rule for the first time is when you learn the rule is wrong + three forked `collectAllStrings` copies (#2003, PR #2008), **a spec's own "purely additive, no E2E changes needed" claim is the tell that existing tests encoded the OLD derivation — a derivation change is never purely additive** + re-seeding a fixture without re-deriving its arithmetic expectation + `toContainText('<amount> (label)')` breaks the moment a badge is rendered between them, so assert the note locator not sibling-node adjacency (#1911, PR #2015), **the two-command env-var drift sweep (`getValue(` read-set vs `^| \`VAR\``doc-set, then grep the enablement sentences separately — a stated variable *count* is a second drift surface the name diff cannot see) + wiki tables are char-width-padded so measure with python`len()`not`awk length()`(em-dashes are 3 bytes) + both findings since resolved (#2023/#2132 backup gate removed, #2024 wiki prettier-ignored) (#1992)**, **operator-facing prose is a behavioural claim a validator must back — hyperlinking `vercel/ms`while enforcing a regex subset, a caution box falsified by`parseInt`leniency, and`trustProxy: 1`being a hop count not "trust all proxies" (#1990, PR #2027)**, **fuzz the verbatim ports when a doc comment carries an induction proof (a hand-trace only re-reads the author's argument) + a safety argument phrased as a *ratio* is falsified by any clamp in the chain (#1940, PR #2032)**, **flex`gap`+ child`margin`are additive not collapsing (bit twice in one PR — code AND the spec reviewing it) + a cohesive prop group modelled as N independent optionals + "leaves N chars for X" comments invite a guard test that pins a fiction: check whether X is bounded at all and whether the consumer clips or paginates (#1941, PR #2033)**, **a mutation count is not evidence of independent coverage — diff a new test's assertion body against its neighbours before trusting its title, esp. a negative-dependency title whose body never names the dependency + when a structural guard would have to re-encode the coupling under removal, a reason-carrying comment IS the right tool (#1953, PR #2035)**, **a staleness guard protects only the value it returns, never the side effects the injected callback performs on the way there — so the contract must SAY side effects inside`fetchPage`are unguarded + a reset effect clears the data but not the counters describing it (diff`useState`decls against the reset's setters) + a shared component born inside one feature keeps that feature's i18n namespace and testids, and mixed generality among its own identifiers is the tell (#2060, PR #2063)**, **r2 of #2063: prescribe the REQUIREMENT not the implementation — my "do NOT widen the page type" forbade the better fix (generic`M`+`onPageApplied`inside the epoch guard), and prop-injection de-features a component better than a`common:`namespace does + hand-rolled`Singular`/`Plural` `t()`suffixes vs native`_one`/`_other`(no live bug in en/de, but a call-site binary split can't express a >2-form CLDR locale, and a dynamic key defeats every static audit) + a precedent inside the file you're editing is weaker evidence than the convention across sibling namespaces**, **DataTable mounts desktop+mobile DOM simultaneously so every un-overridden`data-testid`exists twice —`getAllByTestId(x)[0]`is blind to it,`beta`'s Quality Gates never ran the E2E suite that would catch it, and the POM header comment is part of the diff (#2046, PR #2068; systemic sweep deferred to #2069)**, **pass a drizzle `tx`via`Pick<DbType, 'select'>`, never `tx as unknown as DbType`; ajv `format: 'date'`already rejects impossible dates (PR #2128)**, **a dedup early-return masks a deps-array mutation, so test latest-value refs in the un-deduped branch;`identity-obj-proxy`hides`composes`, so negative class assertions lie (PR #2137)**, **an "idempotent" select-then-insert silently drops a same-batch duplicate (PR #2151)**, **removing a helper's default param only finds its callers — also grep raw `SUM(planned_amount)` sites (PR #2165)**
+
+## "Every X" consolidation claims: grep the old idiom, not just the new helper's call sites (PR #2272)
+
+PR #2272 added `toLikeContainsPattern` and claimed every list search now matches literally. But
+`userService.listUsers`, which backs a list named in the same PR's placement table, plus the
+area, trade and orientation search helpers, still interpolated a raw `%${term}%` with no `ESCAPE`.
+The diff only shows the converted sites. To find the rest, run
+`grep -rn "LIKE" server/src | grep -v ESCAPE`.
+
+## Re-defining a stored column's meaning orphans readers that relied on the old meaning (PR #2274)
+
+When a PR changes what a column _means_ without renaming it, every reader of the old meaning silently
+becomes a second source. In #2199, `start_date`/`end_date` went from "floored to today" to "planned,
+unfloored". The diff converted the chart, calendar and Home readers to `barDates()`. It did not convert
+`MilestoneDetailPage` (its projected date came from `wi.endDate`) or the TimelinePage empty-state check.
+**Review step:** grep the client and server for every read of the old field, not just the files in the
+diff. Check each read: does it want the old meaning (now a different field) or the new one? Also check
+whether sort keys and `hasX` guards still use the old meaning. The diff shows only the converted sites.
+
+## Source-scanning guards: check what the scanner cannot see (PR #2276)
+
+A literal-scanning guard (`routeSource.test.ts`: string literals matching app-path prefixes) misses any
+URL piece that does not start with a prefix. `` `${routeUrl(...)}?photo=…` `` escapes it because the
+literal starts with `?`. **Review step:** grep for `routeUrl(` followed by `?`/`#` on the same line, and
+for `${base}?`. An AST extractor that expands a generator (`LIVE_REDIRECT_ROUTES.map(r => <Route …>)`)
+must also check the generated element's wiring (`path={r.from}`, `rule={r}`), not just the tag shape.
+Otherwise a wrong `path` still reports every map entry as served, and the drift check passes vacuously.
+
+## Plan checks validated against the route _model_, not the router (PR #2278)
+
+`resolveLocation` (shared) is a model of the router, and `legacyUrlWalk.test.ts` and some `build-routes`
+rules check against that model. When a PR adds a routing capability (here: live query maps), find the
+router component that actually applies it. Here that is only `RouteRedirect` on `LIVE_REDIRECT_ROUTES`.
+Then check that every `plan:check` rule and every model branch accepts only what that component serves.
+Here, rule 4 and `resolveLocation` both accepted a page-base query map (`/diary?…`) that the router
+ignores, so the story that flips one would have passed every check except E2E. Also grep for a second
+derivation of the same "live X" filter: `liveQueryMaps` excluded conditional entries, but the
+`resolveLocation` loop did not.
+
+## SQLite flattens subqueries, so a JS UDF runs once per use, not once per row (PR #2286)
+
+A "fold the column in level 1, compare it in level 2" query (equals, prefix and contains) re-ran the
+`fold()` UDF about 4 times per column, because SQLite's query flattener inlines the subquery. CI blew the
+200 ms budget, which looked like runner noise. The fix was `WITH l1 AS MATERIALIZED (...)` plus a guard
+test that counts UDF calls. **Review step:** any query that layers comparisons on a registered JS
+function needs `MATERIALIZED` (or a stored column) and a call-count test. A timing test alone only
+flakes.
+
+## Second copy of a "single" helper in an older module (PR #2286)
+
+When a PR introduces "the single X" (here `foldSearchText`), grep the older modules that did the same
+job before. `glossary.ts` `findTermsByAlias` had its own normaliser and form-key list, so the documented
+API and the new search disagreed on the same query.
+
+## Renaming a seeded row with a `translation_key` is invisible (#2213 design)
+
+Trades, budget categories and household-item categories carry `translation_key` for seeded rows; the
+client shows `t(key)` with `name` only as fallback. Their PATCH services updated `name` but never cleared
+the key, so renaming a built-in row changed nothing on screen in any locale. #2213 specified "a changed
+`name` clears `translation_key`" for all three (fixed together in #2213). Server text search can't
+see translated seed names, so company search takes a client-resolved `tradeIds` OR-term. **Review step:** any rename path or new UI for a
+translated-seed entity must clear (or deliberately keep) the key; check all three services together.
+Related: delete-impact (contract 19) deliberately has no `trade` entry; blocked-delete counts come from
+the list's `vendorCount` and the 409 details.
+
+## Timeout-bump "flake fixes": trace the timer to the awaited call (PR #2316)
+
+A test-only PR raised `waitFor` ceilings, saying the draft create waits on an 800 ms typing debounce. In
+fact the create fired on the first keystroke; the debounce gated only later PATCHes of an existing draft.
+The CI log showed `Received number of calls: 0` after typing had finished plus 1 s. A count of 0, rather
+than a late call, means slack is not the cause. Real cause: an rAF focus-return (`afterTypeChange`; rAF
+is in the test's `doNotFake` list) fired between `user.type`'s click and its keystrokes, so the text went
+to the type chip. **How to apply:** for any timeout-bump PR:
+
+1. Trace the named timer to the exact call being awaited.
+2. Read the received value in the CI failure.
+3. Look for real rAF or focus moves between a click and a following `user.type`.
+
+Reproduce with a temporary probe: `user.click(input)`, a 60 ms pause, then `user.keyboard(...)`.
+
+Round 2 trap: `waitFor(() => expect(chip).toHaveFocus())` was vacuous. `user.click` had already focused
+the chip, so the wait passed before the rAF ran. A wait proves nothing when its condition is already true
+before the event it is meant to await. Flush the frame instead:
+`await act(() => new Promise<void>((r) => window.requestAnimationFrame(() => r())))`. rAF callbacks run in
+FIFO order, so the component's frame has run by then.
+
+## URL-seeded drafts on same-route navigation (PR #2317)
+
+A `useState(urlValue)` draft (search box, debounced into the URL) goes stale when a link to the same
+route drops the param (sidebar entry while on `/history?q=x`): the page stays mounted, the feed
+unfilters, the input keeps the text. Check every draft re-syncs via the "remember previous prop"
+pattern; sibling drafts in the same PR usually do, the search draft is the one that gets missed.
+Also: `ref ??= fetch().catch(() => [])` caches a transient failure for the page's life.
+
+## `plan:check passed` can hide an un-rebaselined removal (PR #2318)
+
+`npm run plan:check` exits 0 while printing `baseline is behind: run npm run plan:build` (e.g. money
+labels deleted along with a retired component's i18n keys). CLAUDE.md requires lowered counts to be
+re-baselined in the same PR, so read the pattern-baseline block of the output, not just the last line.
+
+## `?.` → `!` coverage cleanups: find the callback's caller (PR #2323)
+
+Swapping `ref.current?.focus()` for `ref.current!.focus()` (to drop uncovered branches) is safe only on
+synchronous paths. Trace each callback to its caller: `PhotoViewer.handleAnnotationSave` looked sync,
+but `PhotoAnnotator` calls `onSave` after `await uploadAnnotation`; an unmount mid-await nulls the ref
+and the annotator's `catch` swallows the TypeError. Also: contract prose like "registered before /:id"
+is unneeded and easy to get wrong — find-my-way ranks static segments over params in any order.
+
+### Two-phase producers: UI list vs host list (PR #2324)
+
+When a child updates its own view at phase 1 (frame encoded: tray thumbnail) and the host records at
+phase 2 (stored: `shotKeys`), any "act on the last one" control (Remove last) targets different items
+during the gap. Check whether an in-flight counter (`savingCount`) exists and gate the control on it.
+
+## Extract-and-share refactors: does the old caller use the extracted helper? (PR #2325)
+
+When a spec says "extract X and have both callers use it", check that the **original** caller calls the new helper and does not keep an inline copy. In #2325, `combineSourceContributions` was exported for the draw-down set, but `getSourceReport` kept its own rounding/zero-drop and Rail B query, while the wiki claimed they were shared. Consistency tests on one fixture hide this kind of fork. Grep the old caller for the helper's body (e.g. `toCents(rawAmount) / 100`).
+
+## Redefining a stored flag: grep its UI copy and every doc of it (PR #2326)
+
+When a PR changes what a stored column means (here `household_items.is_late`: "floored to today" ->
+`isPurchaseLate`, planned date passed), the server tests pass, but the old meaning lives on in client
+copy that renders the flag ("Floored to today" in `GanttTooltip`), in shared-type JSDoc, and in a
+second wiki note far from the edited one (API-Contract Timeline notes). Grep the field name across
+`client/src` (render sites plus i18n), `shared/src/types` comments and the whole wiki, not only the
+section the PR touched.
+
+## Focus trap that owns every Tab (PR #2327)
+
+A trap that moves from "wrap at the edges" to "step every Tab through `getFocusableElements`"
+(to add toast buttons to the cycle) silently gives each radio of a group its own Tab stop. The browser
+makes a group one stop. It also skips natively focusable elements outside the selector (`<summary>`,
+`[contenteditable]`). Grep the dialogs for `type="radio"` (MoreSheet, ConvertQuotationModal,
+InvoiceDepositFormModal) and ask for junction-only stepping or radio-group collapsing. Watch for a
+rewritten "middle control" test that now locks the new behaviour in.
+
+## Outside-press exclusion selectors also match the host (#2231, 2026-10-22)
+
+A popover that ignores presses inside `[aria-modal="true"]` / `[data-anchored-panel]` (so a dialog or
+menu layered OVER it does not dismiss it) also ignores presses inside its OWN host dialog/panel, so
+a StatusMenu inside the catch-up Modal or the bell panel stops closing on a press elsewhere in the host.
+Ask for the exclusion to apply only when the matched container does not contain the panel anchor
+(`hit && !hit.contains(anchorRef.current)`), and for a test with the popover nested in a host.
+
+## "Fails before the fix" claims: run the old code (PR #2329)
+
+A consistency test whose comment says it "pins the discriminating shape" may assert only a proxy
+(`count > 0`), which stays green if the fixture later loses the discriminating rows. Verify the claim
+by copying the merge-base versions of the fixed files over the head versions (saved via `show` to
+/tmp), running one test file, then restoring the head versions, and ask for an assertion on the
+difference itself. Server Jest from a worktree needs `--selectProjects server --runInBand` and
+`--max-old-space-size=4096`, or the worker OOMs and reports `Tests: 0 total`.
+
+## A renamed money label is a baseline "rise" (#2233, 2026-10-22)
+
+`compareBaseline` flags every moneyLabels value that is not in the baseline, even a 1:1 rename to
+glossary canon ("this budget source" → "this funding source"). Only an exact English glossary form is
+exempt. Specs that check "no new money word" by scanning one namespace miss renames in other
+namespaces. Run `plan:check` before `plan:build`, because `plan:build` re-records the values and hides
+the rise. Escalate the rename to the dev-team-lead instead of re-recording it silently.
+
+## Capmap edits: rename and placement-only stories (#2234)
+
+- Renaming a capability's `name` in `capmap.json` must change `capabilities.json` too: `build-capmap`
+  fails "name differs from capabilities.json". A `change` value change (same → merged) alters the
+  summary histogram, so `plan:check` reports `summary.json is stale` until `plan:build`.
+- `clicks` needs a matching `clickPath` with `(n)` step markers; `clicksFromPath` derives the number.
+- A template story (shared component, pages adopt later) records template-level capability wording
+  (WRK-011 load-all) but leaves page-specific placements (Companies Trades into ⋯) and route-map
+  `carries` to the adopter story, so the maps never describe a page that is not built yet.
+- The baseline analyzer counts search inputs by `type="search"`/role/`t('…search…')` and skips pickers
+  and CommandSearch; it does not read `data-page-search`. The #2234 0 → 1 searchFields exemption
+  therefore cannot be narrowed to page-search fields (the motivating ReferenceList field is unmarked).
+- A capmap `from` is the historical (pre-restructure) location: never rewrite it to the new
+  component name (e.g. WRK-030 "searchable AreaPicker" stays after #2236 retired AreaPicker); record
+  the as-built state in a `#NNNN:` note instead. Edit capmap with a JSON load/dump (`indent=2`,
+  `ensure_ascii=False`) — it round-trips byte-identically apart from the edited strings.
+- Retiring shared components drops `sharedComponents.names`; `plan:build` re-baselines them and
+  removes consumed names from `allowedAdditions` (#2236: 105 → 102, EntityPicker/RelatedList consumed).
+
+## Union request bodies vs AJV `removeAdditional` (#2235, 2026-10-24)
+
+Fastify's default AJV runs `removeAdditional: true`. A `oneOf`/`anyOf` of two shapes that each carry
+`additionalProperties: false` is broken: the first branch strips the second branch's fields before the
+second branch is tried, so entries of the second shape always fail. Contract fix: an explicit `kind`
+discriminator, one flat item schema listing every field, `if`/`then`/`else` on `kind` for the required
+sets; fields of the other kind are ignored (documented). Also seen on #2235: specs assume a server
+default that is not there — the budget-line create service **requires** `budgetSourceId` (#788) while
+the wiki said optional; check the service's throws, not the route schema, before documenting "optional".
+
+## Retiring components orphans Phase-0 defect tests (#2235)
+
+`plan/restructure/defects.json` points each defect id at test files. A story that deletes components
+(and their tests) fails `plan:check › defects` ("… does not exist") even when every other part is green.
+Before a retirement PR goes up: grep defects.json for every deleted test path, have QA re-home the
+regression assertion in the replacement component's test (naming the D-id), and repoint `tests` —
+never drop the entry. #2235: D-19/D-20 (InvoiceBudgetLinesSection) and D-27 (InvoiceLinkModal).
+
+## "Validation requires it first" guards that skip silently (PR #2333)
+
+A `if (target === null) continue;` / `return '';` justified by "validation ran first" is a dead branch,
+and if it ever ran it would lose data quietly: the row is dropped from a batch, or a save reports success
+with an empty id. Grep payload builders and submit handlers for `continue` / `return ''` / `?? ''` after
+validation, and ask for a throw or a non-null type instead. A related check: `request.user!` in a route
+works only because the global auth hook runs first; still ask for the explicit `UnauthorizedError` guard.
+
+## "As route X" references in my own contracts (PR #2334)
+
+My contract 11 text said the 12 relation DELETEs declare the 200 `{ undo }` schema "as
+`DELETE /api/document-links/:id`", and the checklist told implementers to copy `deleteLinkSchema`.
+That schema has only `params`; the cited route has no response schema at all. Before citing a route
+as the model for a pattern, open it and confirm it actually has the pattern. Point at the shared
+helper (`routes/undoResponseSchema.ts` `undoableDeleteResponse`) instead. Same PR: a behaviour
+change that a fix sneaks into a route (the vendor-scope 404 on `/api/vendors/:vendorId/invoices/...`,
+reschedule-failure-now-200) also needs the wiki updated, even when the brief calls it "a
+pre-existing bug fix".
+
+## "Is filtered" predicates over URL id sets (PR #2335, #2237)
+
+A predicate such as `deselected.size > 0` treats a stale id as an active filter. Stale ids come from bookmarked
+`?deselectedSources=` values for deleted funding sources, and the server ignores them. The "adjusted" or
+"whole project" labels then disagree with an "n of N" count computed over the live option keys. Intersect the
+set with the live keys (`breakdownSourceKeys`) before deciding. Also on that PR: a `() => ''` stub that only
+satisfies a shared label interface is a finding. Make the member optional in the shared component instead.
+
+## List totals must reuse the money helpers on the subset (#2238 phase 0)
+
+Dev specs for filtered list totals tend to invent a near-copy of a money-service figure: #2238 proposed
+`progressPaid` (paid/claimed progress payments, refunds excluded) and `remaining = offered − paid`
+(unclamped), while the money service's offer Paid nets refunds and Remaining on offer is
+`Σ max(0, amount − Σ deposit-type entries of any status)`. Same label, different number = principle 5.
+Fix at contract time: totals = the money helper (`computeOpenAmounts`, `computePayments`) run on the
+matching records' `InvoiceDepositRow`s, row fields = the same helper on one record, and the fixture
+consistency block asserts the unfiltered call equals `money.*`. Also: a refresh-by-`ids` param must
+ignore `page`/`pageSize` and 400 above its cap; silent truncation reads as "row removed".
+
+## State-styling hooks passed as ReactNode props (PR #2341)
+
+A host passed `remainder={<span data-state={state}>…</span>}` into a shared table and styled it with
+`.remainder[data-state='over']` in its _own_ CSS module. The span carried no class, and the table's
+`.remainder` lives in a different module (different hash), so the compound selector never matched:
+the blocking "over" state rendered unstyled and every test still passed, because they only checked
+text. Whenever a module selector compounds a class with `[data-*]`/`[aria-*]`, grep for the JSX site
+and confirm the same element carries `styles.<thatClass>` from the same module. Ask for a test that
+asserts the class on each surface.
+
+## New `?create=1` pre-fill key vs the page's `carries` (PR #2342, #2241)
+
+A page's `carries` in `routeMap.ts` is documentation only: no code reads it, so `plan:check` passes
+when a new `useCreateQuery` pre-fill key (here `documentId`) is never added to it. #2212 set the
+precedent: it added `companyId` to `routeMap.ts`, `routemap.json` and the Route-Map "Query carried"
+column. When a PR adds a key to `prefillKeys`/`CREATE_PREFILL_KEYS`, grep the target page entry's
+`carries` in all three places. Same PR: when a component is deleted, grep the wiki for it as a _live
+consumer_ in other sections, not only in the retired lists (Architecture's SearchPicker consumer list
+still named `InvoicePaperlessPickerModal`).
+
+## New `data-figure` on a list row escapes the guard (#2245, Phase D)
+
+A list adopter that renders an existing shared sentence ("Holds up n tasks") with `data-figure` is a
+new figure surface even when the story is "not about figures". Server consistency tests got written,
+but `client/src/types/figureKind.test.ts`'s literal file list and `e2e/fixtures/figureSurfaces.ts`
+were not updated, so the guard fails (`unregistered: [useTaskRows.tsx]`). In Phase D / review, grep
+the diff for `data-figure=` and run `figureKind.test.ts` (2 s). Also: `HOME_AGENDA_DAYS` is 21, not
+14 — "Next 2 weeks" = days 8–21; read the constant before writing a window bound in the wiki.
+**Recurred #2246 in a second form:** extracting a page's rows into a `use…Rows.tsx` hook _moves_ an
+existing marker (Companies' Still to pay: `VendorsPage.tsx` → `useCompanyRows.tsx`), so the guard
+fails on both sides (stale file listed, new file unregistered). Grep `data-figure=` per file, not per
+page, whenever a page is split.
+
+## Legacy CSV param: picker shows the first id, API sends all (PR #2347, #2246)
+
+A list adopter that absorbs an old comma-separated URL value ("uses its first id", spec D25) must
+apply that rule on **both** paths: the Filters-panel control (`split(',')[0]` for display) and the
+API-params builder. Purchases did it for `category` in both but for `areaId` only in the picker, so
+`?areaId=a1,__none__` displayed "a1" while the server unioned both subtrees — and a unit test pinned
+the full CSV. When a spec says "legacy X uses its first id", grep the `…ListApiParams` builder for
+each named param, not just the filter component.
+
+## Capmap `clicks` is per-capability (≤ 2), not a journey count (#2247)
+
+`build-capmap.mjs` rejects any `clicks` > `MAX_CLICKS` (2) and checks it equals the highest `(n)`
+marker in `clickPath`. A spec that says "set `clicks: 4`" is quoting a **journey** target (J07 from
+Home, ADR-038 §5 "from the stated start page"), which belongs in the `note`. The capability count
+starts on the object's page: WRK-109 / WRK-136 are 2 from the Schedule (bar (1) > panel action (2)).
+Also: `plan:check` passing does **not** prove the figure guard — a new `data-figure` file still has
+to be added to `figureKind.test.ts` and the `PENDING_SURFACES` entry moved in `figureSurfaces.ts`.
+
+## Prediction of a write path needs an agreement test (PR #2348, #2247)
+
+A read-only preview that predicts what a write path will store (`settleGraph` in
+`schedulePreviewService.ts` vs `autoReschedule`'s write loop) is a forked function with a
+deliberately different predicate. Unit tests against hand-written expectations never catch drift.
+Ask for one route test that runs preview → the real write (PATCH) → the read endpoint and asserts that
+the preview's figures equal the stored result. Same review: `?.`/`??` on refs that are always mounted and
+on `findIndex`-guaranteed elements were the leftover unreachable branches. Grep `current?.` in
+mount effects and `?? null` right after a `findIndex` guard.
+
+### Unkeyed detail view + `useXRecord(id)` hook = one stale render (PR #2349, #2248)
+
+A record hook that reloads in `useEffect([id])` still returns the previous record with
+`isLoading: false` on the first render after a route-id change. An unkeyed `<View id={id} />` then
+renders object A under B's URL, and child effects fire with mixed ids (A's area/company, B's documents).
+Look for `useParams` id passed to an unkeyed child on every detail page. Fix: `key={id}`, plus a page
+test that re-renders with a second id. Same review: `?? null` after a same-call FK lookup
+(`vendorRow?.phone`) is an unreachable arm; use `!` (sync).
+
+## Capmap "same chip as X" claims vs page-local relabels (PR #2357)
+
+A page that overrides one variant label of a shared badge helper (the strip relabels `upcoming` to "On target")
+breaks the parity a capmap note claims ("same chip as the Milestones list"). Grep every caller of the shared
+helper (`milestoneBadgeProps`) before accepting a parity note. Also check what the relabel says when its input
+is absent: "On target" with `projectedDate === null` claims a projection that does not exist.
+
+## Page stories add shared-component props without Architecture docs (PR #2358)
+
+An object-page story (Area page) added `SectionCardFrame` (new shared component), `PageBreadcrumbs
+extraParents` (which changes the Back-suppression rule), `ObjectHeader.titleLeading` and `leading` slots,
+and updated only the API Contract and Route Map. In review, grep the diff for new props on files under
+`client/src/components/` and `client/src/navigation/` and check each against its Architecture bullet.
+Also grep `from '../[A-Za-z]*Page/'` in `client/src/pages`: a page importing a sibling page's helper
+(`AreasPage/areaTree.ts`) means the helper belongs in `client/src/lib/`.
+
+## Whole schema hooks mounted to edit a few fields (PR #2361, #2254)
+
+A card that renders a subset of an ObjectForm schema still runs the whole schema hook, and with it
+every reference-data fetch: `useAreas()`, categories, users. So editing four date fields fired
+`GET /api/areas` plus the categories request. In review, list the fetches each `use*FormSchema` makes
+and check them against the `names` each edit card renders. The same PR copied a page-private banner
+across pages through `composes: … from '../OtherPage/…module.css'`. Grep CSS for that pattern too,
+alongside the TS sibling-page check above.
+
+## Touch-target checks fooled by pseudo overlays (PR #2372, #2261)
+
+A size check that reads `getComputedStyle(el, '::after').height` accepts an overlay that
+cannot be tapped: `pointer-events: none` on the pseudo, or a host with `overflow: hidden`
+that clips it (BudgetBar `.bar::after`, bar 16–32 px). **How to apply:** when a fix adds a
+`::before`/`::after` "hit area", check `pointer-events` and the host's `overflow`; ask the
+fixture to skip such pseudos so the check measures what a finger can hit.
+
+## Wiki tables copied from a curated record drift silently (#2262)
+
+`plan:check` compares `routemap.json` and `routeMap.ts` on routing fields only; it never reads the
+Route-Map wiki page. By the end of EPIC-21, 39 Note cells lagged their `routemap.json` notes and 11
+Query-carried cells lagged `carries` (list pages still showed retired `page`/`pageSize`). Stage counts
+also lagged by one story (#2252 never touched the page). Check these mechanically, not by eye: parse the
+wiki table rows, key them by `(from, to)`, and diff Note against the JSON and backticked carries against
+the code (`npx tsx` can import `routeMap.ts` directly). The same pass found two "Planned" API contracts
+whose stories had merged with a different design (12, 15). In a final or epic-close review, grep each
+contract heading's status word against `server/src/routes`, not only the banner list.

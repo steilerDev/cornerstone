@@ -21,6 +21,8 @@ import {
   invoices,
   milestones,
   vendors,
+  subsidyPrograms,
+  budgetSources,
 } from '../db/schema.js';
 import {
   NotFoundError,
@@ -30,7 +32,9 @@ import {
   InvalidEntryTypeError,
   AlreadySavedError,
 } from '../errors/AppError.js';
-import { deletePhotosForEntity } from './photoService.js';
+import { toLikeContainsPattern } from './shared/likePattern.js';
+import { isValidIsoDate } from './shared/validators.js';
+import { buildPhotoAssetUrls, deletePhotosForEntity } from './photoService.js';
 import type {
   DiaryEntrySummary,
   DiaryEntryDetail,
@@ -38,6 +42,11 @@ import type {
   UpdateDiaryEntryRequest,
   PromoteDiaryEntryRequest,
   DiaryEntryListQuery,
+  DiaryFilterOptions,
+  DiaryPhotoThumbnail,
+  DiaryEntryLookupQuery,
+  DiaryEntryLookupMatch,
+  DiaryEntryLookupResponse,
   DiaryUserSummary,
   ManualDiaryEntryType,
   DiaryEntryMetadata,
@@ -50,18 +59,34 @@ import type {
   DiaryEntryType,
   DiarySourceEntityType,
   AreaSummary,
+  SystemEventMetadataV1,
+  AutomaticDiaryEntryType,
+  SystemEventRepeat,
 } from '@cornerstone/shared';
 import type { PaginationMeta } from '@cornerstone/shared';
 import {
   hasDiarySignatures,
   isDiaryEntrySignatureLocked,
   MAX_SIGNATURES_PER_ENTRY,
+  foldSearchText,
   MAX_SIGNER_NAME_LENGTH,
   MAX_SIGNATURE_DATA_URL_LENGTH,
   SIGNATURE_DATA_URL_PATTERN,
   SIGNED_AT_PATTERN,
+  DIARY_TYPE_METADATA_KEYS,
+  DIARY_WEATHERS,
+  DIARY_INSPECTION_OUTCOMES,
+  DIARY_ISSUE_SEVERITIES,
+  DIARY_LIST_THUMBNAIL_LIMIT,
+  MANUAL_DIARY_ENTRY_TYPES,
 } from '@cornerstone/shared';
-import { loadAreaMap, resolveAreaAncestors, type AreaMapEntry } from './areaService.js';
+import { listDisplayRows, type DisplayRow } from './systemEventDisplay.js';
+import {
+  getDescendantIds,
+  loadAreaMap,
+  resolveAreaAncestors,
+  type AreaMapEntry,
+} from './areaService.js';
 import { toAreaSummary } from './shared/converters.js';
 
 type DbType = BetterSQLite3Database<typeof schemaTypes>;
@@ -168,6 +193,96 @@ const MANUAL_ENTRY_TYPES = new Set<ManualDiaryEntryType>([
   'general_note',
 ]);
 
+/** Maximum matches returned by the lookup (contract 5). */
+const LOOKUP_LIMIT = 5;
+/** Maximum length of the lookup title parameter. */
+const MAX_LOOKUP_TITLE_LENGTH = 1000;
+
+/** Trim a title; null, undefined and blank all become null. */
+function normalizeTitle(title: string | null | undefined): string | null {
+  if (title === null || title === undefined) return null;
+  const trimmed = title.trim();
+  return trimmed === '' ? null : trimmed;
+}
+
+/** @throws ValidationError unless the value is a real calendar date (YYYY-MM-DD). */
+function assertValidEntryDate(value: string): void {
+  if (!isValidIsoDate(value)) {
+    throw new ValidationError('Entry date must be a valid date in YYYY-MM-DD format', {
+      field: 'entryDate',
+    });
+  }
+}
+
+/** Number of photos attached to a diary entry. */
+function countEntryPhotos(db: DbType, id: string): number {
+  const row = db
+    .select({ count: sql<number>`COUNT(*)` })
+    .from(photos)
+    .where(and(eq(photos.entityType, 'diary_entry'), eq(photos.entityId, id)))
+    .get();
+  return row?.count ?? 0;
+}
+
+/**
+ * Content rule for saved entries (#2220): a title, text or at least one photo.
+ * @throws ValidationError otherwise
+ */
+function assertHasContent(title: string | null, body: string, photoCount: number): void {
+  if ((title === null || title.trim() === '') && body.trim() === '' && photoCount === 0) {
+    throw new ValidationError('A saved entry needs a title, text or at least one photo', {
+      fields: ['title', 'body', 'photos'],
+    });
+  }
+}
+
+/**
+ * Keep only the metadata keys the target type knows; an empty result is null (#2220).
+ */
+function filterMetadataForType(
+  metadata: DiaryEntryMetadata | null | undefined,
+  type: ManualDiaryEntryType,
+): DiaryEntryMetadata | null {
+  if (!metadata || typeof metadata !== 'object' || Array.isArray(metadata)) return null;
+  const source = metadata as Record<string, unknown>;
+  const kept: Record<string, unknown> = {};
+  for (const key of DIARY_TYPE_METADATA_KEYS[type]) {
+    if (key in source) kept[key] = source[key];
+  }
+  return Object.keys(kept).length === 0 ? null : (kept as DiaryEntryMetadata);
+}
+
+/**
+ * Validate workStart/workEnd (HH:mm or null, end strictly after start) for daily_log
+ * and site_visit metadata.
+ * @throws InvalidMetadataError
+ */
+function validateWorkTimes(
+  entryType: string,
+  md: { workStart?: unknown; workEnd?: unknown },
+): void {
+  const HH_MM_REGEX = /^\d{2}:\d{2}$/;
+  if (md.workStart !== undefined && md.workStart !== null) {
+    if (typeof md.workStart !== 'string' || !HH_MM_REGEX.test(md.workStart)) {
+      throw new InvalidMetadataError(
+        `${entryType} workStart must be a valid HH:mm time string or null`,
+      );
+    }
+  }
+  if (md.workEnd !== undefined && md.workEnd !== null) {
+    if (typeof md.workEnd !== 'string' || !HH_MM_REGEX.test(md.workEnd)) {
+      throw new InvalidMetadataError(
+        `${entryType} workEnd must be a valid HH:mm time string or null`,
+      );
+    }
+  }
+  if (md.workStart && md.workEnd) {
+    if ((md.workEnd as string) <= (md.workStart as string)) {
+      throw new InvalidMetadataError(`${entryType} workEnd must be strictly after workStart`);
+    }
+  }
+}
+
 /**
  * Convert database user row to DiaryUserSummary shape.
  */
@@ -191,17 +306,25 @@ function parseMetadata(metadata: string | null): DiaryEntryMetadata | null {
   }
 }
 
+/** A resolved source entity: live display name and whether the subject still exists. */
+interface ResolvedSourceEntity {
+  title: string | null;
+  /** true/false for work_item, invoice, milestone and subsidy_program; undefined otherwise. */
+  exists: boolean | undefined;
+}
+
 /**
- * Resolve the title of a source entity based on its type and ID.
- * Returns null if the entity type is null, the entity is not found, or the type is unknown.
+ * Resolve the live name of a source entity based on its type and ID, and whether it still exists.
+ * `title` is null when the type is null/unknown, the entity is gone, or it has no name
+ * (invoice without a number). `exists` is undefined for any other type or a null id.
  */
-function resolveSourceEntityTitle(
+export function resolveSourceEntity(
   db: DbType,
   sourceEntityType: string | null,
   sourceEntityId: string | null,
-): string | null {
+): ResolvedSourceEntity {
   if (!sourceEntityType || !sourceEntityId) {
-    return null;
+    return { title: null, exists: undefined };
   }
 
   try {
@@ -212,7 +335,7 @@ function resolveSourceEntityTitle(
           .from(workItems)
           .where(eq(workItems.id, sourceEntityId))
           .get();
-        return result?.title ?? null;
+        return { title: result?.title ?? null, exists: result !== undefined };
       }
 
       case 'invoice': {
@@ -221,7 +344,7 @@ function resolveSourceEntityTitle(
           .from(invoices)
           .where(eq(invoices.id, sourceEntityId))
           .get();
-        return result?.invoiceNumber ?? null;
+        return { title: result?.invoiceNumber ?? null, exists: result !== undefined };
       }
 
       case 'milestone': {
@@ -230,15 +353,42 @@ function resolveSourceEntityTitle(
           .from(milestones)
           .where(eq(milestones.id, parseInt(sourceEntityId, 10)))
           .get();
-        return result?.title ?? null;
+        return { title: result?.title ?? null, exists: result !== undefined };
+      }
+
+      case 'subsidy_program': {
+        const result = db
+          .select({ name: subsidyPrograms.name })
+          .from(subsidyPrograms)
+          .where(eq(subsidyPrograms.id, sourceEntityId))
+          .get();
+        return { title: result?.name ?? null, exists: result !== undefined };
+      }
+
+      case 'budget_source': {
+        const result = db
+          .select({ name: budgetSources.name })
+          .from(budgetSources)
+          .where(eq(budgetSources.id, sourceEntityId))
+          .get();
+        return { title: result?.name ?? null, exists: result !== undefined };
+      }
+
+      case 'vendor': {
+        const result = db
+          .select({ name: vendors.name })
+          .from(vendors)
+          .where(eq(vendors.id, sourceEntityId))
+          .get();
+        return { title: result?.name ?? null, exists: result !== undefined };
       }
 
       default:
-        return null;
+        return { title: null, exists: undefined };
     }
   } catch {
-    // If query fails, return null
-    return null;
+    // If query fails, resolve nothing
+    return { title: null, exists: undefined };
   }
 }
 
@@ -262,6 +412,91 @@ function getAreaWithAncestors(
     } as typeof areas.$inferSelect,
     ancestors,
   );
+}
+
+/** Sort key of an area: ancestor names then its own name, joined (#2225). */
+function areaPathKey(area: AreaSummary): string {
+  return [...(area.ancestors ?? []).map((a) => a.name), area.name].join(' \u203A ');
+}
+
+function compareAreaPaths(a: AreaSummary, b: AreaSummary): number {
+  return (
+    areaPathKey(a).localeCompare(areaPathKey(b), undefined, { sensitivity: 'base' }) ||
+    a.id.localeCompare(b.id)
+  );
+}
+
+/** Resolve distinct area ids to summaries with ancestors, sorted by path. */
+function resolveSortedAreas(
+  areaIds: Iterable<string>,
+  areaMap: Map<string, AreaMapEntry>,
+): AreaSummary[] {
+  const result: AreaSummary[] = [];
+  for (const areaId of new Set(areaIds)) {
+    const summary = getAreaWithAncestors(areaId, areaMap);
+    if (summary) result.push(summary);
+  }
+  return result.sort(compareAreaPaths);
+}
+
+export interface DiaryPhotoExtras {
+  photoCount: number;
+  thumbnails: DiaryPhotoThumbnail[];
+  photoAreas: AreaSummary[];
+}
+
+/**
+ * Photo count, first thumbnails and distinct photo areas for a set of diary entries, from a
+ * single photos query (#2225). Photo order: sort_order, created_at, id.
+ */
+export function loadDiaryPhotoExtras(
+  db: DbType,
+  entryIds: readonly string[],
+  areaMap: Map<string, AreaMapEntry>,
+): Map<string, DiaryPhotoExtras> {
+  const result = new Map<string, DiaryPhotoExtras>();
+  if (entryIds.length === 0) return result;
+
+  const rows = db
+    .select({
+      id: photos.id,
+      entityId: photos.entityId,
+      areaId: photos.areaId,
+      annotatedAt: photos.annotatedAt,
+      updatedAt: photos.updatedAt,
+    })
+    .from(photos)
+    .where(and(eq(photos.entityType, 'diary_entry'), inArray(photos.entityId, [...entryIds])))
+    .orderBy(photos.entityId, photos.sortOrder, photos.createdAt, photos.id)
+    .all();
+
+  const areaIdsByEntry = new Map<string, Set<string>>();
+  for (const row of rows) {
+    let extras = result.get(row.entityId);
+    if (!extras) {
+      extras = { photoCount: 0, thumbnails: [], photoAreas: [] };
+      result.set(row.entityId, extras);
+    }
+    extras.photoCount += 1;
+    if (extras.thumbnails.length < DIARY_LIST_THUMBNAIL_LIMIT) {
+      extras.thumbnails.push({
+        id: row.id,
+        thumbnailUrl: buildPhotoAssetUrls(row.id, row.annotatedAt, row.updatedAt).thumbnailUrl,
+      });
+    }
+    if (row.areaId) {
+      let set = areaIdsByEntry.get(row.entityId);
+      if (!set) {
+        set = new Set();
+        areaIdsByEntry.set(row.entityId, set);
+      }
+      set.add(row.areaId);
+    }
+  }
+  for (const [entryId, areaIds] of areaIdsByEntry) {
+    result.get(entryId)!.photoAreas = resolveSortedAreas(areaIds, areaMap);
+  }
+  return result;
 }
 
 /**
@@ -295,6 +530,13 @@ function toDiarySummary(
   sourceEntityTitle: string | null = null,
   sourceEntityArea: AreaSummary | null = null,
   db?: DbType,
+  extras: {
+    sourceEntityExists?: boolean;
+    repeat?: SystemEventRepeat | null;
+    hidden?: boolean;
+    thumbnails?: DiaryPhotoThumbnail[];
+    photoAreas?: AreaSummary[];
+  } = {},
 ): DiaryEntrySummary {
   const metadata = parseMetadata(entry.metadata);
   // Denormalize vendorName for daily_log entries
@@ -325,7 +567,14 @@ function toDiarySummary(
     sourceEntityId: entry.sourceEntityId,
     sourceEntityArea,
     sourceEntityTitle,
+    ...(extras.sourceEntityExists !== undefined && {
+      sourceEntityExists: extras.sourceEntityExists,
+    }),
+    ...(extras.repeat ? { repeat: extras.repeat } : {}),
+    ...(extras.hidden ? { hidden: true } : {}),
     photoCount,
+    thumbnails: extras.thumbnails ?? [],
+    photoAreas: extras.photoAreas ?? [],
     createdBy: toDiaryUserSummary(user),
     createdAt: entry.createdAt,
     updatedAt: entry.updatedAt,
@@ -350,7 +599,7 @@ function validateMetadata(
       const dlm = md as DailyLogMetadata;
       // Validate weather enum
       if (dlm.weather !== undefined && dlm.weather !== null) {
-        const validWeathers = ['sunny', 'cloudy', 'rainy', 'snowy', 'stormy', 'other'];
+        const validWeathers: readonly string[] = DIARY_WEATHERS;
         if (!validWeathers.includes(dlm.weather)) {
           throw new InvalidMetadataError(
             `daily_log weather must be one of: ${validWeathers.join(', ')}`,
@@ -388,29 +637,7 @@ function validateMetadata(
           );
         }
       }
-      // Validate workStart is HH:mm or null
-      const HH_MM_REGEX = /^\d{2}:\d{2}$/;
-      if (dlm.workStart !== undefined && dlm.workStart !== null) {
-        if (typeof dlm.workStart !== 'string' || !HH_MM_REGEX.test(dlm.workStart)) {
-          throw new InvalidMetadataError(
-            'daily_log workStart must be a valid HH:mm time string or null',
-          );
-        }
-      }
-      // Validate workEnd is HH:mm or null
-      if (dlm.workEnd !== undefined && dlm.workEnd !== null) {
-        if (typeof dlm.workEnd !== 'string' || !HH_MM_REGEX.test(dlm.workEnd)) {
-          throw new InvalidMetadataError(
-            'daily_log workEnd must be a valid HH:mm time string or null',
-          );
-        }
-      }
-      // Cross-field: end must be strictly after start when both present
-      if (dlm.workStart && dlm.workEnd) {
-        if (dlm.workEnd <= dlm.workStart) {
-          throw new InvalidMetadataError('daily_log workEnd must be strictly after workStart');
-        }
-      }
+      validateWorkTimes('daily_log', dlm);
       break;
     }
 
@@ -424,13 +651,14 @@ function validateMetadata(
       }
       // Validate outcome enum
       if (svm.outcome !== undefined && svm.outcome !== null) {
-        const validOutcomes = ['pass', 'fail', 'conditional'];
+        const validOutcomes: readonly string[] = DIARY_INSPECTION_OUTCOMES;
         if (!validOutcomes.includes(svm.outcome)) {
           throw new InvalidMetadataError(
             `site_visit outcome must be one of: ${validOutcomes.join(', ')}`,
           );
         }
       }
+      validateWorkTimes('site_visit', svm);
       validateSignatures('site_visit', svm.signatures);
       break;
     }
@@ -463,7 +691,7 @@ function validateMetadata(
       const im = md as IssueMetadata;
       // Validate severity enum
       if (im.severity !== undefined && im.severity !== null) {
-        const validSeverities = ['low', 'medium', 'high', 'critical'];
+        const validSeverities: readonly string[] = DIARY_ISSUE_SEVERITIES;
         if (!validSeverities.includes(im.severity)) {
           throw new InvalidMetadataError(
             `issue severity must be one of: ${validSeverities.join(', ')}`,
@@ -493,13 +721,75 @@ function validateMetadata(
   }
 }
 
+/** Summaries for display rows, in the given order (repeat/hidden from the display rows). */
+export function toDiarySummaries(db: DbType, rows: readonly DisplayRow[]): DiaryEntrySummary[] {
+  const displayById = new Map(rows.map((r) => [r.id, r]));
+
+  // Load the page rows with users, then restore the display order
+  const pageIds = rows.map((r) => r.id);
+  const loadedRows =
+    pageIds.length === 0
+      ? []
+      : db
+          .select({
+            entry: diaryEntries,
+            user: users,
+          })
+          .from(diaryEntries)
+          .leftJoin(users, eq(users.id, diaryEntries.createdBy))
+          .where(inArray(diaryEntries.id, pageIds))
+          .all();
+  const loadedById = new Map(loadedRows.map((row) => [row.entry.id, row]));
+  const entryRows = pageIds.flatMap((id) => {
+    const row = loadedById.get(id);
+    return row ? [row] : [];
+  });
+
+  const entryIds = entryRows.map((row) => row.entry.id);
+
+  // Load area map once
+  const areaMap = loadAreaMap(db);
+
+  // One photos query for counts, thumbnails and photo areas (#2225)
+  const photoExtras = loadDiaryPhotoExtras(db, entryIds, areaMap);
+
+  // Resolve source entity titles and areas for all entries
+  const items = entryRows.map((row) => {
+    const source = resolveSourceEntity(db, row.entry.sourceEntityType, row.entry.sourceEntityId);
+    const sourceEntityArea = resolveSourceEntityArea(
+      db,
+      row.entry.sourceEntityType,
+      row.entry.sourceEntityId,
+      areaMap,
+    );
+    const displayRow = displayById.get(row.entry.id);
+    return toDiarySummary(
+      row.entry,
+      row.user,
+      photoExtras.get(row.entry.id)?.photoCount ?? 0,
+      source.title,
+      sourceEntityArea,
+      db,
+      {
+        sourceEntityExists: source.exists,
+        repeat: displayRow?.repeat ?? null,
+        hidden: displayRow?.hidden ?? false,
+        thumbnails: photoExtras.get(row.entry.id)?.thumbnails ?? [],
+        photoAreas: photoExtras.get(row.entry.id)?.photoAreas ?? [],
+      },
+    );
+  });
+
+  return items;
+}
+
 /**
  * List diary entries with pagination, filtering, and search.
  */
 export function listDiaryEntries(
   db: DbType,
   query: DiaryEntryListQuery,
-): { items: DiaryEntrySummary[]; pagination: PaginationMeta } {
+): { items: DiaryEntrySummary[]; pagination: PaginationMeta; hiddenCount: number } {
   const page = Math.max(1, query.page ?? 1);
   const pageSize = Math.min(100, Math.max(1, query.pageSize ?? 50));
 
@@ -536,10 +826,32 @@ export function listDiaryEntries(
     conditions.push(eq(diaryEntries.status, query.status));
   }
 
+  if (query.areaId) {
+    const areaIds = getDescendantIds(db, query.areaId);
+    conditions.push(
+      sql`EXISTS (SELECT 1 FROM photos p WHERE p.entity_type = 'diary_entry' AND p.entity_id = ${diaryEntries.id} AND p.area_id IN (${sql.join(
+        areaIds.map((areaId) => sql`${areaId}`),
+        sql`, `,
+      )}))`,
+    );
+  }
+
+  if (query.vendorId) {
+    const vendor = db
+      .select({ name: vendors.name })
+      .from(vendors)
+      .where(eq(vendors.id, query.vendorId))
+      .get();
+    const dailyLog = sql`(${diaryEntries.entryType} = 'daily_log' AND json_valid(${diaryEntries.metadata}) AND json_extract(${diaryEntries.metadata}, '$.vendorId') = ${query.vendorId})`;
+    conditions.push(
+      vendor
+        ? sql`(${dailyLog} OR (${diaryEntries.entryType} = 'delivery' AND json_valid(${diaryEntries.metadata}) AND fold(json_extract(${diaryEntries.metadata}, '$.vendor')) = fold(${vendor.name})))`
+        : dailyLog,
+    );
+  }
+
   if (query.q) {
-    // Escape SQL LIKE wildcards
-    const escapedQ = query.q.replace(/%/g, '\\%').replace(/_/g, '\\_');
-    const pattern = `%${escapedQ}%`;
+    const pattern = toLikeContainsPattern(query.q);
     conditions.push(
       or(
         sql`LOWER(${diaryEntries.title}) LIKE LOWER(${pattern}) ESCAPE '\\'`,
@@ -550,73 +862,18 @@ export function listDiaryEntries(
 
   const whereClause = conditions.length > 0 ? and(...conditions) : undefined;
 
-  // Count total items
-  const countResult = db
-    .select({ count: sql<number>`COUNT(*)` })
-    .from(diaryEntries)
-    .where(whereClause)
-    .get();
-  const totalItems = countResult?.count ?? 0;
-  const totalPages = Math.ceil(totalItems / pageSize);
-
-  // Fetch paginated entries with users and photo counts
-  const offset = (page - 1) * pageSize;
-  const entryRows = db
-    .select({
-      entry: diaryEntries,
-      user: users,
-    })
-    .from(diaryEntries)
-    .leftJoin(users, eq(users.id, diaryEntries.createdBy))
-    .where(whereClause)
-    .orderBy(desc(diaryEntries.entryDate), desc(diaryEntries.createdAt))
-    .limit(pageSize)
-    .offset(offset)
-    .all();
-
-  // Batch query photo counts
-  const entryIds = entryRows.map((row) => row.entry.id);
-
-  let photoCountMap: Map<string, number> = new Map();
-  if (entryIds.length > 0) {
-    const photoCounts = db
-      .select({
-        entityId: photos.entityId,
-        count: sql<number>`COUNT(*)`,
-      })
-      .from(photos)
-      .where(and(eq(photos.entityType, 'diary_entry'), inArray(photos.entityId, entryIds)))
-      .groupBy(photos.entityId)
-      .all();
-
-    photoCountMap = new Map(photoCounts.map((r) => [r.entityId, r.count]));
-  }
-
-  // Load area map once
-  const areaMap = loadAreaMap(db);
-
-  // Resolve source entity titles and areas for all entries
-  const items = entryRows.map((row) => {
-    const sourceEntityTitle = resolveSourceEntityTitle(
-      db,
-      row.entry.sourceEntityType,
-      row.entry.sourceEntityId,
-    );
-    const sourceEntityArea = resolveSourceEntityArea(
-      db,
-      row.entry.sourceEntityType,
-      row.entry.sourceEntityId,
-      areaMap,
-    );
-    return toDiarySummary(
-      row.entry,
-      row.user,
-      photoCountMap.get(row.entry.id) ?? 0,
-      sourceEntityTitle,
-      sourceEntityArea,
-      db,
-    );
+  // Apply the system event display rules (R1/R2, ADR-040 §6) and page the result.
+  const display = listDisplayRows(db, {
+    where: whereClause,
+    showHidden: query.showHidden === true,
+    raw: false,
+    collapseBatches: false,
+    page,
+    pageSize,
   });
+  const totalItems = display.totalItems;
+  const totalPages = Math.ceil(totalItems / pageSize);
+  const items = toDiarySummaries(db, display.rows);
 
   return {
     items,
@@ -626,7 +883,57 @@ export function listDiaryEntries(
       totalItems,
       totalPages,
     },
+    hiddenCount: display.hiddenCount,
   };
+}
+
+/**
+ * Sources of the diary Filters sheet (#2225): manual types in use, areas tagged on diary photos
+ * and companies used in entries. Saved manual entries only.
+ */
+export function getDiaryFilterOptions(db: DbType): DiaryFilterOptions {
+  const typeRows = db
+    .selectDistinct({ entryType: diaryEntries.entryType })
+    .from(diaryEntries)
+    .where(and(eq(diaryEntries.isAutomatic, false), eq(diaryEntries.status, 'saved')))
+    .all();
+  const usedTypes = new Set<string>(typeRows.map((r) => r.entryType));
+  const types = MANUAL_DIARY_ENTRY_TYPES.filter((t) => usedTypes.has(t));
+
+  const areaRows = db
+    .selectDistinct({ areaId: photos.areaId })
+    .from(photos)
+    .innerJoin(diaryEntries, eq(diaryEntries.id, photos.entityId))
+    .where(
+      and(
+        eq(photos.entityType, 'diary_entry'),
+        sql`${photos.areaId} IS NOT NULL`,
+        eq(diaryEntries.isAutomatic, false),
+        eq(diaryEntries.status, 'saved'),
+      ),
+    )
+    .all();
+  const areas = resolveSortedAreas(
+    areaRows.flatMap((r) => (r.areaId ? [r.areaId] : [])),
+    loadAreaMap(db),
+  );
+
+  const companyRows = db
+    .selectDistinct({ id: vendors.id, name: vendors.name })
+    .from(vendors)
+    .where(
+      sql`EXISTS (
+        SELECT 1 FROM diary_entries d
+        WHERE d.is_automatic = 0 AND d.status = 'saved' AND json_valid(d.metadata) AND (
+          (d.entry_type = 'daily_log' AND json_extract(d.metadata, '$.vendorId') = ${vendors.id})
+          OR (d.entry_type = 'delivery' AND fold(json_extract(d.metadata, '$.vendor')) = fold(${vendors.name}))
+        )
+      )`,
+    )
+    .orderBy(sql`${vendors.name} COLLATE NOCASE`, vendors.id)
+    .all();
+
+  return { types, areas, companies: companyRows.map((r) => ({ id: r.id, name: r.name })) };
 }
 
 /**
@@ -648,19 +955,11 @@ export function getDiaryEntry(db: DbType, id: string): DiaryEntryDetail {
     throw new NotFoundError('Diary entry not found');
   }
 
-  const photoCount = db
-    .select({ count: sql<number>`COUNT(*)` })
-    .from(photos)
-    .where(and(eq(photos.entityType, 'diary_entry'), eq(photos.entityId, id)))
-    .get();
-
-  const sourceEntityTitle = resolveSourceEntityTitle(
-    db,
-    row.entry.sourceEntityType,
-    row.entry.sourceEntityId,
-  );
-
   const areaMap = loadAreaMap(db);
+  const photoExtras = loadDiaryPhotoExtras(db, [id], areaMap).get(id);
+  const photoCount = photoExtras?.photoCount ?? 0;
+
+  const source = resolveSourceEntity(db, row.entry.sourceEntityType, row.entry.sourceEntityId);
   const sourceEntityArea = resolveSourceEntityArea(
     db,
     row.entry.sourceEntityType,
@@ -668,21 +967,18 @@ export function getDiaryEntry(db: DbType, id: string): DiaryEntryDetail {
     areaMap,
   );
 
-  return toDiarySummary(
-    row.entry,
-    row.user,
-    photoCount?.count ?? 0,
-    sourceEntityTitle,
-    sourceEntityArea,
-    db,
-  );
+  return toDiarySummary(row.entry, row.user, photoCount, source.title, sourceEntityArea, db, {
+    sourceEntityExists: source.exists,
+    thumbnails: photoExtras?.thumbnails ?? [],
+    photoAreas: photoExtras?.photoAreas ?? [],
+  });
 }
 
 /**
  * Create a new diary entry.
  * Only manual entry types can be created by users; automatic types are system-generated.
  * When status='draft', validation is relaxed: body and entryDate are optional.
- * When status='saved' or omitted, full validation applies.
+ * When status='saved' or omitted, a title, text or photo is required (#2220).
  * @throws ValidationError if entryType is automatic
  * @throws InvalidMetadataError if metadata validation fails
  */
@@ -702,20 +998,11 @@ export function createDiaryEntry(
   const isDraft = data.status === 'draft';
   const status = data.status ?? 'saved';
 
-  // Validate body: required and non-empty for saved, optional/empty for drafts
-  let trimmedBody: string;
+  const title = normalizeTitle(data.title);
+  const trimmedBody = data.body?.trim() ?? '';
+  if (data.entryDate !== undefined) assertValidEntryDate(data.entryDate);
   if (!isDraft) {
-    // Saved entry requires non-empty body
-    if (!data.body) {
-      throw new ValidationError('Entry body is required');
-    }
-    trimmedBody = data.body.trim();
-    if (trimmedBody.length === 0) {
-      throw new ValidationError('Entry body cannot be empty');
-    }
-  } else {
-    // Draft allows empty or missing body
-    trimmedBody = data.body?.trim() ?? '';
+    assertHasContent(title, trimmedBody, 0);
   }
 
   // Validate metadata (both drafts and saved entries enforce type validation)
@@ -744,7 +1031,7 @@ export function createDiaryEntry(
       id,
       entryType: data.entryType,
       entryDate: entryDate || '',
-      title: data.title || null,
+      title,
       body: trimmedBody,
       metadata: data.metadata ? JSON.stringify(data.metadata) : null,
       status,
@@ -765,7 +1052,7 @@ export function createDiaryEntry(
       id,
       entryType: data.entryType,
       entryDate: entryDate || '',
-      title: data.title || null,
+      title,
       body: trimmedBody,
       metadata: data.metadata ? JSON.stringify(data.metadata) : null,
       status,
@@ -787,7 +1074,8 @@ export function createDiaryEntry(
 /**
  * Update a diary entry.
  * Cannot update automatic entries.
- * Validation rules depend on entry status: drafts have relaxed validation, saved entries have full validation.
+ * Validation rules depend on entry status: drafts have relaxed validation, saved entries need a
+ * title, text or photo. `entryType` may change only on drafts (#2220).
  * @throws NotFoundError if entry does not exist
  * @throws ImmutableEntryError if entry is automatic, or saved and signed
  * @throws InvalidMetadataError if metadata validation fails
@@ -815,38 +1103,55 @@ export function updateDiaryEntry(
     throw new ImmutableEntryError('Signed diary entries cannot be modified');
   }
 
-  // Determine if entry is a draft
-  const currentIsDraft = entry.status === 'draft';
-
-  // Validate body if provided
-  if (data.body !== undefined) {
-    const trimmedBody = data.body.trim();
-    // For saved entries, body must be non-empty. For drafts, empty is allowed.
-    if (!currentIsDraft && trimmedBody.length === 0) {
-      throw new ValidationError('Entry body cannot be empty');
+  if (data.entryType !== undefined) {
+    if (entry.status !== 'draft') {
+      throw new ValidationError('Entry type can only change while the entry is a draft', {
+        field: 'entryType',
+      });
+    }
+    if (!MANUAL_ENTRY_TYPES.has(data.entryType)) {
+      throw new InvalidEntryTypeError(
+        'Only manual entry types are allowed: daily_log, site_visit, delivery, issue, general_note',
+      );
     }
   }
+  const targetType = (data.entryType ?? entry.entryType) as ManualDiaryEntryType;
+  const typeChanged = targetType !== entry.entryType;
 
-  // Validate metadata if provided
-  if (data.metadata !== undefined) {
-    validateMetadata(entry.entryType, data.metadata, db);
-  }
+  if (data.entryDate !== undefined) assertValidEntryDate(data.entryDate);
 
-  // Validate metadata size
-  if (data.metadata !== null && data.metadata !== undefined) {
-    if (JSON.stringify(data.metadata).length > 2_097_152) {
+  // Metadata: on a type change, keep only keys the new type knows, then validate for it
+  const metadataTouched = data.metadata !== undefined || typeChanged;
+  let nextMetadata: DiaryEntryMetadata | null = null;
+  if (metadataTouched) {
+    const base = data.metadata !== undefined ? data.metadata : parseMetadata(entry.metadata);
+    nextMetadata = typeChanged ? filterMetadataForType(base, targetType) : (base ?? null);
+    validateMetadata(targetType, nextMetadata, db);
+    if (nextMetadata !== null && JSON.stringify(nextMetadata).length > 2_097_152) {
       throw new ValidationError('Metadata must not exceed 2MB when serialized');
     }
   }
 
-  // Update entry
+  const nextTitle = data.title !== undefined ? normalizeTitle(data.title) : entry.title;
+  const nextBody = data.body !== undefined ? data.body.trim() : entry.body;
+
+  if (entry.status === 'saved') {
+    assertHasContent(nextTitle, nextBody, countEntryPhotos(db, id));
+  }
+
+  // Update entry (created_by is never touched)
   const now = new Date().toISOString();
   db.update(diaryEntries)
     .set({
+      entryType: targetType,
       entryDate: data.entryDate ?? entry.entryDate,
-      title: data.title !== undefined ? data.title : entry.title,
-      body: data.body ? data.body.trim() : entry.body,
-      metadata: data.metadata !== undefined ? JSON.stringify(data.metadata) : entry.metadata,
+      title: nextTitle,
+      body: nextBody,
+      metadata: metadataTouched
+        ? nextMetadata === null
+          ? null
+          : JSON.stringify(nextMetadata)
+        : entry.metadata,
       updatedAt: now,
     })
     .where(eq(diaryEntries.id, id))
@@ -863,19 +1168,11 @@ export function updateDiaryEntry(
     .where(eq(diaryEntries.id, id))
     .get();
 
-  const photoCount = db
-    .select({ count: sql<number>`COUNT(*)` })
-    .from(photos)
-    .where(and(eq(photos.entityType, 'diary_entry'), eq(photos.entityId, id)))
-    .get();
-
-  const sourceEntityTitle = resolveSourceEntityTitle(
-    db,
-    row!.entry.sourceEntityType,
-    row!.entry.sourceEntityId,
-  );
-
   const areaMap = loadAreaMap(db);
+  const photoExtras = loadDiaryPhotoExtras(db, [id], areaMap).get(id);
+  const photoCount = photoExtras?.photoCount ?? 0;
+
+  const source = resolveSourceEntity(db, row!.entry.sourceEntityType, row!.entry.sourceEntityId);
   const sourceEntityArea = resolveSourceEntityArea(
     db,
     row!.entry.sourceEntityType,
@@ -883,14 +1180,79 @@ export function updateDiaryEntry(
     areaMap,
   );
 
-  return toDiarySummary(
-    row!.entry,
-    row!.user,
-    photoCount?.count ?? 0,
-    sourceEntityTitle,
-    sourceEntityArea,
-    db,
-  );
+  return toDiarySummary(row!.entry, row!.user, photoCount, source.title, sourceEntityArea, db, {
+    sourceEntityExists: source.exists,
+    thumbnails: photoExtras?.thumbnails ?? [],
+    photoAreas: photoExtras?.photoAreas ?? [],
+  });
+}
+
+/**
+ * Look up manual diary entries (drafts and saved) with the same date and the same title
+ * (case- and umlaut-insensitive exact match, contract 5, #2220). At most 5 matches, newest first.
+ * @throws ValidationError if entryDate or title is missing/invalid
+ */
+export function lookupDiaryEntries(
+  db: DbType,
+  query: DiaryEntryLookupQuery,
+): DiaryEntryLookupResponse {
+  if (!query.entryDate || !isValidIsoDate(query.entryDate)) {
+    throw new ValidationError('entryDate must be a valid date in YYYY-MM-DD format', {
+      field: 'entryDate',
+    });
+  }
+  const title = (query.title ?? '').trim();
+  const folded = foldSearchText(title);
+  if (title === '' || title.length > MAX_LOOKUP_TITLE_LENGTH || folded === '') {
+    throw new ValidationError('title must not be blank and at most 1000 characters', {
+      field: 'title',
+    });
+  }
+
+  const conditions: SQL[] = [
+    eq(diaryEntries.entryDate, query.entryDate),
+    eq(diaryEntries.isAutomatic, false),
+    sql`${diaryEntries.title} IS NOT NULL`,
+    // SQLite trim() strips spaces only; trim tab/newline/CR as well to agree with JS trim().
+    sql`fold(trim(${diaryEntries.title}, ' ' || char(9, 10, 13))) = ${folded}`,
+  ];
+  if (query.excludeId) {
+    conditions.push(sql`${diaryEntries.id} <> ${query.excludeId}`);
+  }
+
+  const rows = db
+    .select({
+      id: diaryEntries.id,
+      entryType: diaryEntries.entryType,
+      title: diaryEntries.title,
+      status: diaryEntries.status,
+    })
+    .from(diaryEntries)
+    .where(and(...conditions))
+    .orderBy(desc(diaryEntries.createdAt), desc(diaryEntries.id))
+    .limit(LOOKUP_LIMIT)
+    .all();
+
+  const ids = rows.map((r) => r.id);
+  let countMap = new Map<string, number>();
+  if (ids.length > 0) {
+    const counts = db
+      .select({ entityId: photos.entityId, count: sql<number>`COUNT(*)` })
+      .from(photos)
+      .where(and(eq(photos.entityType, 'diary_entry'), inArray(photos.entityId, ids)))
+      .groupBy(photos.entityId)
+      .all();
+    countMap = new Map(counts.map((r) => [r.entityId, r.count]));
+  }
+
+  const matches: DiaryEntryLookupMatch[] = rows.map((r) => ({
+    id: r.id,
+    entryType: r.entryType as ManualDiaryEntryType,
+    title: r.title as string,
+    status: r.status as DiaryEntryStatus,
+    photoCount: countMap.get(r.id) ?? 0,
+  }));
+  return { matches };
 }
 
 /**
@@ -922,33 +1284,35 @@ export async function deleteDiaryEntry(
  */
 export function createAutomaticDiaryEntry(
   db: DbType,
-  entryType: string,
+  entryType: AutomaticDiaryEntryType,
   entryDate: string,
-  title: string,
-  body: string,
-  sourceEntityType: string | null,
+  metadata: SystemEventMetadataV1,
+  sourceEntityType: DiarySourceEntityType | null,
   sourceEntityId: string | null,
-): void {
+  createdBy: string | null,
+): string {
   const id = randomUUID();
   const now = new Date().toISOString();
 
   db.insert(diaryEntries)
     .values({
       id,
-      entryType: entryType as typeof diaryEntries.entryType._.data,
+      entryType,
       entryDate,
-      title,
-      body,
-      metadata: null,
+      title: null,
+      body: '',
+      metadata: JSON.stringify(metadata),
       status: 'saved',
       isAutomatic: true,
       sourceEntityType,
       sourceEntityId,
-      createdBy: null,
+      createdBy,
       createdAt: now,
       updatedAt: now,
     })
     .run();
+
+  return id;
 }
 
 /**
@@ -984,18 +1348,18 @@ export function promoteDiaryEntry(
 
   // Compute final values using overrides from request or current entry values
   const finalEntryDate = data.entryDate ?? entry.entryDate;
-  const finalTitle = data.title !== undefined ? data.title : entry.title;
-  const finalBody = data.body ?? entry.body;
+  const finalTitle = data.title !== undefined ? normalizeTitle(data.title) : entry.title;
+  const finalBody = (data.body ?? entry.body).trim();
   const finalMetadata = data.metadata !== undefined ? data.metadata : parseMetadata(entry.metadata);
 
   // Validate required fields for saved entry
-  if (!finalEntryDate || !/^\d{4}-\d{2}-\d{2}$/.test(finalEntryDate)) {
-    throw new ValidationError('Entry date is required and must be in YYYY-MM-DD format');
+  if (!finalEntryDate || !isValidIsoDate(finalEntryDate)) {
+    throw new ValidationError('Entry date is required and must be in YYYY-MM-DD format', {
+      field: 'entryDate',
+    });
   }
 
-  if (!finalBody || finalBody.trim().length === 0) {
-    throw new ValidationError('Entry body is required and cannot be empty');
-  }
+  assertHasContent(finalTitle, finalBody, countEntryPhotos(db, id));
 
   // Validate type-specific required metadata
   const entryType = entry.entryType;
@@ -1004,14 +1368,18 @@ export function promoteDiaryEntry(
     if (!svm || !svm.inspectorName || svm.inspectorName.trim().length === 0) {
       throw new ValidationError('site_visit entries require non-empty inspectorName in metadata');
     }
-    if (!svm.outcome || !['pass', 'fail', 'conditional'].includes(svm.outcome)) {
+    if (!svm.outcome || !(DIARY_INSPECTION_OUTCOMES as readonly string[]).includes(svm.outcome)) {
       throw new ValidationError('site_visit entries require outcome in metadata');
     }
   }
 
   if (entryType === 'issue') {
     const im = finalMetadata as IssueMetadata | null;
-    if (!im || !im.severity || !['low', 'medium', 'high', 'critical'].includes(im.severity)) {
+    if (
+      !im ||
+      !im.severity ||
+      !(DIARY_ISSUE_SEVERITIES as readonly string[]).includes(im.severity)
+    ) {
       throw new ValidationError('issue entries require severity in metadata');
     }
     if (
@@ -1038,7 +1406,7 @@ export function promoteDiaryEntry(
     .set({
       entryDate: finalEntryDate,
       title: finalTitle,
-      body: finalBody.trim(),
+      body: finalBody,
       metadata: finalMetadata ? JSON.stringify(finalMetadata) : null,
       status: 'saved',
       updatedAt: now,

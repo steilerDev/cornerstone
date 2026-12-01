@@ -3,13 +3,21 @@
  */
 import { jest, describe, it, expect, beforeEach, afterEach } from '@jest/globals';
 import type React from 'react';
-import { screen } from '@testing-library/react';
+import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { render } from '@testing-library/react';
 import { renderWithRouter } from '../../test/testUtils.js';
+import { RecordingRouter, createRouterLog } from '../../test/recordingRouter.js';
+import { useMemo } from 'react';
+import { useLocation } from 'react-router-dom';
+import { resolveNavActive } from '../../navigation/navActive.js';
+import { navSections } from '../../navigation/navConfig.js';
 import type * as SidebarTypes from './Sidebar.js';
 
 // Mock the AuthContext BEFORE importing Sidebar
 const mockLogout = jest.fn<() => Promise<void>>().mockResolvedValue(undefined);
+let mockRole: 'admin' | 'member' = 'admin';
+let mockPaperlessConfigured = false;
 
 jest.unstable_mockModule('../../contexts/AuthContext.js', () => ({
   useAuth: () => ({
@@ -17,7 +25,7 @@ jest.unstable_mockModule('../../contexts/AuthContext.js', () => ({
       id: '1',
       email: 'test@example.com',
       displayName: 'Test',
-      role: 'admin',
+      role: mockRole,
       authProvider: 'local',
       createdAt: '',
       updatedAt: '',
@@ -31,322 +39,410 @@ jest.unstable_mockModule('../../contexts/AuthContext.js', () => ({
   }),
 }));
 
-// Mock ThemeContext so Sidebar tests don't need a ThemeProvider
-const mockSetTheme = jest.fn<(theme: string) => void>();
-
+// The logo reads the theme
 jest.unstable_mockModule('../../contexts/ThemeContext.js', () => ({
-  useTheme: () => ({
-    theme: 'system',
-    resolvedTheme: 'light',
-    setTheme: mockSetTheme,
-  }),
+  useTheme: () => ({ theme: 'system', resolvedTheme: 'light', setTheme: jest.fn() }),
   ThemeProvider: ({ children }: { children: React.ReactNode }) => children,
+}));
+
+// The sidebar never asks Paperless itself: the shell (useNavContext) does and hands the sections down.
+const mockGetPaperlessStatus = jest.fn<() => Promise<{ configured: boolean }>>();
+jest.unstable_mockModule('../../lib/paperlessApi.js', () => ({
+  getPaperlessStatus: mockGetPaperlessStatus,
 }));
 
 describe('Sidebar', () => {
   let SidebarModule: typeof SidebarTypes;
-  let mockOnClose: jest.MockedFunction<() => void>;
 
   beforeEach(async () => {
     if (!SidebarModule) {
       SidebarModule = await import('./Sidebar.js');
     }
-    mockOnClose = jest.fn<() => void>();
     mockLogout.mockReset().mockResolvedValue(undefined);
+    mockGetPaperlessStatus.mockReset();
+    mockRole = 'admin';
+    mockPaperlessConfigured = false;
   });
 
   afterEach(() => {
     jest.clearAllMocks();
   });
 
-  const getDefaultProps = () => ({
-    isOpen: false,
-    onClose: mockOnClose,
-  });
+  // The shell computes the sections and the active entry and hands them down; mirror that here.
+  function Host() {
+    const { pathname } = useLocation();
+    const sections = useMemo(
+      () => navSections({ role: mockRole, paperlessConfigured: mockPaperlessConfigured }),
+      [],
+    );
+    const active = useMemo(() => resolveNavActive(pathname, sections), [pathname, sections]);
+    return <SidebarModule.Sidebar sections={sections} active={active} />;
+  }
 
-  it('renders 5 navigation links plus 1 logo link plus 1 GitHub footer link', () => {
-    renderWithRouter(<SidebarModule.Sidebar {...getDefaultProps()} />);
-
-    const links = screen.getAllByRole('link');
-    // 5 main nav links (Project, Budget, Schedule, Diary, Photos) + 1 logo link (Go to project overview)
-    // + 1 GitHub link in the footer (Settings is now a button, not a link)
-    expect(links).toHaveLength(7);
-  });
-
-  it('logo link navigates to /project and has aria-label', () => {
-    renderWithRouter(<SidebarModule.Sidebar {...getDefaultProps()} />);
-
-    const logoLink = screen.getByRole('link', { name: /go to project overview/i });
-    expect(logoLink).toBeInTheDocument();
-    expect(logoLink).toHaveAttribute('href', '/project');
-  });
-
-  it('renders navigation with correct aria-label', () => {
-    renderWithRouter(<SidebarModule.Sidebar {...getDefaultProps()} />);
-
-    const nav = screen.getByRole('navigation', { name: /main navigation/i });
-    expect(nav).toBeInTheDocument();
-  });
-
-  it('links have correct href attributes', () => {
-    renderWithRouter(<SidebarModule.Sidebar {...getDefaultProps()} />);
-
-    expect(screen.getByRole('link', { name: /^project$/i })).toHaveAttribute('href', '/project');
-    expect(screen.getByRole('link', { name: /^budget$/i })).toHaveAttribute('href', '/budget');
-    expect(screen.getByRole('link', { name: /^schedule$/i })).toHaveAttribute('href', '/schedule');
-    expect(screen.getByRole('link', { name: /^diary$/i })).toHaveAttribute('href', '/diary');
-    // Settings is now a button (programmatic navigation), not a link
-    expect(screen.getByRole('button', { name: /^settings$/i })).toBeInTheDocument();
-  });
-
-  it('project link is active at /project', () => {
-    renderWithRouter(<SidebarModule.Sidebar {...getDefaultProps()} />, {
-      initialEntries: ['/project'],
+  const renderAt = (path: string) =>
+    renderWithRouter(<Host />, {
+      initialEntries: [path],
     });
 
-    const projectLink = screen.getByRole('link', { name: /^project$/i });
-    expect(projectLink).toHaveClass('active');
-  });
+  const mainNav = () => screen.getByRole('navigation', { name: /main navigation/i });
+  const settingsNav = () => screen.getByRole('navigation', { name: /^settings$/i });
+  const sectionLinks = (nav: HTMLElement) =>
+    within(nav)
+      .queryAllByRole('link')
+      .filter((l) => l.getAttribute('data-testid')?.startsWith('sidebar-section-'));
+  const section = (id: string) => screen.getByTestId(`sidebar-section-${id}`);
+  const view = (route: string) => screen.getByTestId(`sidebar-view-${route}`);
+  const hasView = (route: string) => screen.queryByTestId(`sidebar-view-${route}`) !== null;
 
-  it('project link is active on nested project routes', () => {
-    renderWithRouter(<SidebarModule.Sidebar {...getDefaultProps()} />, {
-      initialEntries: ['/project/work-items'],
+  describe('structure', () => {
+    it('lists Home, Tasks, Purchases, Site diary, Photos, Money and Companies, then the quiet Areas and History, in order', () => {
+      renderAt('/budget/overview');
+
+      expect(sectionLinks(mainNav()).map((l) => l.textContent)).toEqual([
+        'Home',
+        'Tasks',
+        'Purchases',
+        'Site diary',
+        'Photos',
+        'Money',
+        'Companies',
+        'Areas',
+        'History',
+      ]);
     });
 
-    const projectLink = screen.getByRole('link', { name: /^project$/i });
-    expect(projectLink).toHaveClass('active');
-  });
+    it('has no Schedule entry of its own outside Tasks', () => {
+      renderAt('/budget/overview');
 
-  it('budget link is active at /budget', () => {
-    renderWithRouter(<SidebarModule.Sidebar {...getDefaultProps()} />, {
-      initialEntries: ['/budget'],
+      expect(screen.queryByRole('link', { name: /^schedule$/i })).not.toBeInTheDocument();
     });
 
-    const budgetLink = screen.getByRole('link', { name: /^budget$/i });
-    expect(budgetLink).toHaveClass('active');
-  });
+    it('renders the separator and a quiet group with Areas and History without Paperless', () => {
+      const { container } = renderAt('/project/work-items');
 
-  it('schedule link is active at /schedule', () => {
-    renderWithRouter(<SidebarModule.Sidebar {...getDefaultProps()} />, {
-      initialEntries: ['/schedule'],
+      expect(container.querySelector('[aria-hidden="true"][class*="navSeparator"]')).not.toBeNull();
+      expect(container.querySelectorAll('[class*="navLinkQuiet"]')).toHaveLength(2);
+      expect(screen.getByTestId('sidebar-section-areas')).toBeInTheDocument();
+      expect(screen.getByTestId('sidebar-section-history')).toHaveAttribute('href', '/history');
+      expect(screen.getByTestId('sidebar-section-areas')).toHaveAttribute('href', '/areas');
+      expect(screen.queryByTestId('sidebar-section-documents')).not.toBeInTheDocument();
     });
 
-    const scheduleLink = screen.getByRole('link', { name: /^schedule$/i });
-    expect(scheduleLink).toHaveClass('active');
-  });
+    it('adds Documents to the quiet group after History when Paperless is configured (#2252)', () => {
+      mockPaperlessConfigured = true;
+      const { container } = renderAt('/project/work-items');
 
-  it('diary link is active at /diary', () => {
-    renderWithRouter(<SidebarModule.Sidebar {...getDefaultProps()} />, {
-      initialEntries: ['/diary'],
+      expect(container.querySelectorAll('[class*="navLinkQuiet"]')).toHaveLength(3);
+      expect(screen.getByTestId('sidebar-section-documents')).toHaveAttribute('href', '/documents');
+      const quiet = Array.from(container.querySelectorAll('[class*="navLinkQuiet"]')).map((el) =>
+        el.getAttribute('data-testid'),
+      );
+      expect(quiet).toEqual([
+        'sidebar-section-areas',
+        'sidebar-section-history',
+        'sidebar-section-documents',
+      ]);
     });
 
-    const diaryLink = screen.getByRole('link', { name: /^diary$/i });
-    expect(diaryLink).toHaveClass('active');
-  });
+    it('marks Documents as the current section on /documents', () => {
+      mockPaperlessConfigured = true;
+      renderAt('/documents?doc=5');
 
-  it('photos link points to /photos', () => {
-    renderWithRouter(<SidebarModule.Sidebar {...getDefaultProps()} />);
-
-    expect(screen.getByRole('link', { name: /^photos$/i })).toHaveAttribute('href', '/photos');
-  });
-
-  it('photos link is active at /photos', () => {
-    renderWithRouter(<SidebarModule.Sidebar {...getDefaultProps()} />, {
-      initialEntries: ['/photos'],
+      expect(screen.getByTestId('sidebar-section-documents')).toHaveAttribute(
+        'aria-current',
+        'page',
+      );
     });
 
-    expect(screen.getByRole('link', { name: /^photos$/i })).toHaveClass('active');
-  });
+    it('uses real lists for each group', () => {
+      renderAt('/project/work-items');
 
-  it('photos link stays active on the spot viewer route', () => {
-    renderWithRouter(<SidebarModule.Sidebar {...getDefaultProps()} />, {
-      initialEntries: ['/photos/spot/x/y'],
+      expect(within(mainNav()).getAllByRole('list').length).toBeGreaterThanOrEqual(2);
+      expect(within(settingsNav()).getAllByRole('list')).toHaveLength(1);
     });
 
-    expect(screen.getByRole('link', { name: /^photos$/i })).toHaveClass('active');
-    expect(screen.getByRole('link', { name: /^diary$/i })).not.toHaveClass('active');
-  });
+    it('has two landmarks, Main navigation and Settings, and no control outside them but the logo', () => {
+      renderAt('/project/work-items');
 
-  it('clicking the photos link calls onClose', async () => {
-    const user = userEvent.setup();
-    renderWithRouter(<SidebarModule.Sidebar {...getDefaultProps()} />);
-
-    await user.click(screen.getByRole('link', { name: /^photos$/i }));
-
-    expect(mockOnClose).toHaveBeenCalledTimes(1);
-  });
-
-  it('settings button is active at /settings', () => {
-    renderWithRouter(<SidebarModule.Sidebar {...getDefaultProps()} />, {
-      initialEntries: ['/settings'],
+      const main = mainNav();
+      const settings = settingsNav();
+      expect(main.contains(settings)).toBe(false);
+      expect(within(settings).getByRole('link', { name: /^settings$/i })).toBeInTheDocument();
+      const outside = within(screen.getByRole('complementary'))
+        .getAllByRole('link')
+        .filter((l) => !main.contains(l) && !settings.contains(l));
+      expect(outside.map((l) => l.getAttribute('aria-label'))).toEqual(['Cornerstone, Go to Home']);
     });
 
-    const settingsButton = screen.getByRole('button', { name: /^settings$/i });
-    expect(settingsButton).toHaveClass('active');
-  });
+    it('opens Home with a labelled logo link to the root path', () => {
+      renderAt('/project/work-items');
 
-  it('only one nav link is active at a time', () => {
-    renderWithRouter(<SidebarModule.Sidebar {...getDefaultProps()} />, {
-      initialEntries: ['/budget'],
+      const logo = screen.getByRole('link', { name: 'Cornerstone, Go to Home' });
+      expect(logo).toHaveAttribute('href', '/');
     });
 
-    // Settings is now a button so only check nav links for active state
-    const activeLinks = screen
-      .getAllByRole('link')
-      .filter((link) => link.classList.contains('active'));
-    expect(activeLinks).toHaveLength(1);
-    expect(activeLinks[0]!).toHaveTextContent(/^budget$/i);
-  });
+    it('links Tasks to the work item list and Settings to Project setup', () => {
+      renderAt('/photos');
 
-  it('sidebar has .open class when isOpen is true', () => {
-    renderWithRouter(<SidebarModule.Sidebar {...getDefaultProps()} isOpen={true} />);
-
-    const sidebar = screen.getByRole('complementary');
-    expect(sidebar.className).toMatch(/open/);
-  });
-
-  it('sidebar does not have .open class when isOpen is false', () => {
-    renderWithRouter(<SidebarModule.Sidebar {...getDefaultProps()} isOpen={false} />);
-
-    const sidebar = screen.getByRole('complementary');
-    expect(sidebar.className).not.toMatch(/open/);
-  });
-
-  it('clicking a nav link calls onClose (project)', async () => {
-    const user = userEvent.setup();
-    renderWithRouter(<SidebarModule.Sidebar {...getDefaultProps()} />);
-
-    const projectLink = screen.getByRole('link', { name: /^project$/i });
-    await user.click(projectLink);
-
-    expect(mockOnClose).toHaveBeenCalledTimes(1);
-  });
-
-  it('clicking a nav link calls onClose (budget)', async () => {
-    const user = userEvent.setup();
-    renderWithRouter(<SidebarModule.Sidebar {...getDefaultProps()} />);
-
-    const budgetLink = screen.getByRole('link', { name: /^budget$/i });
-    await user.click(budgetLink);
-
-    expect(mockOnClose).toHaveBeenCalledTimes(1);
-  });
-
-  it('clicking a nav link calls onClose (schedule)', async () => {
-    const user = userEvent.setup();
-    renderWithRouter(<SidebarModule.Sidebar {...getDefaultProps()} />);
-
-    const scheduleLink = screen.getByRole('link', { name: /^schedule$/i });
-    await user.click(scheduleLink);
-
-    expect(mockOnClose).toHaveBeenCalledTimes(1);
-  });
-
-  it('clicking a nav link calls onClose (diary)', async () => {
-    const user = userEvent.setup();
-    renderWithRouter(<SidebarModule.Sidebar {...getDefaultProps()} />);
-
-    const diaryLink = screen.getByRole('link', { name: /^diary$/i });
-    await user.click(diaryLink);
-
-    expect(mockOnClose).toHaveBeenCalledTimes(1);
-  });
-
-  it('clicking settings button calls onClose', async () => {
-    const user = userEvent.setup();
-    renderWithRouter(<SidebarModule.Sidebar {...getDefaultProps()} />);
-
-    const settingsButton = screen.getByRole('button', { name: /^settings$/i });
-    await user.click(settingsButton);
-
-    expect(mockOnClose).toHaveBeenCalledTimes(1);
-  });
-
-  it('renders a logout button', () => {
-    renderWithRouter(<SidebarModule.Sidebar {...getDefaultProps()} />);
-
-    expect(screen.getByRole('button', { name: /logout/i })).toBeInTheDocument();
-  });
-
-  it('clicking logout button calls logout from context', async () => {
-    const user = userEvent.setup();
-    renderWithRouter(<SidebarModule.Sidebar {...getDefaultProps()} />);
-
-    const logoutButton = screen.getByRole('button', { name: /logout/i });
-    await user.click(logoutButton);
-
-    // Wait for async logout to complete
-    await new Promise((resolve) => setTimeout(resolve, 50));
-
-    expect(mockLogout).toHaveBeenCalledTimes(1);
-  });
-
-  it('clicking logout button calls onClose after logout', async () => {
-    const user = userEvent.setup();
-    renderWithRouter(<SidebarModule.Sidebar {...getDefaultProps()} />);
-
-    const logoutButton = screen.getByRole('button', { name: /logout/i });
-    await user.click(logoutButton);
-
-    // Wait for async logout to complete
-    await new Promise((resolve) => setTimeout(resolve, 50));
-
-    expect(mockOnClose).toHaveBeenCalledTimes(1);
-  });
-
-  it('onClose is called after logout completes, not before', async () => {
-    const user = userEvent.setup();
-    let resolveLogout: () => void;
-    const logoutPromise = new Promise<void>((resolve) => {
-      resolveLogout = resolve;
+      expect(section('tasks')).toHaveAttribute('href', '/project/work-items');
+      expect(section('settings')).toHaveAttribute('href', '/settings/manage');
     });
-    mockLogout.mockReturnValue(logoutPromise);
 
-    renderWithRouter(<SidebarModule.Sidebar {...getDefaultProps()} />);
+    it('does not ask Paperless for its status', () => {
+      renderAt('/project/work-items');
 
-    const logoutButton = screen.getByRole('button', { name: /logout/i });
-    await user.click(logoutButton);
+      expect(mockGetPaperlessStatus).not.toHaveBeenCalled();
+    });
 
-    // onClose should not be called yet
-    expect(mockOnClose).not.toHaveBeenCalled();
+    it('has no drawer state: no data-open attribute and no open class (desktop only)', () => {
+      renderAt('/project/work-items');
 
-    // Resolve logout
-    resolveLogout!();
-    await new Promise((resolve) => setTimeout(resolve, 50));
-
-    // Now onClose should be called
-    expect(mockOnClose).toHaveBeenCalledTimes(1);
+      const sidebar = screen.getByRole('complementary');
+      expect(sidebar).not.toHaveAttribute('data-open');
+      expect(sidebar.className).not.toMatch(/open/);
+    });
   });
 
-  it('logout button does not interfere with navigation link count', () => {
-    renderWithRouter(<SidebarModule.Sidebar {...getDefaultProps()} />);
+  describe('views nested under the section you are in', () => {
+    it('shows Schedule, Calendar and Milestones under Tasks, with Calendar current at /schedule/calendar', () => {
+      renderAt('/schedule/calendar');
 
-    const links = screen.getAllByRole('link');
-    const buttons = screen.getAllByRole('button');
+      expect(section('tasks')).toHaveClass('sectionCurrent');
+      expect(section('tasks')).not.toHaveAttribute('aria-current');
+      expect(section('tasks')).not.toHaveClass('active');
+      expect(view('scheduleCalendar')).toHaveAttribute('aria-current', 'page');
+      expect(view('scheduleCalendar')).toHaveClass('active');
+      expect(view('scheduleGantt')).toHaveTextContent('Schedule');
+      expect(view('scheduleGantt')).not.toHaveAttribute('aria-current');
+      expect(view('milestones')).toHaveTextContent('Milestones');
+      expect(view('scheduleCalendar')).toHaveTextContent('Calendar');
+    });
 
-    // 5 main nav links (Project, Budget, Schedule, Diary, Photos) + 1 logo link + 1 GitHub link
-    // (Settings is now a button, not a link)
-    expect(links).toHaveLength(7);
-    // 3 buttons: theme toggle + settings button + logout button
-    expect(buttons).toHaveLength(3);
-    expect(buttons[0]!).toHaveAttribute('aria-label', expect.stringMatching(/switch to .+ mode/i));
-    expect(buttons[2]!).toHaveTextContent(/logout/i);
+    it('marks the Tasks entry itself on the task list, with the views listed and none current', () => {
+      renderAt('/project/work-items');
+
+      expect(section('tasks')).toHaveAttribute('aria-current', 'page');
+      expect(section('tasks')).toHaveClass('active');
+      expect(hasView('scheduleGantt')).toBe(true);
+      expect(hasView('milestones')).toBe(true);
+    });
+
+    it('keeps Milestones current on a milestone detail page', () => {
+      renderAt('/project/milestones/m1');
+
+      expect(view('milestones')).toHaveAttribute('aria-current', 'page');
+    });
+
+    it('shows Invoices and Financing under Money, and no interim views (#2242)', () => {
+      renderAt('/budget/invoices/i1');
+
+      expect(['invoices', 'financing'].map((r) => view(r).textContent)).toEqual([
+        'Invoices',
+        'Financing',
+      ]);
+      expect(view('invoices')).toHaveAttribute('aria-current', 'page');
+      for (const retired of ['budgetSources', 'budgetSubsidies', 'bankReport']) {
+        expect(hasView(retired)).toBe(false);
+      }
+      expect(section('money')).toHaveClass('sectionCurrent');
+    });
+
+    it.each([
+      '/budget/financing',
+      '/budget/financing/sources/bs1',
+      '/budget/financing/grants/g1',
+      '/budget/reports',
+    ])('highlights Financing for %s', (path) => {
+      renderAt(path);
+
+      expect(view('financing')).toHaveAttribute('aria-current', 'page');
+    });
+
+    it('renders the nested lists only for the section you are in', () => {
+      renderAt('/photos');
+
+      expect(hasView('scheduleGantt')).toBe(false);
+      expect(hasView('invoices')).toBe(false);
+      expect(hasView('settingsProfile')).toBe(false);
+      expect(section('photos')).toHaveClass('active');
+    });
+
+    it('renders no nested list at all for Purchases, which has no views', () => {
+      const { container } = renderAt('/project/household-items');
+
+      expect(section('purchases')).toHaveClass('active');
+      expect(container.querySelectorAll('[data-testid^="sidebar-view-"]')).toHaveLength(0);
+    });
   });
 
-  it('Settings button appears immediately before the Logout button in the footer', () => {
-    renderWithRouter(<SidebarModule.Sidebar {...getDefaultProps()} />);
-    const settingsButton = screen.getByRole('button', { name: /^settings$/i });
-    const logoutButton = screen.getByRole('button', { name: /logout/i });
-    expect(settingsButton.nextElementSibling).toBe(logoutButton);
+  describe('exactly one highlighted entry', () => {
+    it.each([
+      ['/project/work-items'],
+      ['/project/work-items/w1'],
+      ['/project/work-items/new'],
+      ['/schedule/gantt'],
+      ['/schedule/calendar'],
+      ['/project/milestones/m1'],
+      ['/budget/overview'],
+      ['/budget/invoices/i1'],
+      ['/budget/invoices/i1/auto-itemize/d1'],
+      ['/budget/sources'],
+      ['/budget/reports'],
+      ['/project/household-items/h1/edit'],
+      ['/diary/e1/edit'],
+      ['/photos/spot/a/b'],
+      ['/project/overview'],
+      ['/companies/v1'],
+      ['/settings/manage'],
+      ['/settings/profile'],
+    ])('highlights one entry at %s', (path) => {
+      const { container } = renderAt(path);
+
+      expect(container.querySelectorAll('[aria-current="page"]')).toHaveLength(1);
+      expect(container.querySelectorAll('.active')).toHaveLength(1);
+    });
+
+    it.each(['/does-not-exist', '/login'])(
+      'highlights nothing and opens no nested list at %s',
+      (path) => {
+        const { container } = renderAt(path);
+
+        expect(container.querySelectorAll('[aria-current="page"]')).toHaveLength(0);
+        expect(container.querySelectorAll('.active, .sectionCurrent')).toHaveLength(0);
+        expect(container.querySelectorAll('[data-testid^="sidebar-view-"]')).toHaveLength(0);
+      },
+    );
   });
 
-  it('ThemeToggle appears before the Settings button in the footer', () => {
-    renderWithRouter(<SidebarModule.Sidebar {...getDefaultProps()} />);
-    const settingsButton = screen.getByRole('button', { name: /^settings$/i });
-    const prevSibling = settingsButton.previousElementSibling;
-    expect(prevSibling).not.toBeNull();
-    expect(prevSibling?.tagName.toLowerCase()).toBe('button');
-    // ThemeToggle aria-label is "Switch to <NextTheme> mode" — matches /switch to .+ mode/i
-    expect(prevSibling).toHaveAttribute('aria-label', expect.stringMatching(/switch to .+ mode/i));
+  describe('Settings', () => {
+    it('D-23: a member is offered Settings and Account only, never Users, Backups or Integrations', () => {
+      mockRole = 'member';
+      renderAt('/settings/profile');
+
+      const links = within(settingsNav()).getAllByRole('link');
+      expect(links.map((l) => l.textContent)).toEqual(['Settings', 'Account']);
+      expect(screen.queryByRole('link', { name: /^users$/i })).not.toBeInTheDocument();
+      expect(screen.queryByRole('link', { name: /^backups$/i })).not.toBeInTheDocument();
+      expect(screen.queryByRole('link', { name: /^integrations$/i })).not.toBeInTheDocument();
+      expect(section('settings')).toHaveAttribute('href', '/settings/manage');
+    });
+
+    it('D-23: an admin is offered Account, Users, Backups and Integrations under Settings', () => {
+      renderAt('/settings/profile');
+
+      const links = within(settingsNav()).getAllByRole('link');
+      expect(links.map((l) => l.textContent)).toEqual([
+        'Settings',
+        'Account',
+        'Users',
+        'Backups',
+        'Integrations',
+      ]);
+      expect(view('settingsProfile')).toHaveAttribute('aria-current', 'page');
+    });
+
+    it('highlights Settings itself on Project setup', () => {
+      renderAt('/settings/manage');
+
+      expect(section('settings')).toHaveAttribute('aria-current', 'page');
+      expect(section('settings')).toHaveClass('active');
+    });
+
+    it('keeps the Settings section current on a view a member cannot see', () => {
+      mockRole = 'member';
+      renderAt('/settings/users');
+
+      expect(section('settings')).toHaveClass('active');
+      expect(hasView('settingsUsers')).toBe(false);
+    });
+
+    it('does not highlight Settings on a company page that lives under /companies', () => {
+      renderAt('/companies/v1');
+
+      expect(section('companies')).toHaveClass('active');
+      expect(section('settings')).not.toHaveAttribute('aria-current');
+    });
+  });
+
+  describe('navigating', () => {
+    it('navigates when a view is clicked and moves the highlight', async () => {
+      const user = userEvent.setup();
+      renderAt('/project/work-items');
+
+      await user.click(view('scheduleCalendar'));
+
+      expect(view('scheduleCalendar')).toHaveAttribute('aria-current', 'page');
+      expect(section('tasks')).not.toHaveAttribute('aria-current');
+    });
+  });
+
+  describe('history action of a sidebar click', () => {
+    // Mutation: hardcoding replace={false} on the sidebar links fails both REPLACE cases.
+    async function clickFrom(path: string, testId: string) {
+      const user = userEvent.setup();
+      const log = createRouterLog();
+      render(
+        <RecordingRouter entries={[path]} log={log}>
+          <Host />
+        </RecordingRouter>,
+      );
+      await user.click(screen.getByTestId(testId));
+      return log.actions;
+    }
+
+    it('replaces when switching to Calendar from the Schedule view', async () => {
+      expect(await clickFrom('/schedule/gantt', 'sidebar-view-scheduleCalendar')).toEqual([
+        'REPLACE /schedule/calendar',
+      ]);
+    });
+
+    it('replaces when clicking Tasks while on a Tasks view', async () => {
+      expect(await clickFrom('/schedule/calendar', 'sidebar-section-tasks')).toEqual([
+        'REPLACE /project/work-items',
+      ]);
+    });
+
+    it('pushes when entering another section (Money from Schedule)', async () => {
+      expect(await clickFrom('/schedule/gantt', 'sidebar-section-money')).toEqual([
+        'PUSH /budget/overview',
+      ]);
+    });
+
+    it('pushes when leaving a detail page (Tasks from a task page)', async () => {
+      expect(await clickFrom('/project/work-items/w1', 'sidebar-section-tasks')).toEqual([
+        'PUSH /project/work-items',
+      ]);
+    });
+  });
+
+  describe('no account controls (they live in the user menu and the More sheet, #2207)', () => {
+    it('renders no button at all', () => {
+      renderAt('/photos');
+
+      expect(within(screen.getByRole('complementary')).queryAllByRole('button')).toHaveLength(0);
+    });
+
+    it('has no Log out, theme toggle, GitHub link or version text', () => {
+      renderAt('/photos');
+
+      expect(screen.queryByText(/log ?out/i)).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /switch to .+ mode/i })).not.toBeInTheDocument();
+      expect(screen.queryByRole('link', { name: 'GitHub' })).not.toBeInTheDocument();
+      expect(screen.queryByText(/Cornerstone v/)).not.toBeInTheDocument();
+    });
+
+    it('has no legacy footer container', () => {
+      const { container } = renderAt('/photos');
+
+      expect(screen.queryByTestId('sidebar-footer-legacy')).not.toBeInTheDocument();
+      expect(container.querySelector('[class*="footerLegacy"]')).toBeNull();
+    });
+
+    it('keeps exactly one link in the Settings landmark', () => {
+      renderAt('/photos');
+
+      expect(within(settingsNav()).getAllByRole('link')).toHaveLength(1);
+      expect(within(settingsNav()).queryByRole('button')).not.toBeInTheDocument();
+    });
   });
 });

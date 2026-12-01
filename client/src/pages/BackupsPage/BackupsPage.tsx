@@ -1,14 +1,14 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useDocumentTitle } from '../../hooks/useDocumentTitle.js';
+import { useStatusBadgeVariants } from '../../hooks/useStatusBadgeVariants.js';
+import { IntegrationsLink } from '../../navigation/IntegrationsLink.js';
 import type { BackupMeta, BackupSchedulerStatus } from '@cornerstone/shared';
-import { useAuth } from '../../contexts/AuthContext.js';
 import { PageLayout } from '../../components/PageLayout/PageLayout.js';
-import { SubNav, type SubNavTab } from '../../components/SubNav/SubNav.js';
-import { Modal } from '../../components/Modal/Modal.js';
+import { ConfirmDialog } from '../../components/ConfirmDialog/ConfirmDialog.js';
 import { EmptyState } from '../../components/EmptyState/EmptyState.js';
 import { Skeleton } from '../../components/Skeleton/Skeleton.js';
-import { Badge, type BadgeVariantMap } from '../../components/Badge/Badge.js';
-import badgeStyles from '../../components/Badge/Badge.module.css';
+import { Badge } from '../../components/Badge/Badge.js';
 import { ApiClientError } from '../../lib/apiClient.js';
 import { translateApiError } from '../../lib/errorTranslation.js';
 import { useFormatters } from '../../lib/formatters.js';
@@ -26,28 +26,10 @@ export function BackupsPage() {
   const { t } = useTranslation('settings');
   const { t: tCommon } = useTranslation('common');
   const { t: tErrors } = useTranslation('errors');
+  const pageTitle = tCommon('navigation.backups');
+  useDocumentTitle(pageTitle);
   const { formatDate, formatDateTime, formatFileSize } = useFormatters();
-  const { user } = useAuth();
-
-  const isAdmin = user?.role === 'admin';
-
-  const settingsTabs: SubNavTab[] = [
-    { labelKey: 'subnav.settings.profile', to: '/settings/profile', ns: 'common' },
-    { labelKey: 'subnav.settings.manage', to: '/settings/manage', ns: 'common' },
-    { labelKey: 'subnav.settings.vendors', to: '/settings/vendors', ns: 'common' },
-    {
-      labelKey: 'subnav.settings.userManagement',
-      to: '/settings/users',
-      ns: 'common',
-      visible: isAdmin,
-    },
-    {
-      labelKey: 'subnav.settings.backups',
-      to: '/settings/backups',
-      ns: 'common',
-      visible: isAdmin,
-    },
-  ];
+  const variants = useStatusBadgeVariants();
 
   // Data state
   const [backups, setBackups] = useState<BackupMeta[]>([]);
@@ -119,22 +101,6 @@ export function BackupsPage() {
     void loadSchedulerStatus();
   }, [t, tErrors]);
 
-  const schedulerEnabledVariants = useMemo(
-    (): BadgeVariantMap => ({
-      enabled: { label: t('backups.scheduler.enabled'), className: badgeStyles.success! },
-      disabled: { label: t('backups.scheduler.disabled'), className: badgeStyles.info! },
-    }),
-    [t],
-  );
-
-  const lastRunOutcomeVariants = useMemo(
-    (): BadgeVariantMap => ({
-      success: { label: t('backups.scheduler.lastRunSuccess'), className: badgeStyles.success! },
-      failure: { label: t('backups.scheduler.lastRunFailure'), className: badgeStyles.error! },
-    }),
-    [t],
-  );
-
   const handleCreateBackup = async () => {
     setIsCreating(true);
     setCreateError('');
@@ -198,26 +164,14 @@ export function BackupsPage() {
   // If restore has been initiated, show the restarting message
   if (restoreInitiated) {
     return (
-      <PageLayout
-        maxWidth="narrow"
-        title={t('backups.pageTitle')}
-        subNav={<SubNav tabs={settingsTabs} ariaLabel={tCommon('subNav.settings')} />}
-      >
+      <PageLayout maxWidth="narrow" title={pageTitle}>
         <EmptyState icon="⏳" message={t('backups.restartingMessage')} />
       </PageLayout>
     );
   }
 
-  const deleteModalMessageParts = deleteTarget
-    ? t('backups.deleteModal.message', { filename: '\u0000' }).split('\u0000')
-    : null;
-
   return (
-    <PageLayout
-      maxWidth="narrow"
-      title={t('backups.pageTitle')}
-      subNav={<SubNav tabs={settingsTabs} ariaLabel={tCommon('subNav.settings')} />}
-    >
+    <PageLayout maxWidth="narrow" title={pageTitle}>
       {/* Loading state */}
       {isLoading && <Skeleton lines={5} loadingLabel={t('backups.loading')} />}
 
@@ -252,17 +206,11 @@ export function BackupsPage() {
                   <dt>{t('backups.scheduler.statusLabel')}</dt>
                   <dd>
                     <Badge
-                      variants={schedulerEnabledVariants}
-                      value={schedulerStatus.enabled ? 'enabled' : 'disabled'}
+                      variants={variants.integration}
+                      value={schedulerStatus.enabled ? 'on' : 'off'}
                     />
                   </dd>
                 </div>
-
-                {!schedulerStatus.enabled && (
-                  <p className={styles.schedulerStatusHint}>
-                    {t('backups.scheduler.disabledHint')}
-                  </p>
-                )}
 
                 {schedulerStatus.enabled && (
                   <>
@@ -275,8 +223,8 @@ export function BackupsPage() {
                               {formatDateTime(schedulerStatus.lastRun.timestamp)}
                             </span>
                             <Badge
-                              variants={lastRunOutcomeVariants}
-                              value={schedulerStatus.lastRun.success ? 'success' : 'failure'}
+                              variants={variants.backupRun}
+                              value={schedulerStatus.lastRun.success ? 'succeeded' : 'failed'}
                             />
                           </>
                         ) : (
@@ -306,6 +254,16 @@ export function BackupsPage() {
                 )}
               </dl>
             )}
+
+            {!isSchedulerLoading &&
+              !schedulerError &&
+              schedulerStatus &&
+              !schedulerStatus.enabled && (
+                <p className={styles.schedulerStatusHint} data-testid="backups-scheduler-off">
+                  {t('backups.scheduler.off')}{' '}
+                  <IntegrationsLink anchor="automatic-backups" testId="backups-integrations-link" />
+                </p>
+              )}
           </section>
 
           <div className={styles.toolbar}>
@@ -377,89 +335,35 @@ export function BackupsPage() {
         </>
       )}
 
-      {/* Delete Confirmation Modal */}
+      {/* Delete confirmation */}
       {deleteTarget && (
-        <Modal
-          title={t('backups.deleteModal.title')}
-          onClose={() => !isDeleting && setDeleteTarget(null)}
-          footer={
-            <>
-              <button
-                type="button"
-                className={sharedStyles.btnSecondary}
-                onClick={() => setDeleteTarget(null)}
-                disabled={isDeleting}
-              >
-                {t('backups.deleteModal.cancel')}
-              </button>
-              <button
-                type="button"
-                className={sharedStyles.btnConfirmDelete}
-                onClick={handleDeleteConfirm}
-                disabled={isDeleting}
-              >
-                {isDeleting
-                  ? t('backups.deleteModal.confirming')
-                  : t('backups.deleteModal.confirm')}
-              </button>
-            </>
-          }
-        >
-          {deleteError && (
-            <div className={sharedStyles.bannerError} role="alert">
-              {deleteError}
-            </div>
-          )}
-          <p>
-            {deleteModalMessageParts && (
-              <>
-                {deleteModalMessageParts[0]}
-                <strong>{deleteTarget!.filename}</strong>
-                {deleteModalMessageParts[1]}
-              </>
-            )}
-          </p>
-          <p className={styles.warningText}>{t('backups.deleteModal.warning')}</p>
-        </Modal>
+        <ConfirmDialog
+          title={tCommon('confirmDialog.deleteTitle', { name: deleteTarget.filename })}
+          irreversible
+          confirmLabel={tCommon('button.delete')}
+          busyLabel={tCommon('confirmDialog.deleting')}
+          busy={isDeleting}
+          error={deleteError || null}
+          onConfirm={() => void handleDeleteConfirm()}
+          onCancel={() => setDeleteTarget(null)}
+          testIdPrefix="backup-delete"
+        />
       )}
 
-      {/* Restore Confirmation Modal */}
+      {/* Restore confirmation */}
       {restoreTarget && (
-        <Modal
-          title={t('backups.restoreModal.title')}
-          onClose={() => !isRestoring && setRestoreTarget(null)}
-          footer={
-            <>
-              <button
-                type="button"
-                className={sharedStyles.btnSecondary}
-                onClick={() => setRestoreTarget(null)}
-                disabled={isRestoring}
-              >
-                {t('backups.restoreModal.cancel')}
-              </button>
-              <button
-                type="button"
-                className={sharedStyles.btnConfirmDelete}
-                onClick={handleRestoreConfirm}
-                disabled={isRestoring}
-              >
-                {isRestoring
-                  ? t('backups.restoreModal.confirming')
-                  : t('backups.restoreModal.confirm')}
-              </button>
-            </>
-          }
-        >
-          {restoreError && (
-            <div className={sharedStyles.bannerError} role="alert">
-              {restoreError}
-            </div>
-          )}
-          <p>{t('backups.restoreModal.message')}</p>
-          <p className={styles.highlightedFilename}>{restoreTarget.filename}</p>
-          <p className={styles.warningText}>{t('backups.restoreModal.warning')}</p>
-        </Modal>
+        <ConfirmDialog
+          title={t('backups.restoreModal.title', { name: restoreTarget.filename })}
+          lead={t('backups.restoreModal.warning')}
+          irreversible
+          confirmLabel={t('backups.restoreModal.confirm')}
+          busyLabel={t('backups.restoreModal.confirming')}
+          busy={isRestoring}
+          error={restoreError || null}
+          onConfirm={() => void handleRestoreConfirm()}
+          onCancel={() => setRestoreTarget(null)}
+          testIdPrefix="backup-restore"
+        />
       )}
     </PageLayout>
   );

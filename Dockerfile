@@ -34,7 +34,7 @@ COPY client/package.json client/
 # Install all dependencies, skipping postinstall scripts. This avoids
 # compiling better-sqlite3 (the only native addon) — it's not needed for
 # any build step (tsc/webpack produce platform-independent output).
-# --engine-strict enforces the root `engines` Node floor (>=24.11.0, from Babel 8).
+# --engine-strict enforces the root `engines` Node floor (>=24.15.0, from stylelint 18).
 RUN --mount=type=cache,target=/root/.npm npm ci --ignore-scripts --engine-strict
 
 # Stamp the release version into package.json (webpack's DefinePlugin reads
@@ -81,7 +81,7 @@ COPY docs/package.json docs/
 # node-gyp still needs python3 just to evaluate gyp. Skipping scripts keeps this
 # image toolchain-free; better-sqlite3 resolves prebuilds/<platform>-<arch>.node
 # at require() time, so no install-time step is needed.
-# --engine-strict enforces the root `engines` Node floor (>=24.11.0, from Babel 8).
+# --engine-strict enforces the root `engines` Node floor (>=24.15.0, from stylelint 18).
 RUN --mount=type=cache,target=/root/.npm npm ci --omit=dev --ignore-scripts --engine-strict
 
 # Fail the build loudly if better-sqlite3 has no prebuilt binary for this
@@ -127,9 +127,6 @@ COPY --from=deps /app/server/node_modules/ server/node_modules/
 COPY --from=app-builder /app/shared/dist/ shared/dist/
 COPY --from=app-builder /app/server/dist/ server/dist/
 COPY --from=app-builder /app/client/dist/ client/dist/
-
-# Copy SQL migration files (tsc does not copy non-TS assets)
-COPY --from=app-builder /app/server/src/db/migrations/ server/dist/db/migrations/
 
 # Create backups directory with correct ownership
 COPY --from=deps --chown=node:node /backups /backups

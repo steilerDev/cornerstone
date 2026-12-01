@@ -1,3 +1,5 @@
+import { routeUrl } from '../../shared/src/routes/index.js';
+
 /**
  * Test data constants used across E2E tests
  */
@@ -20,31 +22,42 @@ export const TEST_MEMBER = {
 };
 
 export const ROUTES = {
-  home: '/project/overview',
-  photos: '/photos',
-  setup: '/setup',
-  login: '/login',
-  workItems: '/project/work-items',
-  workItemsNew: '/project/work-items/new',
-  budget: '/budget/overview',
-  budgetCategories: '/settings/manage?tab=budget-categories',
-  settingsVendors: '/settings/vendors',
-  budgetSources: '/budget/sources',
-  budgetSubsidies: '/budget/subsidies',
-  budgetReports: '/budget/reports',
-  manage: '/settings/manage',
-  timeline: '/schedule',
-  householdItems: '/project/household-items',
-  householdItemsNew: '/project/household-items/new',
-  profile: '/settings/profile',
-  userManagement: '/settings/users',
-  diary: '/diary',
-  backups: '/settings/backups',
+  home: routeUrl('home'),
+  photos: routeUrl('photos'),
+  setup: routeUrl('setup'),
+  login: routeUrl('login'),
+  workItems: routeUrl('workItems'),
+  workItemsNew: routeUrl('workItemNew'),
+  budget: routeUrl('budgetOverview'),
+  budgetCategories: routeUrl('settingsManage', undefined, { tab: 'budget-categories' }),
+  companies: routeUrl('companies'),
+  /** Kept for older specs: the Companies list (it left Settings in #2213). */
+  settingsVendors: routeUrl('companies'),
+  financing: routeUrl('financing'),
+  budgetReports: routeUrl('bankReport'),
+  manage: routeUrl('settingsManage'),
+  timeline: routeUrl('schedule'),
+  householdItems: routeUrl('householdItems'),
+  householdItemsNew: routeUrl('householdItemNew'),
+  profile: routeUrl('settingsProfile'),
+  userManagement: routeUrl('settingsUsers'),
+  diary: routeUrl('diary'),
+  backups: routeUrl('settingsBackups'),
+  integrations: routeUrl('settingsIntegrations'),
 };
+
+/**
+ * The sign-in URL a signed-out visit to `target` lands on (#2204): `/login?next=<target>`.
+ * Built with the same `routeUrl` the AuthGuard uses, so the encoding always matches.
+ */
+export function loginUrlFor(target: string): string {
+  return routeUrl('login', undefined, { next: target });
+}
 
 export const API = {
   health: '/api/health',
   authMe: '/api/auth/me',
+  integrations: '/api/settings/integrations',
   login: '/api/auth/login',
   logout: '/api/auth/logout',
   setup: '/api/auth/setup',
@@ -52,6 +65,8 @@ export const API = {
   profile: '/api/users/me',
   budgetCategories: '/api/budget-categories',
   vendors: '/api/vendors',
+  trades: '/api/trades',
+  search: '/api/search',
   workItems: '/api/work-items',
   budgetSources: '/api/budget-sources',
   subsidyPrograms: '/api/subsidy-programs',
@@ -70,4 +85,5 @@ export const API = {
   sourceReportsGenerateContent: '/api/source-reports/generate-content',
   paperlessStatus: '/api/paperless/status',
   paperlessDocuments: '/api/paperless/documents',
+  documentLinks: '/api/document-links',
 };

@@ -1,61 +1,50 @@
 /**
- * Page Object Model for the Diary Entry Detail page (/diary/:id)
+ * Page Object Model for the Diary Entry page (/diary/:id), re-laid out in #2225.
  *
- * The page renders:
- * - A top bar with:
- *   - "← Back" button (aria-label="Go back to diary") that navigates to /diary
- *   - For non-automatic and non-signed entries: action buttons —
- *     - "Edit" link (<Link to="/diary/:id/edit">, class styles.editButton)
- *     - "Delete" button (type="button", class styles.deleteButton) — opens delete modal
- *   - For signed entries: only "Delete" button
- * - A card container with:
- *   - A DiaryEntryTypeBadge (size="lg")
- *   - An optional h1 entry title (class styles.title) — only rendered when entry.title is set
- *   - Meta row: formatted entry date, "Automatic" badge (when isAutomatic)
- *   - Body text (class styles.body)
- *   - Optional DiaryMetadataSummary section (class styles.metadataSection)
- *   - Optional signature sections (when metadata.signatures is non-empty)
- *   - Optional photo count paragraph (class styles.photoLabel) when photoCount > 0
- *   - Optional source entity section with a link (class styles.sourceSection)
- *   - Timestamps footer (Created / Updated)
- * - A "Back to Diary" link (shared.btnSecondary) navigating to /diary
- * - Error state: bannerError div + "Back to Diary" link — shown when 404 or other API error
- * - Delete confirmation modal (shared Modal, role="dialog", name "Delete Diary Entry"):
- *   - "Delete Diary Entry" heading
- *   - Confirmation text
- *   - Optional error banner (role="alert") if delete fails
- *   - "Cancel" button (closes modal)
- *   - "Delete Entry" / "Deleting..." confirm button (hidden when deleteError is set)
- *
- * Key DOM observations from source code:
- * - Back button: aria-label="Go back to diary" — use getByLabel('Go back to diary')
- * - Edit button: <Link> (anchor), use getByRole('link', { name: 'Edit' })
- * - Delete button (page): <button>, use getByRole('button', { name: 'Delete' })
- * - Action buttons visibility depends on entry.isAutomatic and entry.isSigned
- * - Entry title: only rendered if entry.title is non-null/non-empty
- * - "Back to Diary" is a <Link> (anchor), not a <button>
- * - Error div uses shared.bannerError CSS class
- * - Metadata section: data-testid on inner components (daily-log-metadata, site-visit-metadata,
- *   issue-metadata) set by DiaryMetadataSummary component
- * - Outcome badge: data-testid="outcome-{pass|fail|conditional}" (DiaryOutcomeBadge)
- * - Severity badge: data-testid="severity-{low|medium|high|critical}" (DiarySeverityBadge)
- * - Delete modal: conditionally rendered, role="dialog"
- * - Confirm delete button: class styles.confirmDeleteButton, hidden after deleteError
+ * Order on the page (manual entries):
+ * 1. Breadcrumbs, then the actions bar: "Edit" (`diary-entry-edit`) and "Add photos"
+ *    (`diary-entry-add-photos`) - both link to /diary/:id/edit - and the "..." menu
+ *    (`diary-entry-more`, aria-label "More actions for this entry") holding "Delete"
+ *    (`diary-entry-delete`). Signed entries are locked: no Edit / Add photos, only the menu.
+ * 2. The card: photos first (PhotoGrid, or the dashed `diary-entry-no-photos` placeholder; a
+ *    visually hidden h2 "Photos, n"), then the meta line (type badge `diary-type-badge-<type>` ·
+ *    date · "by <name>"), the h1 title (fallback "<Type> · <date>"), the text, "Site details"
+ *    (`diary-entry-site-details`, a <dl> carrying `daily-log-metadata` / `site-visit-metadata` /
+ *    `delivery-metadata` / `issue-metadata`, plus `outcome-*`, `severity-*`, `defect-status`),
+ *    signatures (only when present), the Areas chips (`diary-entry-areas`, each
+ *    `diary-entry-area-<id>` opening the area), the "Related to" source link, and a collapsed
+ *    History <details> (`diary-entry-history`, Created / Updated).
+ * - Not found: h1 "Diary entry not found" + "Back to Site diary"; other API errors: bannerError.
+ * - Delete: the shared ConfirmDialog (role="alertdialog", testid prefix `diary-delete`).
+ * - System events (automatic entries) keep the read-only `system-event-<id>` detail row and have
+ *   no actions bar.
  */
 
 import type { Page, Locator } from '@playwright/test';
+import { routeUrl } from '../../shared/src/routes/index.js';
+import { BreadcrumbsBar } from './BreadcrumbsBar.js';
 
-export const DIARY_ENTRY_DETAIL_ROUTE = '/diary';
+export const DIARY_ENTRY_DETAIL_ROUTE = routeUrl('diary');
 
 export class DiaryEntryDetailPage {
   readonly page: Page;
 
   // Navigation
-  readonly backButton: Locator;
+  readonly breadcrumbs: BreadcrumbsBar;
   readonly backToDiaryLink: Locator;
+  /** The entry's single h1 (also present, with a placeholder text, while loading / not found). */
+  readonly heading: Locator;
+  /** Present only once the entry has loaded (replaces the old top-bar Back button as the gate). */
+  readonly loaded: Locator;
 
   // Edit / delete action buttons (only visible for non-automatic entries)
   readonly editButton: Locator;
+  readonly addPhotosButton: Locator;
+  /** The "..." trigger of the actions menu. */
+  readonly moreMenu: Locator;
+  /** The "Delete" item inside the open actions menu. */
+  readonly deleteItem: Locator;
+  /** Alias of `deleteItem`: open the menu first (`openDeleteModal()` does). */
   readonly deleteButton: Locator;
 
   // Delete confirmation modal
@@ -68,12 +57,15 @@ export class DiaryEntryDetailPage {
   readonly entryBody: Locator;
   readonly entryDate: Locator;
   readonly entryAuthor: Locator;
-  readonly automaticBadge: Locator;
 
-  // Metadata section (outer container)
+  /** The meta line: type badge · date · "by <name>". */
+  readonly metaLine: Locator;
+  readonly typeBadge: Locator;
+
+  // Site details (outer container)
   readonly metadataSection: Locator;
 
-  // Type-specific metadata test ids (inner wrappers from DiaryMetadataSummary)
+  // Type-specific metadata test ids (the <dl> inside Site details (SiteDetails))
   readonly dailyLogMetadata: Locator;
   readonly siteVisitMetadata: Locator;
   readonly deliveryMetadata: Locator;
@@ -90,36 +82,56 @@ export class DiaryEntryDetailPage {
   // Source entity section
   readonly sourceSection: Locator;
 
-  // Timestamps footer
+  // Area chips and the collapsed History disclosure
+  readonly areasSection: Locator;
+  readonly historySection: Locator;
+  readonly historySummary: Locator;
+  // Timestamps (inside History)
   readonly timestamps: Locator;
 
   // Error banner (shown on 404 / API error)
   readonly errorBanner: Locator;
 
+  /** The event row of a system event (automatic entry), by entry id. */
+  systemEventRow(id: string): Locator {
+    return this.page.getByTestId(`system-event-${id}`);
+  }
+
+  /** The link row of a system event. */
+  systemEventLink(id: string): Locator {
+    return this.page.getByTestId(`system-event-${id}-link`);
+  }
+
   constructor(page: Page) {
     this.page = page;
 
-    // Back button: <button type="button" aria-label="Go back">← Back</button>
-    this.backButton = page.getByLabel('Go back');
+    this.breadcrumbs = new BreadcrumbsBar(page);
+    this.heading = page.getByRole('heading', { level: 1 });
+    // A manual entry shows its type badge; a system event (#2223) shows its event row instead.
+    this.typeBadge = page.locator('[data-testid^="diary-type-badge-"]').first();
+    this.loaded = this.typeBadge.or(page.locator('[data-testid^="system-event-"]').first());
 
-    // "Back to Diary" link at bottom of page — a <Link> element
-    this.backToDiaryLink = page.getByRole('link', { name: 'Back to Diary' });
+    // "Back to Site diary" link in the not-found / error states — a <Link> element in main.
+    // Scoped to main: below 1024px the compact top bar carries a link with the same name (#2207)
+    this.backToDiaryLink = page
+      .locator('main')
+      .getByRole('link', { name: 'Back to Site diary', exact: true });
 
     // "Edit" is a <Link> rendered as an anchor — only visible for non-automatic entries
-    this.editButton = page.getByRole('link', { name: 'Edit', exact: true });
+    this.editButton = page.getByTestId('diary-entry-edit');
+    this.addPhotosButton = page.getByTestId('diary-entry-add-photos');
 
-    // "Delete" is a <button> in the top bar — opens the delete modal
-    // Note: "Delete Entry" is the button inside the modal — use exact match to distinguish
-    this.deleteButton = page.getByRole('button', { name: 'Delete', exact: true });
+    // "Delete" lives in the "..." menu (#2225) - opens the delete dialog
+    this.moreMenu = page.getByTestId('diary-entry-more');
+    this.deleteItem = page.getByTestId('diary-entry-delete');
+    this.deleteButton = this.deleteItem;
 
-    // Delete confirmation modal (role="dialog")
-    this.deleteModal = page.getByRole('dialog', { name: 'Delete Diary Entry' });
-    // Confirm inside the modal: "Delete Entry" / "Deleting..."
-    this.confirmDeleteButton = this.deleteModal.getByRole('button', {
-      name: /Delete Entry|Deleting\.\.\./i,
-    });
-    // Cancel inside the modal
-    this.cancelDeleteButton = this.deleteModal.getByRole('button', { name: 'Cancel', exact: true });
+    // Delete confirmation: the shared ConfirmDialog (role="alertdialog", title "Delete <title>?")
+    this.deleteModal = page
+      .getByRole('alertdialog')
+      .filter({ has: page.getByTestId('diary-delete-cancel') });
+    this.confirmDeleteButton = this.deleteModal.getByTestId('diary-delete-confirm');
+    this.cancelDeleteButton = this.deleteModal.getByTestId('diary-delete-cancel');
 
     // Entry title h1 (conditional — only rendered when entry.title is set)
     this.entryTitle = page
@@ -128,14 +140,14 @@ export class DiaryEntryDetailPage {
       .or(page.getByRole('heading', { level: 1 }));
 
     this.entryBody = page.locator('[class*="body"]').first();
-    this.entryDate = page.locator('[class*="date"]').first();
-    this.entryAuthor = page.locator('[class*="author"]').first();
-    this.automaticBadge = page.locator('[class*="badge"]').filter({ hasText: 'Automatic' });
+    this.metaLine = page.locator('[class*="meta"]').filter({ has: this.typeBadge }).first();
+    this.entryDate = this.metaLine.locator('[class*="date"]');
+    this.entryAuthor = this.metaLine.getByText(/^by /);
 
-    // Metadata section container
-    this.metadataSection = page.locator('[class*="metadataSection"]');
+    // Site details container
+    this.metadataSection = page.getByTestId('diary-entry-site-details');
 
-    // Type-specific metadata wrappers (from DiaryMetadataSummary)
+    // Type-specific metadata wrappers (the <dl> inside Site details)
     this.dailyLogMetadata = page.getByTestId('daily-log-metadata');
     this.siteVisitMetadata = page.getByTestId('site-visit-metadata');
     this.deliveryMetadata = page.getByTestId('delivery-metadata');
@@ -144,11 +156,11 @@ export class DiaryEntryDetailPage {
     // Photo section — the full section with heading and content.
     // Use first() to avoid strict-mode violation: [class*="photoSection"] also matches
     // photoSectionHeader which is a child of photoSection in the same DOM tree.
-    this.photoSection = page.locator('[class*="photoSection"]').first();
-    // Photo heading: "Photos (N)" — always rendered; h2 element avoids ambiguity
-    this.photoHeading = page.locator('h2[class*="photoHeading"]');
-    // Photo empty state — rendered when no photos are attached
-    this.photoEmptyState = page.locator('[class*="photoEmptyState"]').first();
+    this.photoSection = page.locator('section[class*="photoSection"]');
+    // Photo heading: visually hidden h2 "Photos, N"
+    this.photoHeading = page.getByRole('heading', { level: 2, name: /^Photos, \d+/ });
+    // Photo empty state - the dashed placeholder when no photos are attached
+    this.photoEmptyState = page.getByTestId('diary-entry-no-photos');
 
     // Signature section — rendered when entry.metadata.signatures is non-empty.
     // Use first() as a precaution if multiple signatures are present.
@@ -157,8 +169,10 @@ export class DiaryEntryDetailPage {
     // Source entity section
     this.sourceSection = page.locator('[class*="sourceSection"]');
 
-    // Timestamps footer
-    this.timestamps = page.locator('[class*="timestamps"]');
+    this.areasSection = page.getByTestId('diary-entry-areas');
+    this.historySection = page.getByTestId('diary-entry-history');
+    this.historySummary = this.historySection.locator('summary');
+    this.timestamps = this.historySection;
 
     // Error banner
     this.errorBanner = page.locator('[class*="bannerError"]');
@@ -166,14 +180,15 @@ export class DiaryEntryDetailPage {
 
   /**
    * Navigate to the detail page for the given diary entry ID.
-   * Waits for either the back button (success) or the error banner (error state).
+   * Waits for either the loaded entry, the not-found h1 or the error banner.
    * No explicit timeout — uses project-level actionTimeout.
    */
   async goto(id: string): Promise<void> {
     await this.page.goto(`${DIARY_ENTRY_DETAIL_ROUTE}/${id}`);
     await Promise.race([
-      this.backButton.waitFor({ state: 'visible' }),
+      this.loaded.waitFor({ state: 'visible' }),
       this.errorBanner.waitFor({ state: 'visible' }),
+      this.backToDiaryLink.waitFor({ state: 'visible' }),
     ]);
   }
 
@@ -193,7 +208,7 @@ export class DiaryEntryDetailPage {
 
   /**
    * Get the outcome badge locator for a specific inspection outcome.
-   * data-testid="outcome-{pass|fail|conditional}" (DiaryOutcomeBadge component)
+   * data-testid="outcome-{pass|fail|conditional}" (inside Site details)
    */
   outcomeBadge(outcome: 'pass' | 'fail' | 'conditional'): Locator {
     return this.page.getByTestId(`outcome-${outcome}`);
@@ -201,27 +216,19 @@ export class DiaryEntryDetailPage {
 
   /**
    * Get the severity badge locator for a specific severity level.
-   * data-testid="severity-{low|medium|high|critical}" (DiarySeverityBadge component)
+   * data-testid="severity-{low|medium|high|critical}" (inside Site details)
    */
   severityBadge(severity: 'low' | 'medium' | 'high' | 'critical'): Locator {
     return this.page.getByTestId(`severity-${severity}`);
   }
 
   /**
-   * Get the photo count badge locator for an entry card on the LIST page.
-   * data-testid="photo-count-{id}" — visible on DiaryEntryCard when photoCount > 0.
-   * Used from diary-list tests, not on the detail page.
-   */
-  photoCountBadge(entryId: string): Locator {
-    return this.page.getByTestId(`photo-count-${entryId}`);
-  }
-
-  /**
-   * Open the delete confirmation modal by clicking the "Delete" button in the top bar.
+   * Open the delete confirmation modal: "..." menu, then "Delete".
    * Waits for the modal to become visible.
    */
   async openDeleteModal(): Promise<void> {
-    await this.deleteButton.click();
+    await this.moreMenu.click();
+    await this.deleteItem.click();
     await this.deleteModal.waitFor({ state: 'visible' });
   }
 

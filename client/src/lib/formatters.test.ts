@@ -6,14 +6,20 @@ import {
   getCurrencySymbol,
   formatPercent,
   formatDate,
+  formatDayMonth,
   formatTime,
+  formatClockTime,
   formatDateTime,
   computeActualDuration,
   formatWeekdayShort,
   formatWeekdayMonthDay,
+  formatDayRange,
   formatFileSize,
   formatFileSizeDecimal,
   formatHours,
+  formatQuantity,
+  formatLongDate,
+  formatSignedCurrency,
   formatDateTimeWithZone,
   useFormatters,
   createFormatters,
@@ -213,7 +219,8 @@ describe('useFormatters — new formatter bindings', () => {
   it('formatDateTime is bound and callable with a single timestamp argument', () => {
     const { result } = renderFormatters();
     const output = result.current.formatDateTime('2026-03-15T14:30:00');
-    expect(output).toContain(' at ');
+    expect(output).toContain('2026');
+    expect(output).not.toContain(' at ');
   });
 });
 
@@ -407,6 +414,16 @@ describe('formatTime', () => {
     expect(result).toMatch(/PM|AM/i);
   });
 
+  it('follows the locale clock: 12-hour in en-US, 24-hour in de-DE', () => {
+    const iso = new Date(2026, 1, 27, 14, 45).toISOString();
+    expect(formatTime(iso, 'en-US')).toMatch(/^2:45\sPM$/);
+    expect(formatTime(iso, 'de-DE')).toBe('14:45');
+  });
+
+  it('returns the fallback for an unparseable timestamp string', () => {
+    expect(formatTime('not-a-date', 'en-US', 'Unavailable')).toBe('Unavailable');
+  });
+
   it('returns custom fallback when timestamp is null', () => {
     expect(formatTime(null, 'en-US', 'Unknown')).toBe('Unknown');
   });
@@ -438,9 +455,19 @@ describe('formatDateTime', () => {
     expect(result).toMatch(/AM|PM/i);
   });
 
-  it('contains " at " separator between date and time', () => {
-    const result = formatDateTime('2026-03-15T14:30:00', 'en-US');
-    expect(result).toContain(' at ');
+  it('uses a comma, never " at " or " um ", between date and time', () => {
+    const iso = new Date(2026, 1, 27, 14, 45).toISOString();
+    expect(formatDateTime(iso, 'en-US')).toMatch(/^Feb 27, 2026, 2:45\sPM$/);
+    expect(formatDateTime(iso, 'de-DE')).toBe('27. Feb. 2026, 14:45');
+    for (const locale of ['en-US', 'de-DE']) {
+      const out = formatDateTime(iso, locale);
+      expect(out).not.toContain(' at ');
+      expect(out).not.toContain(' um ');
+    }
+  });
+
+  it('returns the fallback for an unparseable timestamp string', () => {
+    expect(formatDateTime('not-a-date', 'en-US', 'Unavailable')).toBe('Unavailable');
   });
 
   it('returns custom fallback when timestamp is null', () => {
@@ -607,6 +634,46 @@ describe('formatWeekdayMonthDay', () => {
   });
 });
 
+// ─── formatDayRange (#2198) ───────────────────────────────────────────────────
+
+describe('formatDayRange', () => {
+  const d = (y: number, m: number, day: number) => new Date(Date.UTC(y, m - 1, day));
+
+  it('collapses a same-month range in en-US to one phrase', () => {
+    expect(formatDayRange(d(2026, 10, 4), d(2026, 10, 10), 'en-US')).toMatch(
+      /^October\s4\s[–-]\s10,\s2026$/,
+    );
+  });
+
+  it('shows both months for a cross-month range in en-US', () => {
+    expect(formatDayRange(d(2026, 10, 28), d(2026, 11, 3), 'en-US')).toMatch(
+      /^October\s28\s[–-]\sNovember\s3,\s2026$/,
+    );
+  });
+
+  it('collapses a same-month range in de-DE with German month name', () => {
+    expect(formatDayRange(d(2026, 10, 4), d(2026, 10, 10), 'de-DE')).toMatch(
+      /^4\.\s?[–-]\s?10\.\sOktober\s2026$/,
+    );
+  });
+
+  it('shows both months for a cross-month range in de-DE', () => {
+    const result = formatDayRange(d(2026, 10, 28), d(2026, 11, 3), 'de-DE');
+    expect(result).toMatch(/28\.\sOktober/);
+    expect(result).toMatch(/3\.\sNovember\s2026$/);
+  });
+
+  it('defaults to en-US when no locale is given', () => {
+    expect(formatDayRange(d(2026, 10, 4), d(2026, 10, 10))).toBe(
+      formatDayRange(d(2026, 10, 4), d(2026, 10, 10), 'en-US'),
+    );
+  });
+
+  it('formats UTC midnight dates without shifting the day', () => {
+    expect(formatDayRange(d(2026, 1, 1), d(2026, 1, 1), 'en-US')).toMatch(/January\s1,\s2026/);
+  });
+});
+
 // ─── formatFileSize (Issue #1813) ─────────────────────────────────────────────
 
 describe('formatFileSize', () => {
@@ -671,6 +738,56 @@ describe('formatFileSize', () => {
 });
 
 // ─── formatHours (Issue #1813) ─────────────────────────────────────────────────
+
+describe('formatLongDate / formatSignedCurrency', () => {
+  it('formats a date with the long weekday and month', () => {
+    expect(formatLongDate('2026-10-06', 'en-US')).toBe('Tuesday, October 6, 2026');
+  });
+
+  it('falls back for missing or malformed dates, with a default or custom fallback', () => {
+    expect(formatLongDate(null)).toBe('—');
+    expect(formatLongDate('', 'en-US', 'n/a')).toBe('n/a');
+    expect(formatLongDate('garbage', 'en-US')).toBe('—');
+  });
+
+  it('is bound by createFormatters', () => {
+    const bound = createFormatters('en-US', 'EUR');
+    expect(bound.formatLongDate('2026-10-06')).toBe('Tuesday, October 6, 2026');
+    expect(bound.formatLongDate(null, 'none')).toBe('none');
+    expect(bound.formatSignedCurrency(5)).toBe(formatSignedCurrency(5, 'en-US', 'EUR'));
+  });
+
+  it('signs non-zero amounts', () => {
+    expect(formatSignedCurrency(5)).toContain('+');
+    expect(formatSignedCurrency(-5)).toMatch(/[-−]/);
+  });
+});
+
+describe('formatQuantity', () => {
+  it('formats whole numbers without decimals', () => {
+    expect(formatQuantity(12, 'en-US')).toBe('12');
+  });
+
+  it('keeps up to three decimals and drops trailing zeros', () => {
+    expect(formatQuantity(2.5, 'en-US')).toBe('2.5');
+    expect(formatQuantity(1.23456, 'en-US')).toBe('1.235');
+    expect(formatQuantity(0.1, 'en-US')).toBe('0.1');
+  });
+
+  it('groups thousands by locale', () => {
+    expect(formatQuantity(1234.5, 'en-US')).toBe('1,234.5');
+    expect(formatQuantity(1234.5, 'de-DE')).toBe('1.234,5');
+  });
+
+  it('defaults to en-US', () => {
+    expect(formatQuantity(1234.5)).toBe('1,234.5');
+  });
+
+  it('is bound by createFormatters', () => {
+    expect(createFormatters('de-DE', 'EUR').formatQuantity(2.5)).toBe('2,5');
+    expect(createFormatters('en-US', 'EUR').formatQuantity(2.5)).toBe('2.5');
+  });
+});
 
 describe('formatHours', () => {
   it('formats 7.5 in de-DE as "7,50 h" (comma decimal)', () => {
@@ -821,6 +938,24 @@ describe('createFormatters', () => {
       expect(bound.formatHours(7.5)).toBe(formatHours(7.5, 'en-US'));
     });
 
+    it('formatDayRange takes two YYYY-MM-DD keys and matches formatDayRange(dates, locale)', () => {
+      const expected = formatDayRange(
+        new Date('2026-10-12T00:00:00Z'),
+        new Date('2026-10-18T00:00:00Z'),
+        'en-US',
+      );
+      expect(bound.formatDayRange('2026-10-12', '2026-10-18')).toBe(expected);
+      expect(expected).toMatch(/October 12\s*[–-]\s*18,? 2026/);
+    });
+
+    it('formatDayRange uses the bound locale', () => {
+      const de = createFormatters('de-DE', 'EUR');
+      expect(de.formatDayRange('2026-10-12', '2026-10-18')).toBe(
+        formatDayRange(new Date('2026-10-12T00:00:00Z'), new Date('2026-10-18T00:00:00Z'), 'de-DE'),
+      );
+      expect(de.formatDayRange('2026-10-12', '2026-10-18')).toContain('Oktober');
+    });
+
     it('formatDateTimeWithZone matches formatDateTimeWithZone(date, locale)', () => {
       const date = new Date(2026, 1, 24, 14, 45);
       expect(bound.formatDateTimeWithZone(date)).toBe(formatDateTimeWithZone(date, 'en-US'));
@@ -934,5 +1069,88 @@ describe('formatFileSizeDecimal', () => {
 
   it('defaults to en-US when no locale is given', () => {
     expect(formatFileSizeDecimal(1_500_000)).toBe('1.5 MB');
+  });
+});
+
+// ─── formatDayMonth ───────────────────────────────────────────────────────────
+
+describe('formatDayMonth', () => {
+  const today = new Date(2026, 9, 10);
+
+  it('omits the year for a date in the current year', () => {
+    expect(formatDayMonth('2026-09-29', 'en-US', '—', today)).toBe('Sep 29');
+  });
+
+  it('adds the year when it differs from the current year', () => {
+    expect(formatDayMonth('2026-09-29', 'en-US', '—', new Date(2027, 0, 5))).toContain('2026');
+  });
+
+  it('formats German with a day-first order', () => {
+    expect(formatDayMonth('2026-09-29', 'de-DE', '—', today)).toContain('29.');
+  });
+
+  it('returns the fallback for null, undefined and empty input', () => {
+    expect(formatDayMonth(null, 'en-US', '—', today)).toBe('—');
+    expect(formatDayMonth(undefined, 'en-US', 'n/a', today)).toBe('n/a');
+    expect(formatDayMonth('', 'en-US', '—', today)).toBe('—');
+  });
+
+  it('returns the fallback for a malformed string', () => {
+    expect(formatDayMonth('not-a-date', 'en-US', '—', today)).toBe('—');
+  });
+
+  it('uses only the date part of an ISO timestamp', () => {
+    expect(formatDayMonth('2026-09-29T23:30:00Z', 'en-US', '—', today)).toBe('Sep 29');
+  });
+
+  it('defaults to en-US and the current year when only the date is passed', () => {
+    const thisYear = new Date().getFullYear();
+    expect(formatDayMonth(`${thisYear}-03-04`)).toBe('Mar 4');
+  });
+
+  it('createFormatters binds the locale', () => {
+    const en = createFormatters('en-US', 'EUR').formatDayMonth('2026-09-29');
+    const de = createFormatters('de-DE', 'EUR').formatDayMonth('2026-09-29');
+    expect(en).toContain('Sep');
+    expect(de).toContain('29.');
+    expect(en).not.toBe(de);
+  });
+
+  it('createFormatters passes the fallback through', () => {
+    expect(createFormatters('en-US', 'EUR').formatDayMonth(null, 'none')).toBe('none');
+  });
+});
+
+// ─── formatClockTime ──────────────────────────────────────────────────────────
+
+describe('formatClockTime', () => {
+  it('formats HH:mm as 12-hour time in en-US', () => {
+    expect(formatClockTime('14:05', 'en-US')).toMatch(/^2:05\sPM$/);
+  });
+
+  it('formats HH:mm as 24-hour time in de-DE', () => {
+    expect(formatClockTime('14:05', 'de-DE')).toMatch(/^14:05/);
+  });
+
+  it('defaults to en-US', () => {
+    expect(formatClockTime('09:00')).toMatch(/^9:00\sAM$/);
+  });
+
+  it.each(['25:00', '09:60', '9:00', '', 'ab:cd'])('returns the default fallback for %p', (v) => {
+    expect(formatClockTime(v, 'en-US')).toBe('—');
+  });
+
+  it('returns a custom fallback for invalid input', () => {
+    expect(formatClockTime('25:00', 'en-US', '')).toBe('');
+  });
+
+  it('returns the fallback when Intl rejects the locale', () => {
+    expect(formatClockTime('10:00', 'not a locale!!', 'x')).toBe('x');
+  });
+
+  it('createFormatters binds formatClockTime to the locale', () => {
+    expect(createFormatters('de-DE', 'EUR').formatClockTime('14:05')).toMatch(/^14:05/);
+    expect(createFormatters('en-US', 'EUR').formatClockTime('14:05')).toMatch(/PM/);
+    expect(createFormatters('en-US', 'EUR').formatClockTime('zz', '?')).toBe('?');
   });
 });

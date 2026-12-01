@@ -1,97 +1,98 @@
 {
   "browser": {
-    "title": "Dokumentbrowser",
     "checkingConnection": "Paperless-ngx-Verbindung wird überprüft...",
-    "notConfigured": "Paperless-ngx nicht konfiguriert",
-    "notConfiguredMessage": "Um den Dokumentbrowser zu nutzen, konfigurieren Sie Ihre Paperless-ngx-Integration, indem Sie die Umgebungsvariablen PAPERLESS_URL und PAPERLESS_API_TOKEN setzen und Cornerstone neu starten.",
+    "notConfigured": "Paperless ist nicht verbunden",
+    "notConfiguredMessage": "Die Dokumente stammen aus Paperless, das gerade nicht verbunden ist.",
     "unreachable": "Paperless-ngx nicht erreichbar",
-    "unreachableMessage": "Es ist keine Verbindung zu Ihrer Paperless-ngx-Instanz möglich. Überprüfen Sie Ihre Konfiguration und stellen Sie sicher, dass Paperless-ngx ausgeführt wird.",
+    "unreachableMessage": "Es ist keine Verbindung zu deiner Paperless-ngx-Instanz möglich. Überprüfe deine Konfiguration und stelle sicher, dass Paperless-ngx ausgeführt wird.",
     "tryAgain": "Erneut versuchen",
     "infiniteScroll": {
       "loadingMore": "Weitere Dokumente werden geladen…",
       "loadingMoreAriaLabel": "Weitere Dokumente werden geladen",
       "loadMoreButton": "Mehr laden",
-      "retryButton": "Erneut versuchen",
       "errorMessage": "Weitere Dokumente konnten nicht geladen werden.",
-      "endOfList": "Sie haben das Ende erreicht – keine weiteren Dokumente vorhanden.",
+      "endOfList": "Du hast das Ende erreicht – keine weiteren Dokumente vorhanden.",
       "initialLoadAnnouncement_one": "{{count}} Dokument geladen",
       "initialLoadAnnouncement_other": "{{count}} Dokumente geladen",
       "batchAppendedAnnouncement_one": "{{count}} weiteres Dokument geladen",
       "batchAppendedAnnouncement_other": "{{count}} weitere Dokumente geladen",
-      "batchAppendedAndEndAnnouncement_one": "{{count}} weiteres Dokument geladen. Sie haben das Ende erreicht.",
-      "batchAppendedAndEndAnnouncement_other": "{{count}} weitere Dokumente geladen. Sie haben das Ende erreicht.",
-      "endOfListAnnouncement": "Sie haben das Ende der Dokumentliste erreicht."
+      "batchAppendedAndEndAnnouncement_one": "{{count}} weiteres Dokument geladen. Du hast das Ende erreicht.",
+      "batchAppendedAndEndAnnouncement_other": "{{count}} weitere Dokumente geladen. Du hast das Ende erreicht.",
+      "endOfListAnnouncement": "Du hast das Ende der Dokumentliste erreicht."
     },
     "searchPlaceholder": "Dokumente durchsuchen...",
     "searchDocumentsAriaLabel": "Dokumente durchsuchen",
     "hideLinked": "Bereits verknüpfte Dokumente ausblenden",
     "noAdditionalDocuments": "Keine zusätzlichen Dokumente zum Verknüpfen verfügbar.",
-    "noDocumentsMatch": "Keine Dokumente entsprechen Ihrer Suche.",
+    "noDocumentsMatch": "Keine Dokumente entsprechen deiner Suche.",
     "noDocuments": "Keine Dokumente gefunden.",
     "clearFilters": "Filter löschen",
     "filterByTag": "Nach Etikett filtern",
     "documentsCount": "{{count}} Dokumente",
     "filterBannerLabel": "Aktiver Dokumentfilter",
     "showingOnlyTag": "Nur Dokumente mit Etikett anzeigen",
-    "documentsGridLabel": "Dokumente",
-    "correspondentLabel": "Korrespondent",
-    "correspondentPlaceholder": "Nach Korrespondent filtern…",
-    "correspondentEmptyHint": "Tippen Sie, um Korrespondenten zu suchen",
-    "correspondentNoResults": "Keine Korrespondenten gefunden"
+    "documentsGridLabel": "Dokumente"
   },
-  "linkedDocuments": {
-    "title": "Dokumente",
-    "addDocumentButton": "+ Dokument hinzufügen",
-    "noDocumentsLinked": "Noch keine Dokumente verknüpft",
-    "documentCount": "{{count}} Dokumente verknüpft",
-    "linkedDocumentsLabel": "Verknüpfte Dokumente",
-    "paperlessNotConfigured": "Paperless-ngx ist nicht konfiguriert",
-    "configureMessage": "Setzen Sie die Umgebungsvariablen PAPERLESS_URL und PAPERLESS_API_TOKEN und starten Sie Cornerstone neu, um die Dokumentverknüpfung zu aktivieren.",
-    "retry": "Erneut versuchen",
-    "dismiss": "Schließen",
-    "documentLinked": "Dokument verknüpft: {{title}}",
-    "documentUnlinked": "Dokumentverknüpfung aufgehoben: {{title}}",
-    "failedToLink": "Dokument konnte nicht verknüpft werden. Bitte versuchen Sie es erneut.",
-    "failedToUnlink": "Dokumentverknüpfung konnte nicht aufgehoben werden. Bitte versuchen Sie es erneut.",
-    "duplicateLink": "Dieses Dokument ist bereits mit {{entity}} verknüpft.",
-    "addDocumentModal": "Dokument hinzufügen",
-    "selectDocumentSubtitle": "Wählen Sie ein Dokument aus Paperless-ngx aus, um es mit {{entity}} zu verknüpfen.",
-    "closeDocumentPicker": "Dokumentauswahl schließen",
-    "thisDocument": "Dieses Dokument",
-    "unnamedDocument": "Dokument",
-    "unlinkDocument": "Dokumentverknüpfung aufheben?",
-    "unlinkConfirmation": "„{{title}}“ wird aus {{entity}} entfernt. Das Dokument bleibt in Paperless-ngx.",
-    "unlinkButton": "Verknüpfung aufheben",
-    "unlinking": "Verknüpfung wird aufgehoben…",
-    "workItemEntity": "dieses Arbeitspaket",
-    "householdItemEntity": "dieses Haushaltsartikel",
-    "invoiceEntity": "diese Rechnung",
-    "budgetSourceEntity": "diese Budgetquelle",
-    "subsidyProgramEntity": "dieses Förderprogramm",
-    "workItemEmpty": "Verknüpfen Sie Quittungen, Verträge und Pläne aus Paperless-ngx, um alles an einem Ort zu haben.",
-    "householdItemEmpty": "Verknüpfen Sie Quittungen, Garantien und Handbücher aus Paperless-ngx, um alles an einem Ort zu haben.",
-    "invoiceEmpty": "Verknüpfen Sie Rechnungs-PDFs, Quittungen und verwandte Dokumente aus Paperless-ngx, um alles an einem Ort zu haben.",
-    "budgetSourceEmpty": "Verknüpfen Sie Verträge, Garantien und verwandte Dokumente aus Paperless-ngx, um alles an einem Ort zu haben.",
-    "subsidyProgramEmpty": "Verknüpfen Sie Antragsformulare, Genehmigungsschreiben und verwandte Dokumente aus Paperless-ngx, um alles an einem Ort zu haben.",
+  "panel": {
+    "title": "Dokumente ({{count}})",
+    "factLabel": "Dokumente",
+    "buttonLabel": "Dokumente ({{count}})",
+    "buttonWithContext": "Dokumente ({{count}}) für {{name}}",
+    "linkDocument": "Dokument verknüpfen",
+    "pickerTitle": "Dokument verknüpfen",
+    "backToList": "Dokumente",
+    "browseAll": "Alle durchsuchen",
+    "pickerSubtitle": "Wähle ein Paperless-ngx-Dokument, das du mit {{entity}} verknüpfen möchtest.",
     "attachmentTypeLabel": "Dokumenttyp (optional)",
     "attachmentTypeChanged": "{{title}} als {{type}} gekennzeichnet",
-    "failedToUpdateAttachmentType": "Dokumenttyp konnte nicht aktualisiert werden. Bitte versuchen Sie es erneut."
+    "cardActions": "Aktionen für {{title}}",
+    "details": "Details",
+    "openInPaperless": "In Paperless öffnen",
+    "opensInNewTab": "(öffnet in einem neuen Tab)",
+    "itemize": "Mit KI aufschlüsseln",
+    "unlink": "Verknüpfung lösen",
+    "linked": "{{title}} verknüpft.",
+    "toast": {
+      "unlinked": "Verknüpfung gelöst: {{title}}."
+    },
+    "empty": "Noch keine Dokumente verknüpft.",
+    "emptyBody": {
+      "work_item": "Verknüpfe Quittungen, Verträge und Pläne aus Paperless-ngx, damit alles an einem Ort bleibt.",
+      "household_item": "Verknüpfe Quittungen, Garantien und Handbücher aus Paperless-ngx, damit alles an einem Ort bleibt.",
+      "invoice": "Verknüpfe Rechnungs-PDFs, Quittungen und verwandte Dokumente aus Paperless-ngx, damit alles an einem Ort bleibt.",
+      "budget_source": "Verknüpfe Verträge und verwandte Dokumente aus Paperless-ngx, damit alles an einem Ort bleibt.",
+      "subsidy_program": "Verknüpfe Antragsformulare, Genehmigungsschreiben und verwandte Dokumente aus Paperless-ngx, damit alles an einem Ort bleibt."
+    },
+    "entity": {
+      "work_item": "dieser Aufgabe",
+      "household_item": "dieser Anschaffung",
+      "invoice": "dieser Rechnung",
+      "budget_source": "dieser Finanzierungsquelle",
+      "subsidy_program": "diesem Förderprogramm"
+    },
+    "duplicateLink": "Dieses Dokument ist bereits mit {{entity}} verknüpft.",
+    "failedToLink": "Dokument konnte nicht verknüpft werden. Bitte versuche es erneut.",
+    "failedToUnlink": "Verknüpfung konnte nicht gelöst werden. Bitte versuche es erneut.",
+    "failedToUpdateAttachmentType": "Dokumenttyp konnte nicht geändert werden. Bitte versuche es erneut.",
+    "paperlessOff_one": "Paperless ist nicht verbunden. {{count}} Verknüpfung bleibt erhalten.",
+    "paperlessOff_other": "Paperless ist nicht verbunden. {{count}} Verknüpfungen bleiben erhalten.",
+    "paperlessUnreachable": "Paperless ist nicht erreichbar.",
+    "retry": "Erneut versuchen",
+    "link": "Dokument verknüpfen",
+    "linkFor": "Dokument mit {{name}} verknüpfen"
   },
   "documentCard": {
     "documentLabel": "Dokument: {{title}}{{date}}",
-    "details": "Details",
-    "detailsAriaLabel": "Details anzeigen: {{title}}",
-    "itemize": "Aufschlüsseln",
     "openInPaperless": "In Paperless öffnen",
     "openInPaperlessAriaLabel": "'{{title}}' in Paperless öffnen",
-    "removeLink": "Dokumentverknüpfung entfernen",
     "attachmentType": {
       "none": "Kein Etikett",
       "quotation": "Angebot",
       "deposit": "Abschlagszahlung",
       "invoice": "Rechnung",
       "selectLabel": "Dokumenttyp kennzeichnen: {{title}}"
-    }
+    },
+    "fallbackTitle": "Dokument #{{id}}"
   },
   "documentDetail": {
     "detailsLabel": "Details für {{title}}",
@@ -103,6 +104,63 @@
     "pages": "Seiten",
     "tags": "Etiketten",
     "contentPreview": "Inhaltsvorschau",
-    "viewInPaperless": "In Paperless-ngx anzeigen ↗"
+    "viewInPaperless": "In Paperless-ngx anzeigen ↗",
+    "added": "Hinzugefügt",
+    "modified": "Zuletzt geändert"
+  },
+  "page": {
+    "search": "Dokumente durchsuchen",
+    "count_one": "{{count}} Dokument",
+    "count_other": "{{count}} Dokumente",
+    "empty": "Noch keine Dokumente in Paperless vorhanden.",
+    "noMatch": "Keine Dokumente entsprechen deiner Suche.",
+    "loadFailed": "Dokumente konnten nicht geladen werden.",
+    "unavailable": "Dieses Dokument ist nicht verfügbar",
+    "tagsMore": "+{{count}}",
+    "filters": {
+      "type": "Dokumenttyp",
+      "anyType": "Alle Typen",
+      "tags": "Etiketten",
+      "linkedLegend": "Verknüpft",
+      "hideLinked": "Bereits verknüpfte Dokumente ausblenden",
+      "optionsFailed": "Die Auswahl konnte nicht geladen werden."
+    },
+    "sort": {
+      "added": "Hinzugefügt am",
+      "created": "Dokumentdatum",
+      "modified": "Zuletzt geändert",
+      "title": "Titel",
+      "archiveSerialNumber": "Archivnummer"
+    },
+    "columns": {
+      "title": "Titel",
+      "type": "Typ",
+      "tags": "Etiketten",
+      "created": "Dokumentdatum",
+      "added": "Hinzugefügt",
+      "modified": "Zuletzt geändert",
+      "archiveNumber": "Archiv-Nr.",
+      "linked": "Verknüpft"
+    },
+    "badge": {
+      "linked": "Verknüpft"
+    }
+  },
+  "sheet": {
+    "linkedTo": "Verknüpft mit",
+    "linkTo": "Verknüpfen mit…",
+    "notLinked": "Noch mit nichts verknüpft.",
+    "unlinked": "Verknüpfung mit {{title}} gelöst.",
+    "linked": "Verknüpft mit {{title}}.",
+    "unavailableObject": "Datensatz existiert nicht mehr",
+    "loadFailed": "Die Verknüpfungen konnten nicht geladen werden.",
+    "detailFailed": "Dieses Dokument konnte nicht geladen werden.",
+    "kind": {
+      "work_item": "Aufgabe",
+      "household_item": "Anschaffung",
+      "invoice": "Rechnung",
+      "budget_source": "Finanzierungsquelle",
+      "subsidy_program": "Förderprogramm"
+    }
   }
 }

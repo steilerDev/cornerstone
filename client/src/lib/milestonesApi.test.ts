@@ -50,6 +50,8 @@ const MILESTONE_DETAIL: MilestoneDetail = {
   color: null,
   workItems: [],
   dependentWorkItems: [],
+  dependentHouseholdItems: [],
+  projectedDate: null,
   createdBy: null,
   createdAt: '2024-01-01T00:00:00Z',
   updatedAt: '2024-01-01T00:00:00Z',
@@ -58,6 +60,8 @@ const MILESTONE_DETAIL: MilestoneDetail = {
 // ---------------------------------------------------------------------------
 // Tests
 // ---------------------------------------------------------------------------
+
+const UNDO = { token: 'tok-1', expiresAt: '2026-01-01T00:00:30Z' };
 
 describe('milestonesApi', () => {
   beforeEach(() => {
@@ -113,6 +117,28 @@ describe('milestonesApi', () => {
       const result = await listMilestones();
 
       expect(result).toEqual([]);
+    });
+
+    it('listMilestoneRows requests the same endpoint and returns the rows with projectedDate and holdsUp', async () => {
+      const { listMilestoneRows } = await import('./milestonesApi.js');
+      const row = {
+        ...MILESTONE_SUMMARY,
+        projectedDate: '2024-07-04',
+        holdsUp: { count: 2, startingWithin14Days: 1 },
+      };
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => ({ milestones: [row] }),
+      } as Response);
+
+      const result = await listMilestoneRows();
+
+      expect(mockFetch).toHaveBeenCalledWith(
+        '/api/milestones',
+        expect.objectContaining({ method: 'GET' }),
+      );
+      expect(result).toEqual([row]);
     });
 
     it('throws ApiClientError on server error', async () => {
@@ -457,6 +483,63 @@ describe('milestonesApi', () => {
     });
   });
 
+  // ─── removeDependentWorkItem ─────────────────────────────────────────────
+
+  describe('removeDependentWorkItem', () => {
+    it('sends DELETE to /api/milestones/:milestoneId/dependents/:workItemId and resolves with the Undo token', async () => {
+      const { removeDependentWorkItem } = await import('./milestonesApi.js');
+
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => ({ undo: UNDO }),
+      } as Response);
+
+      const result = await removeDependentWorkItem(7, 'wi-9');
+
+      expect(mockFetch).toHaveBeenCalledWith(
+        '/api/milestones/7/dependents/wi-9',
+        expect.objectContaining({ method: 'DELETE' }),
+      );
+      expect(result).toEqual({ undo: UNDO });
+    });
+
+    it('throws ApiClientError on 404 when the dependent link does not exist', async () => {
+      const { removeDependentWorkItem } = await import('./milestonesApi.js');
+      const { ApiClientError } = await import('./apiClient.js');
+
+      mockFetch.mockResolvedValueOnce({
+        ok: false,
+        status: 404,
+        json: async () => ({ error: { code: 'NOT_FOUND', message: 'Dependent link not found' } }),
+      } as Response);
+
+      await expect(removeDependentWorkItem(7, 'wi-missing')).rejects.toThrow(ApiClientError);
+    });
+  });
+
+  // ─── addDependentWorkItem ────────────────────────────────────────────────
+
+  describe('addDependentWorkItem', () => {
+    it('sends POST to /api/milestones/:milestoneId/dependents/:workItemId and resolves with the dependents', async () => {
+      const { addDependentWorkItem } = await import('./milestonesApi.js');
+      const body = { dependentWorkItems: [{ id: 'wi-9', title: 'Paint walls' }] };
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => body,
+      } as Response);
+
+      const result = await addDependentWorkItem(7, 'wi-9');
+
+      expect(mockFetch).toHaveBeenCalledWith(
+        '/api/milestones/7/dependents/wi-9',
+        expect.objectContaining({ method: 'POST' }),
+      );
+      expect(result).toEqual(body);
+    });
+  });
+
   // ─── unlinkWorkItem ──────────────────────────────────────────────────────
 
   describe('unlinkWorkItem', () => {
@@ -465,7 +548,8 @@ describe('milestonesApi', () => {
 
       mockFetch.mockResolvedValueOnce({
         ok: true,
-        status: 204,
+        status: 200,
+        json: async () => ({ undo: UNDO }),
       } as Response);
 
       await unlinkWorkItem(1, 'wi-1');
@@ -476,17 +560,18 @@ describe('milestonesApi', () => {
       );
     });
 
-    it('resolves without value on success (204 No Content)', async () => {
+    it('resolves with the Undo token (200)', async () => {
       const { unlinkWorkItem } = await import('./milestonesApi.js');
 
       mockFetch.mockResolvedValueOnce({
         ok: true,
-        status: 204,
+        status: 200,
+        json: async () => ({ undo: UNDO }),
       } as Response);
 
       const result = await unlinkWorkItem(1, 'wi-1');
 
-      expect(result).toBeUndefined();
+      expect(result).toEqual({ undo: UNDO });
     });
 
     it('throws ApiClientError on 404 when link does not exist', async () => {

@@ -6,6 +6,11 @@ import type {
   UpdatePhotoRequest,
   PhotoSpotsResponse,
   PhotoSpotPhotosResponse,
+  DeletePhotoResponse,
+  UpdatePhotoResponse,
+  UpdatePhotoTagsRequest,
+  UpdatePhotoTagsResponse,
+  PHOTO_SPOT_ANY,
 } from '@cornerstone/shared';
 
 /**
@@ -19,8 +24,13 @@ export function uploadPhoto(
   onProgress?: ((percent: number) => void) | null,
   areaId?: string | null,
   orientationId?: string | null,
+  signal?: AbortSignal,
 ): Promise<Photo> {
   return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(new DOMException('Upload aborted', 'AbortError'));
+      return;
+    }
     const xhr = new XMLHttpRequest();
     xhr.open('POST', `${getBaseUrl()}/photos`);
 
@@ -54,7 +64,8 @@ export function uploadPhoto(
     xhr.addEventListener('error', () =>
       reject(new NetworkError('Network error during upload', null)),
     );
-    xhr.addEventListener('abort', () => reject(new Error('Upload aborted')));
+    xhr.addEventListener('abort', () => reject(new DOMException('Upload aborted', 'AbortError')));
+    signal?.addEventListener('abort', () => xhr.abort(), { once: true });
 
     const formData = new FormData();
     formData.append('file', file);
@@ -66,6 +77,33 @@ export function uploadPhoto(
 
     xhr.send(formData);
   });
+}
+
+/**
+ * Fetch a photo's file as a Blob. 'original' returns the un-annotated file.
+ */
+export async function fetchPhotoBlob(
+  photo: Pick<Photo, 'fileUrl' | 'annotatedAt'>,
+  variant: 'original' | 'annotated',
+): Promise<Blob> {
+  let url = photo.fileUrl;
+  if (variant === 'original') url += url.includes('?') ? '&variant=original' : '?variant=original';
+  let response: Response;
+  try {
+    response = await fetch(url, { credentials: 'include' });
+  } catch {
+    throw new NetworkError('Network error while fetching a photo', null);
+  }
+  if (!response.ok) {
+    let errBody: unknown = null;
+    try {
+      errBody = await response.json();
+    } catch {
+      // Non-JSON body: fall back to a status-derived error
+    }
+    throw toApiClientError(response.status, errBody);
+  }
+  return response.blob();
 }
 
 /**
@@ -84,10 +122,29 @@ export function updatePhoto(id: string, data: UpdatePhotoRequest): Promise<Photo
 }
 
 /**
- * Delete a photo.
+ * Update a photo's caption, area or orientation. The response carries an `undo` token when the
+ * area or orientation changed.
  */
-export function deletePhoto(id: string): Promise<void> {
-  return del<void>(`/photos/${id}`);
+export function updatePhotoDetails(
+  id: string,
+  data: UpdatePhotoRequest,
+): Promise<UpdatePhotoResponse> {
+  return patch<UpdatePhotoResponse>(`/photos/${id}`, data);
+}
+
+/**
+ * Set the same area and/or orientation on many photos at once (all or nothing). Absent keys
+ * are left as they are, `null` clears. The response carries one undo token.
+ */
+export function updatePhotoTags(req: UpdatePhotoTagsRequest): Promise<UpdatePhotoTagsResponse> {
+  return patch<UpdatePhotoTagsResponse>('/photos/tags', req);
+}
+
+/**
+ * Delete a photo. The response carries the undo token (`POST /api/undo/:token` restores it).
+ */
+export function deletePhoto(id: string): Promise<DeletePhotoResponse> {
+  return del<DeletePhotoResponse>(`/photos/${id}`);
 }
 
 /**
@@ -148,11 +205,12 @@ export function getPhotoSpots(options?: RequestOptions): Promise<PhotoSpotsRespo
 }
 
 /**
- * List the photos of one spot, newest first. `null` means "no area" / "no orientation".
+ * List the photos of one spot, newest first. `null` means "no area" / "no orientation";
+ * `PHOTO_SPOT_ANY` (orientation only) lists every orientation.
  */
 export function getPhotoSpotPhotos(
   areaId: string | null,
-  orientationId: string | null,
+  orientationId: string | null | typeof PHOTO_SPOT_ANY,
   options?: RequestOptions,
 ): Promise<PhotoSpotPhotosResponse> {
   const params = new URLSearchParams({

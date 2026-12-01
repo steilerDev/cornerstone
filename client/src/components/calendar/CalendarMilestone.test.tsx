@@ -7,9 +7,16 @@
  */
 
 import { describe, it, expect, jest, beforeEach, afterEach } from '@jest/globals';
-import { render, screen, fireEvent, cleanup } from '@testing-library/react';
+import { render as rtlRender, screen, fireEvent, cleanup } from '@testing-library/react';
 import type { TimelineMilestone } from '@cornerstone/shared';
 import type * as CalendarMilestoneTypes from './CalendarMilestone.js';
+
+import type { ReactElement } from 'react';
+import { LocaleProvider } from '../../contexts/LocaleContext.js';
+
+function render(ui: ReactElement, options?: Parameters<typeof rtlRender>[1]) {
+  return rtlRender(<LocaleProvider>{ui}</LocaleProvider>, options);
+}
 
 // ---------------------------------------------------------------------------
 // Fixtures
@@ -26,6 +33,10 @@ function makeMilestone(overrides: Partial<TimelineMilestone> = {}): TimelineMile
     workItemIds: [],
     projectedDate: null,
     isCritical: false,
+    isLate: false,
+    lateDays: null,
+    isEarly: false,
+    earlyDays: null,
     ...overrides,
   };
 }
@@ -119,21 +130,21 @@ describe('CalendarMilestone', () => {
   // ── Aria label ─────────────────────────────────────────────────────────────
 
   describe('aria-label', () => {
-    it('includes title and "incomplete" for non-completed milestone', () => {
+    it('includes title and the word Upcoming for non-completed milestone', () => {
       const milestone = makeMilestone({ title: 'Frame Up', isCompleted: false });
       renderMilestone({ milestone });
       expect(screen.getByRole('button')).toHaveAttribute(
         'aria-label',
-        'Milestone: Frame Up, incomplete',
+        'Milestone: Frame Up, Upcoming',
       );
     });
 
-    it('includes title and "completed" for completed milestone', () => {
+    it('includes title and the word Reached for completed milestone', () => {
       const milestone = makeMilestone({ title: 'Foundation Done', isCompleted: true });
       renderMilestone({ milestone });
       expect(screen.getByRole('button')).toHaveAttribute(
         'aria-label',
-        'Milestone: Foundation Done, completed',
+        'Milestone: Foundation Done, Reached',
       );
     });
   });
@@ -338,6 +349,47 @@ describe('CalendarMilestone', () => {
         'aria-describedby',
         'calendar-view-tooltip',
       );
+    });
+  });
+
+  // ── Keyboard focus shows the tooltip (#2198) ──────────────────────────────
+
+  describe('focus and blur', () => {
+    it('focus calls onMouseEnter with the milestone id and the rect centre', () => {
+      const onMouseEnter = jest.fn();
+      renderMilestone({ milestone: makeMilestone({ id: 9 }), onMouseEnter });
+      const el = screen.getByTestId('calendar-milestone');
+      el.getBoundingClientRect = () =>
+        ({ left: 20, top: 10, width: 80, height: 20, right: 100, bottom: 30 }) as DOMRect;
+      fireEvent.focus(el);
+      expect(onMouseEnter).toHaveBeenCalledTimes(1);
+      expect(onMouseEnter).toHaveBeenCalledWith(9, 60, 20);
+    });
+
+    it('blur calls onMouseLeave', () => {
+      const onMouseLeave = jest.fn();
+      renderMilestone({ onMouseLeave });
+      fireEvent.blur(screen.getByTestId('calendar-milestone'));
+      expect(onMouseLeave).toHaveBeenCalledTimes(1);
+    });
+
+    it('focus and blur without handlers do not throw', () => {
+      renderMilestone();
+      const el = screen.getByTestId('calendar-milestone');
+      expect(() => {
+        fireEvent.focus(el);
+        fireEvent.blur(el);
+      }).not.toThrow();
+    });
+  });
+
+  describe('touchSized prop', () => {
+    it('applies the touchSized class only when the prop is set', () => {
+      const { unmount } = render(<CalendarMilestone milestone={makeMilestone()} touchSized />);
+      expect(screen.getByTestId('calendar-milestone').className).toContain('touchSized');
+      unmount();
+      renderMilestone();
+      expect(screen.getByTestId('calendar-milestone').className).not.toContain('touchSized');
     });
   });
 });

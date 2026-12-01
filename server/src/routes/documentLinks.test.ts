@@ -15,7 +15,9 @@ import { describe, it, expect, beforeEach, afterEach, jest } from '@jest/globals
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { eq } from 'drizzle-orm';
 import { buildApp } from '../app.js';
+import * as schema from '../db/schema.js';
 import * as userService from '../services/userService.js';
 import * as sessionService from '../services/sessionService.js';
 import type { FastifyInstance } from 'fastify';
@@ -23,7 +25,9 @@ import type {
   ApiErrorResponse,
   DocumentLinkResponse,
   DocumentLinkListResponse,
+  DeleteDocumentLinkResponse,
 } from '@cornerstone/shared';
+import { _resetFilterTagCache } from '../services/paperlessService.js';
 
 // Local type definition to avoid worktree symlink resolution issues with @cornerstone/shared
 // (the root project symlinks to the old shared dist; worktree's updated shared type is not visible)
@@ -787,6 +791,92 @@ describe('Document Links Routes', () => {
       expect(body.documentLinks[0]!.document).toBeNull();
     });
 
+    describe('with PAPERLESS_FILTER_TAG', () => {
+      beforeEach(() => _resetFilterTagCache());
+      const TAGS_HOUSE = {
+        count: 1,
+        results: [{ id: 5, name: 'house', color: '#e31a1c', document_count: 15 }],
+      };
+
+      async function linkedWorkItem(): Promise<{ cookie: string; workItemId: string }> {
+        await app.close();
+        process.env.PAPERLESS_URL = 'http://paperless:8000';
+        process.env.PAPERLESS_API_TOKEN = 'test-token';
+        process.env.PAPERLESS_FILTER_TAG = 'house';
+        app = await buildApp();
+        const { cookie } = await createUserWithSession();
+        const workItemId = await createWorkItem(cookie);
+        await app.inject({
+          method: 'POST',
+          url: '/api/document-links',
+          headers: { cookie, 'content-type': 'application/json' },
+          payload: JSON.stringify({
+            entityType: 'work_item',
+            entityId: workItemId,
+            paperlessDocumentId: 42,
+          }),
+        });
+        mockFetch.mockReset();
+        return { cookie, workItemId };
+      }
+
+      function list(cookie: string, workItemId: string) {
+        return app.inject({
+          method: 'GET',
+          url: `/api/document-links?entityType=work_item&entityId=${workItemId}`,
+          headers: { cookie },
+        });
+      }
+
+      afterEach(() => {
+        delete process.env.PAPERLESS_FILTER_TAG;
+      });
+
+      it('enriches a document carrying the tag', async () => {
+        const { cookie, workItemId } = await linkedWorkItem();
+        mockFetch
+          .mockResolvedValueOnce(mockJsonResponse(TAGS_HOUSE))
+          .mockResolvedValueOnce(mockJsonResponse(TAGS_HOUSE))
+          .mockResolvedValueOnce(
+            mockJsonResponse({ count: 1, results: [{ ...RAW_DOCUMENT, tags: [5] }] }),
+          );
+
+        const body = (await list(cookie, workItemId)).json<DocumentLinkListResponse>();
+
+        expect(body.documentLinks[0]!.document?.id).toBe(42);
+      });
+
+      it('shows document: null for a document without the tag', async () => {
+        const { cookie, workItemId } = await linkedWorkItem();
+        mockFetch
+          .mockResolvedValueOnce(mockJsonResponse(TAGS_HOUSE))
+          .mockResolvedValueOnce(mockJsonResponse(TAGS_HOUSE))
+          .mockResolvedValueOnce(
+            mockJsonResponse({ count: 1, results: [{ ...RAW_DOCUMENT, tags: [9] }] }),
+          );
+
+        const response = await list(cookie, workItemId);
+
+        expect(response.statusCode).toBe(200);
+        const body = response.json<DocumentLinkListResponse>();
+        expect(body.documentLinks[0]!.document).toBeNull();
+        expect(body.documentLinks[0]!.paperlessDocumentId).toBe(42);
+      });
+
+      it('shows document: null and requests no documents when the tag cannot be resolved', async () => {
+        const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+        const { cookie, workItemId } = await linkedWorkItem();
+        mockFetch.mockResolvedValueOnce(mockJsonResponse({ count: 0, results: [] }));
+
+        const response = await list(cookie, workItemId);
+
+        expect(response.statusCode).toBe(200);
+        expect(response.json<DocumentLinkListResponse>().documentLinks[0]!.document).toBeNull();
+        expect(mockFetch).toHaveBeenCalledTimes(1);
+        warn.mockRestore();
+      });
+    });
+
     it('returns links for invoice entity type', async () => {
       const { cookie } = await createUserWithSession();
       const invoiceId = await createVendorAndInvoice(cookie);
@@ -859,7 +949,7 @@ describe('Document Links Routes', () => {
       expect(body.error.code).toBe('UNAUTHORIZED');
     });
 
-    it('returns 204 and deletes the link successfully', async () => {
+    it('returns 200 with an undo token and deletes the link', async () => {
       const { cookie } = await createUserWithSession();
       const workItemId = await createWorkItem(cookie);
 
@@ -881,7 +971,15 @@ describe('Document Links Routes', () => {
         headers: { cookie },
       });
 
-      expect(deleteResponse.statusCode).toBe(204);
+      expect(deleteResponse.statusCode).toBe(200);
+      const body = deleteResponse.json<DeleteDocumentLinkResponse>();
+      expect(body.undo.token).toMatch(/^u_[0-9a-f]{32}$/);
+      const list = await app.inject({
+        method: 'GET',
+        url: `/api/document-links?entityType=work_item&entityId=${workItemId}`,
+        headers: { cookie },
+      });
+      expect(list.json<DocumentLinkListResponse>().documentLinks).toEqual([]);
     });
 
     it('returns 404 NOT_FOUND when link does not exist', async () => {
@@ -977,6 +1075,286 @@ describe('Document Links Routes', () => {
   });
 
   // ─── GET /api/document-links/linked-ids ───────────────────────────────────
+
+  // ─── GET /api/document-links?paperlessDocumentId= (reverse lookup, #2252) ──
+
+  describe('GET /api/document-links?paperlessDocumentId=', () => {
+    interface ReverseLink {
+      id: string;
+      entityType: string;
+      entityId: string;
+      paperlessDocumentId: number;
+      createdAt: string;
+      entity: {
+        title: string | null;
+        vendorName: string | null;
+        invoiceStatus: string | null;
+      } | null;
+    }
+
+    async function linkTo(
+      cookie: string,
+      entityType: string,
+      entityId: string,
+      paperlessDocumentId: number,
+    ): Promise<string> {
+      const response = await app.inject({
+        method: 'POST',
+        url: '/api/document-links',
+        headers: { cookie, 'content-type': 'application/json' },
+        payload: JSON.stringify({ entityType, entityId, paperlessDocumentId }),
+      });
+      expect(response.statusCode).toBe(201);
+      return response.json<DocumentLinkResponse>().documentLink.id;
+    }
+
+    async function reverse(cookie: string, query: string) {
+      return app.inject({
+        method: 'GET',
+        url: `/api/document-links?${query}`,
+        headers: { cookie },
+      });
+    }
+
+    function insertHouseholdItem(id: string, name: string) {
+      const now = new Date().toISOString();
+      app.db
+        .insert(schema.householdItems)
+        .values({
+          id,
+          name,
+          categoryId: 'hic-furniture',
+          status: 'planned',
+          quantity: 1,
+          createdBy: null,
+          createdAt: now,
+          updatedAt: now,
+        })
+        .run();
+    }
+
+    it('returns 401 when not authenticated', async () => {
+      const response = await app.inject({
+        method: 'GET',
+        url: '/api/document-links?paperlessDocumentId=42',
+      });
+
+      expect(response.statusCode).toBe(401);
+      expect(response.json<ApiErrorResponse>().error.code).toBe('UNAUTHORIZED');
+    });
+
+    it('lists the links of all five kinds with the title of each linked record, oldest first', async () => {
+      const { cookie } = await createUserWithSession();
+      const workItemId = await createWorkItem(cookie, 'Fixture task');
+      insertHouseholdItem('hi-fixture', 'Fixture oven');
+      const sourceId = await createBudgetSource(cookie, 'Fixture loan');
+      const programId = await createSubsidyProgram(cookie, 'Fixture grant');
+      const invoiceId = await createVendorAndInvoice(cookie);
+      app.db
+        .update(schema.invoices)
+        .set({ invoiceNumber: 'FX-2026-1', status: 'paid' })
+        .where(eq(schema.invoices.id, invoiceId))
+        .run();
+      // creation times can tie within one millisecond: pin them so the order is deterministic
+      const linkIds = [
+        await linkTo(cookie, 'work_item', workItemId, 42),
+        await linkTo(cookie, 'budget_source', sourceId, 42),
+        await linkTo(cookie, 'subsidy_program', programId, 42),
+        await linkTo(cookie, 'invoice', invoiceId, 42),
+      ];
+      linkIds.forEach((id, index) => {
+        app.db
+          .update(schema.documentLinks)
+          .set({ createdAt: `2026-02-0${index + 1}T00:00:00.000Z` })
+          .where(eq(schema.documentLinks.id, id))
+          .run();
+      });
+      // household_item links cannot be created over the API yet: insert the row directly
+      app.db
+        .insert(schema.documentLinks)
+        .values({
+          id: 'link-hi',
+          entityType: 'household_item',
+          entityId: 'hi-fixture',
+          paperlessDocumentId: 42,
+          createdBy: null,
+          createdAt: '2999-01-01T00:00:00.000Z',
+        })
+        .run();
+      // a link of another document must not show
+      await linkTo(cookie, 'work_item', workItemId, 43);
+
+      const response = await reverse(cookie, 'paperlessDocumentId=42');
+
+      expect(response.statusCode).toBe(200);
+      const { documentLinks } = response.json<{ documentLinks: ReverseLink[] }>();
+      expect(documentLinks.map((l) => l.entityType)).toEqual([
+        'work_item',
+        'budget_source',
+        'subsidy_program',
+        'invoice',
+        'household_item',
+      ]);
+      expect(documentLinks.every((l) => l.paperlessDocumentId === 42)).toBe(true);
+      expect(documentLinks.map((l) => l.entity)).toEqual([
+        { title: 'Fixture task', vendorName: null, invoiceStatus: null },
+        { title: 'Fixture loan', vendorName: null, invoiceStatus: null },
+        { title: 'Fixture grant', vendorName: null, invoiceStatus: null },
+        { title: 'FX-2026-1', vendorName: 'Test Vendor', invoiceStatus: 'paid' },
+        { title: 'Fixture oven', vendorName: null, invoiceStatus: null },
+      ]);
+    });
+
+    it('returns 200 with an empty list for an unknown document id and never calls Paperless', async () => {
+      await rebuildAppWithPaperless();
+      const { cookie } = await createUserWithSession();
+
+      const response = await reverse(cookie, 'paperlessDocumentId=987654');
+
+      expect(response.statusCode).toBe(200);
+      expect(response.json()).toEqual({ documentLinks: [] });
+      expect(mockFetch).not.toHaveBeenCalled();
+    });
+
+    it('does not call Paperless even when it is configured and the document has links', async () => {
+      await rebuildAppWithPaperless();
+      const { cookie } = await createUserWithSession();
+      const workItemId = await createWorkItem(cookie, 'Fixture task');
+      await linkTo(cookie, 'work_item', workItemId, 42);
+
+      const response = await reverse(cookie, 'paperlessDocumentId=42');
+
+      expect(response.statusCode).toBe(200);
+      expect(response.json<{ documentLinks: ReverseLink[] }>().documentLinks).toHaveLength(1);
+      expect(mockFetch).not.toHaveBeenCalled();
+    });
+
+    it('works with Paperless not configured', async () => {
+      const { cookie } = await createUserWithSession();
+      const workItemId = await createWorkItem(cookie, 'Fixture task');
+      await linkTo(cookie, 'work_item', workItemId, 42);
+
+      const response = await reverse(cookie, 'paperlessDocumentId=42');
+
+      expect(response.statusCode).toBe(200);
+      expect(response.json<{ documentLinks: ReverseLink[] }>().documentLinks[0]!.entity).toEqual({
+        title: 'Fixture task',
+        vendorName: null,
+        invoiceStatus: null,
+      });
+    });
+
+    it('lists a link whose record is gone with entity null, and it can still be deleted', async () => {
+      const { cookie } = await createUserWithSession();
+      app.db
+        .insert(schema.documentLinks)
+        .values({
+          id: 'orphan-link',
+          entityType: 'work_item',
+          entityId: 'record-that-is-gone',
+          paperlessDocumentId: 42,
+          createdBy: null,
+          createdAt: new Date().toISOString(),
+        })
+        .run();
+
+      const listed = await reverse(cookie, 'paperlessDocumentId=42');
+
+      expect(listed.statusCode).toBe(200);
+      const [link] = listed.json<{ documentLinks: ReverseLink[] }>().documentLinks;
+      expect(link).toMatchObject({
+        id: 'orphan-link',
+        entityId: 'record-that-is-gone',
+        entity: null,
+      });
+
+      const deleted = await app.inject({
+        method: 'DELETE',
+        url: '/api/document-links/orphan-link',
+        headers: { cookie },
+      });
+      expect(deleted.statusCode).toBe(200);
+      expect(deleted.json<DeleteDocumentLinkResponse>().undo.token).toMatch(/^u_[0-9a-f]{32}$/);
+
+      const after = await reverse(cookie, 'paperlessDocumentId=42');
+      expect(after.json()).toEqual({ documentLinks: [] });
+    });
+
+    it('returns 400 VALIDATION_ERROR when combined with entityType and entityId', async () => {
+      const { cookie } = await createUserWithSession();
+
+      const response = await reverse(
+        cookie,
+        'paperlessDocumentId=42&entityType=work_item&entityId=abc',
+      );
+
+      expect(response.statusCode).toBe(400);
+      expect(response.json<ApiErrorResponse>().error.code).toBe('VALIDATION_ERROR');
+    });
+
+    it('returns 400 VALIDATION_ERROR when combined with only entityType', async () => {
+      const { cookie } = await createUserWithSession();
+
+      const response = await reverse(cookie, 'paperlessDocumentId=42&entityType=work_item');
+
+      expect(response.statusCode).toBe(400);
+      expect(response.json<ApiErrorResponse>().error.code).toBe('VALIDATION_ERROR');
+    });
+
+    it('returns 400 VALIDATION_ERROR when combined with only entityId', async () => {
+      const { cookie } = await createUserWithSession();
+
+      const response = await reverse(cookie, 'paperlessDocumentId=42&entityId=abc');
+
+      expect(response.statusCode).toBe(400);
+      expect(response.json<ApiErrorResponse>().error.code).toBe('VALIDATION_ERROR');
+    });
+
+    it('returns 400 VALIDATION_ERROR when no filter at all is given', async () => {
+      const { cookie } = await createUserWithSession();
+
+      const response = await reverse(cookie, '');
+
+      expect(response.statusCode).toBe(400);
+      expect(response.json<ApiErrorResponse>().error.code).toBe('VALIDATION_ERROR');
+      expect(response.json<ApiErrorResponse>().error.message).toBe(
+        'entityType and entityId are required',
+      );
+    });
+
+    it('returns 400 for a half entity form without paperlessDocumentId', async () => {
+      const { cookie } = await createUserWithSession();
+
+      const onlyType = await reverse(cookie, 'entityType=work_item');
+      const onlyId = await reverse(cookie, 'entityId=abc');
+
+      expect(onlyType.statusCode).toBe(400);
+      expect(onlyType.json<ApiErrorResponse>().error.code).toBe('VALIDATION_ERROR');
+      expect(onlyId.statusCode).toBe(400);
+      expect(onlyId.json<ApiErrorResponse>().error.code).toBe('VALIDATION_ERROR');
+    });
+
+    it.each(['0', '-3', 'abc', '1.5'])('returns 400 for paperlessDocumentId=%s', async (value) => {
+      const { cookie } = await createUserWithSession();
+
+      const response = await reverse(cookie, `paperlessDocumentId=${value}`);
+
+      expect(response.statusCode).toBe(400);
+    });
+
+    it('keeps the by-entity form working next to the reverse form', async () => {
+      const { cookie } = await createUserWithSession();
+      const workItemId = await createWorkItem(cookie, 'Fixture task');
+      await linkTo(cookie, 'work_item', workItemId, 42);
+
+      const response = await reverse(cookie, `entityType=work_item&entityId=${workItemId}`);
+
+      expect(response.statusCode).toBe(200);
+      const [link] = response.json<DocumentLinkListResponse>().documentLinks;
+      expect(link!.paperlessDocumentId).toBe(42);
+      expect(link).not.toHaveProperty('entity');
+    });
+  });
 
   describe('GET /api/document-links/linked-ids', () => {
     it('returns 401 with UNAUTHORIZED error code when not authenticated', async () => {

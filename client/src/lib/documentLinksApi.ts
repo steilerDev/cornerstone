@@ -2,10 +2,13 @@ import { get, post, del, patch } from './apiClient.js';
 import type {
   DocumentLink,
   DocumentLinkWithMetadata,
+  DocumentLinkWithEntity,
+  DocumentLinksForDocumentResponse,
   CreateDocumentLinkRequest,
   AllLinkedDocumentIdsResponse,
   AttachmentType,
   UpdateDocumentLinkRequest,
+  DeleteDocumentLinkResponse,
 } from '@cornerstone/shared';
 
 /**
@@ -22,6 +25,18 @@ export function listDocumentLinks(
 }
 
 /**
+ * Lists every link of one Paperless-ngx document, across all entity kinds, each with a summary of
+ * the linked record (`entity` is null when that record no longer exists). Works with Paperless off.
+ */
+export function listDocumentLinksForDocument(
+  paperlessDocumentId: number,
+): Promise<DocumentLinkWithEntity[]> {
+  return get<DocumentLinksForDocumentResponse>(
+    `/document-links?paperlessDocumentId=${paperlessDocumentId}`,
+  ).then((r) => r.documentLinks);
+}
+
+/**
  * Creates a new document link between a Cornerstone entity and a Paperless-ngx document.
  */
 export function createDocumentLink(data: CreateDocumentLinkRequest): Promise<DocumentLink> {
@@ -29,10 +44,10 @@ export function createDocumentLink(data: CreateDocumentLinkRequest): Promise<Doc
 }
 
 /**
- * Deletes a document link by its ID.
+ * Deletes a document link by its ID. The response carries the Undo token that restores it.
  */
-export function deleteDocumentLink(id: string): Promise<void> {
-  return del<void>(`/document-links/${id}`);
+export function deleteDocumentLink(id: string): Promise<DeleteDocumentLinkResponse> {
+  return del<DeleteDocumentLinkResponse>(`/document-links/${id}`);
 }
 
 /**

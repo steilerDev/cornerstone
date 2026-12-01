@@ -1,71 +1,32 @@
 {
   "timeline": {
-    "errors": {
-      "loadFailed": "Beim Laden des Zeitplans ist ein unerwarteter Fehler aufgetreten."
-    },
-    "page": {
-      "title": "Zeitplan"
-    },
-    "toolbar": {
-      "entityFilter": "Entity-Filter",
-      "workItems": "Arbeitspakete",
-      "milestones": "Meilensteine",
-      "householdItems": "Haushaltsartikel",
-      "cannotHideLastType": "letzte Art kann nicht ausgeblendet werden",
-      "hideLabel": "Ausblenden",
-      "showLabel": "Anzeigen",
-      "dependencyArrows": "Abhängigkeitspfeile",
-      "hideDependencyArrows": "Abhängigkeitspfeile ausblenden",
-      "showDependencyArrows": "Abhängigkeitspfeile anzeigen",
-      "criticalPath": "Hervorhebung kritischer Pfad",
-      "hideCriticalPath": "Hervorhebung kritischer Pfad ausblenden",
-      "showCriticalPath": "Hervorhebung kritischer Pfad anzeigen",
-      "zoomLevel": "Zoomstufe",
-      "columnZoom": "Spalten-Zoom",
-      "zoomOutColumns": "Spalten verkleinern",
-      "zoomInColumns": "Spalten vergrößern",
-      "adjustColumnWidth": "Spaltenbreite anpassen (Strg+Bildlauf oder Strg+=/−)",
-      "addButton": "Hinzufügen",
-      "addWorkItem": "Neues Arbeitspaket",
-      "addHouseholdItem": "Neuer Haushaltsartikel",
-      "addMilestone": "Neuer Meilenstein",
-      "zoomOutTitle": "Verkleinern (Strg+−)",
-      "zoomInTitle": "Vergrößern (Strg+=)"
-    },
     "zoomOptions": {
       "day": "Tag",
       "week": "Woche",
       "month": "Monat"
-    },
-    "errorBanner": {
-      "title": "Fehler beim Laden des Zeitplans. Bitte versuchen Sie es erneut.",
-      "tryAgain": "Erneut versuchen"
-    },
-    "emptyState": {
-      "noItems": "Keine Arbeitspakete zum Anzeigen",
-      "noItemsMessage": "Fügen Sie Arbeitspakete mit Start- und Enddaten hinzu, um sie im Zeitplan anzuzeigen.",
-      "noScheduled": "Keine geplanten Arbeitspakete",
-      "noScheduledMessage": "Ihre Arbeitspakete haben noch kein Start- und Enddatum. Legen Sie Daten für Ihre Arbeitspakete fest, um sie im Zeitplan zu sehen.",
-      "goToWorkItems": "Zu Arbeitspaketen gehen"
-    }
-  },
-  "schedule": {
-    "navigation": {
-      "gantt": "Gantt-Diagramm",
-      "calendar": "Kalender"
     }
   },
   "ganttSidebar": {
-    "header": "Elemente",
-    "ariaLabel": "Arbeitspakete, Meilensteine und Haushaltsartikel"
+    "header": "Aufgaben, Meilensteine und Anschaffungen",
+    "ariaLabel": "Aufgaben, Meilensteine und Anschaffungen"
   },
   "gantt": {
+    "aria": {
+      "workItem": "Aufgabe: {{title}}, {{status}}",
+      "workItem_range": "Aufgabe: {{title}}, {{status}}, {{start}} bis {{end}}",
+      "workItem_from": "Aufgabe: {{title}}, {{status}}, ab {{start}}",
+      "workItemCritical": "Aufgabe: {{title}}, {{status}}, auf dem kritischen Pfad",
+      "workItemCritical_range": "Aufgabe: {{title}}, {{status}}, {{start}} bis {{end}}, auf dem kritischen Pfad",
+      "workItemCritical_from": "Aufgabe: {{title}}, {{status}}, ab {{start}}, auf dem kritischen Pfad",
+      "milestone": "Meilenstein: {{title}}, {{status}}, Zieldatum {{date}}",
+      "milestoneCritical": "Meilenstein: {{title}}, {{status}}, auf dem kritischen Pfad, Zieldatum {{date}}",
+      "milestoneLayer": "Meilensteinmarkierungen ({{count}})",
+      "sidebarWorkItem": "Aufgabe: {{title}}",
+      "sidebarWorkItemNoDates": "Aufgabe: {{title}}, ohne Termine",
+      "sidebarMilestone": "Meilenstein: {{title}}",
+      "sidebarHouseholdItem": "Anschaffung: {{name}}"
+    },
     "tooltip": {
-      "status": {
-        "not_started": "Nicht begonnen",
-        "in_progress": "In Arbeit",
-        "completed": "Abgeschlossen"
-      },
       "duration": {
         "label": "Dauer",
         "planned": "Geplant",
@@ -78,9 +39,12 @@
       "workItem": {
         "startLabel": "Anfang",
         "endLabel": "Ende",
+        "plannedLabel": "Geplant",
         "ownerLabel": "Verantwortlicher",
         "areaLabel": "Bereich",
-        "dependencies": "Abhängigkeiten",
+        "companyLabel": "Firma",
+        "waitsFor": "Wartet auf",
+        "holdsUp": "Hält auf",
         "more": "weitere"
       },
       "milestone": {
@@ -88,45 +52,50 @@
         "projectedLabel": "Voraussichtlich",
         "doneLabel": "Fertig",
         "contributing": "Beitrag",
-        "blockedByThis": "Wird von diesem blockiert",
-        "linkedItems": "Verknüpfte Elemente",
+        "blockedByThis": "Hält auf",
+        "linkedItems": "Verknüpfte Aufgaben",
         "none": "Keine",
-        "contributingAriaLabel": "Arbeitspakete, die zu diesem Meilenstein beitragen",
-        "blockedByThisAriaLabel": "Arbeitspakete, die von diesem Meilenstein blockiert werden"
+        "contributingAriaLabel": "Aufgaben, die zu diesem Meilenstein beitragen",
+        "blockedByThisAriaLabel": "Aufgaben, die dieser Meilenstein aufhält"
       },
       "householdItem": {
-        "statusLabel": "Status",
+        "areaLabel": "Bereich",
         "earliestLabel": "Früheste",
         "targetLabel": "Zielangabe",
         "latestLabel": "Späteste",
         "actualLabel": "Tatsächlich",
-        "flooredToToday": "Heute begrenzt",
-        "linkedItems": "Verknüpfte Elemente"
+        "late": "Verspätet",
+        "linkedItems": "Verknüpfte Aufgaben und Meilensteine"
       },
       "dependency": {
         "finishToStart": "Finish-to-Start",
         "startToStart": "Start-to-Start",
         "finishToFinish": "Finish-to-Finish",
         "startToFinish": "Start-to-Finish"
-      },
-      "navigation": {
-        "viewItem": "Artikel ansehen"
       }
     },
-    "status": {
-      "completed": "Abgeschlossen",
-      "late": "Verspätet",
-      "onTrack": "Im Plan"
-    },
-    "skeleton": {
-      "loading": "Diagramm wird geladen..."
-    },
-    "workItemBarsAriaLabel": "Arbeitspaket-Balken"
+    "workItemBarsAriaLabel": "Aufgabenbalken"
   },
   "calendar": {
-    "item": {
-      "ariaLabel": "Arbeitspaket: {{title}}, Status: {{status}}"
+    "milestone": {
+      "ariaLabel": "Meilenstein: {{title}}, {{status}}"
     },
+    "householdItem": {
+      "ariaLabel": "Anschaffung: {{name}}, {{status}}, Lieferung {{date}}",
+      "ariaLabelWithArea": "Anschaffung: {{name}}, {{status}}, {{area}}, Lieferung {{date}}",
+      "ariaLabelUnscheduled": "Anschaffung: {{name}}, {{status}}, Lieferung nicht geplant"
+    },
+    "item": {
+      "ariaLabel": "Aufgabe: {{title}}, {{status}}, {{start}} bis {{end}}",
+      "ariaLabelWithArea": "Aufgabe: {{title}}, {{status}}, {{area}}, {{start}} bis {{end}}"
+    },
+    "emptyState": {
+      "message": "Noch nichts geplant",
+      "description": "Aufgaben, Meilensteine und Anschaffungen erscheinen hier, sobald eine Aufgabe Termine hat.",
+      "action": "Aufgabe hinzufügen"
+    },
+    "monthGridAriaLabel": "Kalender für {{period}}",
+    "weekGridAriaLabel": "Woche vom {{days}}",
     "navigation": {
       "previousMonth": "Vorheriger Monat",
       "nextMonth": "Nächster Monat",
@@ -142,182 +111,278 @@
     "weeklyCalendarAriaLabel": "Wochenkalender"
   },
   "milestones": {
+    "list": {
+      "newMilestone": "Neuer Meilenstein",
+      "titleHeader": "Meilenstein",
+      "statusHeader": "Status",
+      "search": "Meilensteine durchsuchen",
+      "resultCount_one": "{{count}} Meilenstein",
+      "resultCount_other": "{{count}} Meilensteine",
+      "empty": "Noch keine Meilensteine",
+      "emptyDescription": "Erstelle deinen ersten Meilenstein, um einen wichtigen Fortschrittspunkt zu markieren.",
+      "noMatch": "Keine Meilensteine entsprechen deinen Filtern.",
+      "loadFailed": "Meilensteine konnten nicht geladen werden. Versuche es erneut.",
+      "sort": {
+        "targetDate": "Zieldatum",
+        "title": "Titel",
+        "projectedDate": "Voraussichtlich",
+        "status": "Status",
+        "waitsFor": "Wartet auf"
+      },
+      "columns": {
+        "target": "Zieldatum",
+        "projected": "Voraussichtlich",
+        "waitsFor": "Wartet auf",
+        "holdsUp": "Hält auf",
+        "description": "Beschreibung",
+        "reachedOn": "Erreicht am"
+      },
+      "row": {
+        "notSet": "Nicht festgelegt",
+        "taskCount_one": "{{count}} Aufgabe",
+        "taskCount_other": "{{count}} Aufgaben",
+        "open": "Öffnen"
+      },
+      "filters": {
+        "targetDate": "Zieldatum",
+        "waitsFor": "Wartet auf",
+        "from": "Von",
+        "to": "Bis",
+        "min": "Min",
+        "max": "Max"
+      }
+    },
     "errors": {
       "loadFailed": "Beim Laden der Meilensteine ist ein unerwarteter Fehler aufgetreten."
     },
-    "page": {
-      "title": "Projekt"
-    },
-    "newButton": "Neuer Meilenstein",
-    "empty": {
-      "noItems": "Noch keine Meilensteine",
-      "noItemsMessage": "Erstellen Sie Ihren ersten Meilenstein, um wichtige Projektfortschrittspunkte zu markieren.",
-      "createFirst": "Ersten Meilenstein erstellen"
-    },
-    "table": {
-      "headers": {
-        "title": "Titel",
-        "targetDate": "Zieldatum",
-        "status": "Status",
-        "description": "Beschreibung",
-        "linkedItems": "Verknüpfte Artikel",
-        "completedAt": "Abgeschlossen am",
-        "actions": "Aktionen"
-      }
-    },
-    "status": {
-      "completed": "Abgeschlossen",
-      "pending": "Ausstehend"
-    },
-    "card": {
-      "targetDate": "Zieldatum:",
-      "status": "Status:",
-      "description": "Beschreibung:"
-    },
-    "menu": {
-      "actions": "Aktionsmenü",
-      "edit": "Bearbeiten",
-      "delete": "Löschen"
-    },
-    "delete": {
-      "confirm": "Meilenstein löschen",
-      "message": "Möchten Sie wirklich löschen",
-      "cancel": "Abbrechen",
-      "delete": "Meilenstein löschen",
-      "deleting": "Wird gelöscht..."
-    },
-    "loading": "Meilensteine werden geladen...",
-    "error": "Fehler beim Laden der Meilensteine. Bitte versuchen Sie es erneut.",
-    "deleteError": "Fehler beim Löschen des Meilensteins. Bitte versuchen Sie es erneut.",
-    "keyboard": {
-      "newMilestone": "Neuer Meilenstein",
-      "selectNext": "Nächsten Artikel wählen",
-      "selectPrevious": "Vorherigen Artikel wählen",
-      "openSelected": "Ausgewählten Artikel öffnen",
-      "showShortcuts": "Tastaturkürzel anzeigen",
-      "closeDialog": "Dialog schließen oder abbrechen"
-    },
     "create": {
-      "errors": {
-        "createFailed": "Meilenstein konnte nicht erstellt werden. Bitte versuchen Sie es erneut."
-      },
-      "title": "Meilenstein erstellen",
-      "backLink": "← Meilensteine",
       "form": {
         "title": {
           "label": "Titel",
-          "required": "*",
           "placeholder": "Meilensteintitel eingeben",
           "error": "Titel ist erforderlich."
         },
         "targetDate": {
           "label": "Zieldatum",
-          "required": "*",
           "error": "Zieldatum ist erforderlich."
         },
         "description": {
           "label": "Beschreibung",
           "placeholder": "Optionale Beschreibung für diesen Meilenstein"
         }
-      },
-      "cancel": "Abbrechen",
-      "submit": "Meilenstein erstellen",
-      "submitting": "Wird erstellt..."
+      }
     },
     "detail": {
-      "backButton": "← Zurück zu Meilensteinen",
-      "toSchedule": "Zum Zeitplan",
-      "backToSchedule": "← Zurück zum Zeitplan",
-      "toMilestones": "Zu Meilensteinen",
       "loading": "Meilenstein wird geladen...",
-      "error": "Fehler beim Laden des Meilensteins. Bitte versuchen Sie es erneut.",
-      "editButton": "Bearbeiten",
       "notFound": "Meilenstein nicht gefunden",
-      "notFoundMessage": "Der gesuchte Meilenstein existiert nicht.",
-      "backLink": "Zurück zu Meilensteinen",
-      "edit": {
-        "title": "Meilenstein bearbeiten",
-        "form": {
-          "title": {
-            "label": "Titel",
-            "required": "*",
-            "placeholder": "Meilensteintitel"
-          },
-          "targetDate": {
-            "label": "Zieldatum",
-            "required": "*"
-          },
-          "description": {
-            "label": "Beschreibung",
-            "placeholder": "Optionale Beschreibung"
-          },
-          "isCompleted": {
-            "label": "Als abgeschlossen markieren"
-          }
-        },
-        "save": "Änderungen speichern",
-        "saving": "Wird gespeichert...",
-        "cancel": "Abbrechen"
+      "retry": "Erneut versuchen",
+      "deleted": "Meilenstein gelöscht",
+      "deleteError": "Der Meilenstein konnte nicht gelöscht werden.",
+      "primary": {
+        "reopen": "Wieder öffnen"
       },
-      "delete": {
-        "confirm": "Meilenstein löschen",
-        "message": "Möchten Sie wirklich löschen",
-        "cancel": "Abbrechen",
-        "delete": "Meilenstein löschen",
-        "deleting": "Wird gelöscht..."
+      "secondary": {
+        "changeTarget": "Zieltermin ändern"
       },
-      "delay": {
-        "late": "verspätet",
-        "ahead": "im Voraus",
-        "day": "Tag",
-        "days": "Tage"
+      "strip": {
+        "target": "Ziel",
+        "projected": "Voraussichtlich",
+        "reached": "Erreicht",
+        "againstTarget": "Gegenüber Ziel",
+        "onTarget": "Im Plan",
+        "countsToward": "Zählt zu",
+        "tasks_one": "{{count}} Aufgabe",
+        "tasks_other": "{{count}} Aufgaben",
+        "open": "{{count}} offen",
+        "noneYet": "Noch keine",
+        "noTasksYet": "Noch keine Aufgaben",
+        "noDatesYet": "Noch keine Termine"
       },
-      "unlinkButton": "Diesen Arbeitspaket aus dem Meilenstein entfernen",
-      "unlinkHouseholdButton": "Diesen Haushaltsartikel aus dem Meilenstein entfernen",
-      "removeDependentButton": "Diesen abhängigen Arbeitspaket aus dem Meilenstein entfernen",
-      "linkedItems": "Verknüpfte Artikel",
-      "noItemsLinked": "Keine Artikel verknüpft",
-      "dependentItems": "Abhängige Arbeitspakete",
-      "noDependentItems": "Keine abhängigen Arbeitspakete",
-      "workItem": "Arbeitspaket",
-      "householdItem": "Haushaltsartikel",
-      "searchPlaceholder": "Arbeitspakete oder Haushaltsartikel zum Verknüpfen durchsuchen...",
-      "depSearchPlaceholder": "Arbeitspakete zum Hinzufügen als abhängig durchsuchen...",
-      "noMatches": "Keine Artikel entsprechen Ihrer Suche",
-      "noDepMatches": "Keine Arbeitspakete entsprechen Ihrer Suche",
-      "form": {
-        "title": "Meilenstein bearbeiten",
-        "titleLabel": "Titel",
-        "targetDateLabel": "Zieldatum",
-        "descriptionLabel": "Beschreibung",
-        "markCompleted": "Als abgeschlossen markieren",
-        "placeholderTitle": "Meilensteintitel",
-        "placeholderDescription": "Optionale Beschreibung",
-        "save": "Änderungen speichern",
-        "saving": "Wird gespeichert...",
-        "cancel": "Abbrechen"
+      "overview": {
+        "details": "Details",
+        "nothingYet": "Noch nichts hinzugefügt",
+        "reachedOn": "Erreicht am",
+        "color": "Farbe",
+        "noColor": "Keine Farbe",
+        "saveError": "Der Meilenstein konnte nicht gespeichert werden."
       },
-      "view": {
-        "targetDate": "Zieldatum",
-        "projectedDate": "Voraussichtliches Datum",
-        "description": "Beschreibung",
-        "completedAt": "Abgeschlossen am",
-        "status": {
-          "completed": "Abgeschlossen",
-          "pending": "Ausstehend"
-        }
+      "work": {
+        "countsToward": "Zählt zu diesem Meilenstein",
+        "waitingFor": "Wartet auf diesen Meilenstein",
+        "countsEmpty": "Noch keine Aufgabe zählt zu diesem Meilenstein.",
+        "waitingEmpty": "Noch nichts wartet auf diesen Meilenstein.",
+        "addTask": "Aufgabe hinzufügen",
+        "addWaiting": "Aufgabe oder Anschaffung hinzufügen",
+        "kindTask": "Aufgabe",
+        "kindPurchase": "Anschaffung",
+        "rowFacts": "{{kind}} · {{date}}",
+        "dateRange": "{{start}} – {{end}}",
+        "addError": "Konnte nicht hinzugefügt werden. Versuche es erneut.",
+        "alreadyWaiting": "Diese Aufgabe wartet auf diesen Meilenstein, daher kann sie nicht zu ihm zählen.",
+        "alreadyCounts": "Diese Aufgabe zählt zu diesem Meilenstein, daher kann sie nicht auf ihn warten."
       },
-      "failedLink": "Fehler beim Verknüpfen des Arbeitspakets. Bitte versuchen Sie es erneut.",
-      "failedUnlink": "Fehler beim Aufheben der Verknüpfung des Arbeitspakets. Bitte versuchen Sie es erneut.",
-      "failedAddDependent": "Fehler beim Hinzufügen des abhängigen Arbeitspakets. Bitte versuchen Sie es erneut.",
-      "failedRemoveDependent": "Fehler beim Entfernen des abhängigen Arbeitspakets. Bitte versuchen Sie es erneut.",
-      "failedSave": "Fehler beim Speichern des Meilensteins. Bitte versuchen Sie es erneut.",
-      "failedDelete": "Fehler beim Löschen des Meilensteins. Bitte versuchen Sie es erneut.",
-      "deleteConfirm": "Meilenstein löschen",
-      "deleteMessage": "Möchten Sie wirklich löschen",
-      "deleteCancel": "Abbrechen",
-      "deleteButton": "Meilenstein löschen",
-      "deleting": "Wird gelöscht..."
+      "history": {
+        "title": "Verlauf",
+        "empty": "An diesem Meilenstein ist noch nichts passiert.",
+        "loadError": "Der Verlauf konnte nicht geladen werden.",
+        "showAll": "Alle im Verlauf anzeigen",
+        "created": "Erstellt von {{name}} am {{date}}",
+        "createdUnknown": "Erstellt am {{date}}",
+        "updated": "Zuletzt aktualisiert {{date}}"
+      },
+      "shortcuts": {
+        "edit": "Details des Meilensteins bearbeiten",
+        "delete": "Meilenstein löschen"
+      }
     }
+  },
+  "view": {
+    "toolbar": {
+      "ariaLabel": "Werkzeuge für den Zeitplan",
+      "zoomLabel": "Zoomstufe",
+      "show": "Anzeigen",
+      "showChanged_one": "Anzeigen · {{count}} geändert",
+      "showChanged_other": "Anzeigen · {{count}} geändert",
+      "showItem": {
+        "tasks": "Aufgaben",
+        "milestones": "Meilensteine",
+        "purchases": "Anschaffungen",
+        "arrows": "Abhängigkeitspfeile",
+        "critical": "Kritischer Pfad",
+        "done": "Abgeschlossen"
+      },
+      "keepOneKind": "Aufgaben, Meilensteine oder Anschaffungen: Mindestens eine Art bleibt angezeigt.",
+      "group": "Gruppiert nach: {{value}}",
+      "groupBy": "Gruppieren nach",
+      "groupOption": {
+        "time": "Zeit",
+        "area": "Bereich"
+      },
+      "allAreas": "Alle Bereiche",
+      "chooseArea": "Nur einen Bereich anzeigen",
+      "today": "Heute",
+      "more": "Weitere Zeitplanaktionen",
+      "subscribe": "In der Kalender-App abonnieren",
+      "legend": "Legende"
+    },
+    "phoneView": {
+      "ariaLabel": "Ansicht",
+      "agenda": "Agenda",
+      "chart": "Diagramm"
+    },
+    "legend": {
+      "title": "Legende",
+      "late": "Verspätet oder aufgehalten: schraffiert und umrandet",
+      "planned": "Gestrichelte Umrandung: geplante Termine",
+      "critical": "Dicke orange Umrandung: kritischer Pfad",
+      "milestone": "Meilenstein",
+      "delivery": "Lieferung",
+      "today": "Heute",
+      "doneHidden_one": "{{count}} abgeschlossene Zeile ausgeblendet",
+      "doneHidden_other": "{{count}} abgeschlossene Zeilen ausgeblendet"
+    },
+    "empty": {
+      "title": "Noch nichts eingeplant",
+      "description": "Aufgaben erscheinen hier, sobald sie Termine haben.",
+      "action": "Zu den Aufgaben"
+    },
+    "noDates": {
+      "title": "Noch keine Aufgabe hat Termine",
+      "description": "Lege Start- und Enddatum für deine Aufgaben fest, um sie hier zu sehen.",
+      "action": "Zu den Aufgaben"
+    },
+    "filtered": {
+      "title": "Nichts zum Anzeigen",
+      "description": "Aktiviere unter „Anzeigen“ mehr oder wähle „Alle Bereiche“."
+    },
+    "error": {
+      "load": "Der Zeitplan konnte nicht geladen werden."
+    },
+    "gantt": {
+      "chartAriaLabel": "Zeitplan-Diagramm",
+      "todayChip": "Heute",
+      "noArea": "Kein Bereich",
+      "groupToggle": "{{name}}, {{count}} Zeilen"
+    },
+    "agenda": {
+      "ariaLabel": "Agenda",
+      "week": "Woche {{number}} · {{range}}"
+    },
+    "panel": {
+      "when": "Wann",
+      "durationDays_one": "{{count}} Tag",
+      "durationDays_other": "{{count}} Tage",
+      "plannedNowEnds": "Geplant {{planned}} – jetzt Ende {{end}}",
+      "noDates": "Noch keine Termine",
+      "delivery": "Lieferung {{date}}",
+      "deliveryWindow": "Lieferung zwischen {{start}} und {{end}}",
+      "delivered": "Geliefert {{date}}",
+      "target": "Zieldatum {{date}}",
+      "projected": "Voraussichtlich {{date}}",
+      "reached": "Erreicht {{date}}",
+      "who": "Wer",
+      "noCompany": "Noch keine Firma",
+      "waitsFor": "Wartet auf",
+      "waitsForNone": "Keine. Der Start ist jederzeit möglich.",
+      "holdsUp": "Hält auf",
+      "holdsUpNone": "Nichts wartet darauf.",
+      "open": {
+        "task": "Aufgabe öffnen",
+        "milestone": "Meilenstein öffnen",
+        "purchase": "Anschaffung öffnen"
+      },
+      "waitsForRelation": {
+        "finish_to_start": "Endet, bevor dies beginnt",
+        "start_to_start": "Startet, bevor dies startet",
+        "finish_to_finish": "Endet, bevor dies endet",
+        "start_to_finish": "Startet, bevor dies endet"
+      },
+      "holdsUpRelation": {
+        "finish_to_start": "Startet, nachdem dies endet",
+        "start_to_start": "Startet, nachdem dies startet",
+        "finish_to_finish": "Endet, nachdem dies endet",
+        "start_to_finish": "Endet, nachdem dies startet"
+      },
+      "relationMilestoneGate": "Startet, sobald er erreicht ist",
+      "relationCountsToward": "Zählt zu",
+      "relationWaitingForMilestone": "Wartet auf diesen Meilenstein",
+      "relationDelivery": "Lieferung wartet darauf",
+      "relationBeforeDelivery": "Muss vor der Lieferung abgeschlossen sein",
+      "reschedule": "Verschieben…"
+    }
+  },
+  "reschedule": {
+    "title": "{{title}} verschieben",
+    "start": "Start",
+    "end": "Enddatum",
+    "duration": "Dauer",
+    "days": "Tage",
+    "listLabel": "Was sich verschiebt",
+    "errors": {
+      "endBeforeStart": "Das Enddatum darf nicht vor dem Start liegen.",
+      "durationMin": "Die Dauer muss mindestens 1 Tag betragen.",
+      "durationMax": "Die Dauer darf höchstens {{max}} Tage betragen.",
+      "previewFailed": "Die Auswirkungen konnten nicht geprüft werden."
+    },
+    "checking": "Auswirkungen werden geprüft…",
+    "nothingMoves": "Nichts anderes verschiebt sich.",
+    "taskCount_one": "{{count}} Aufgabe",
+    "taskCount_other": "{{count}} Aufgaben",
+    "milestoneCount_one": "{{count}} Meilenstein",
+    "milestoneCount_other": "{{count}} Meilensteine",
+    "movesBoth": "Verschiebt {{tasks}} und {{milestones}}.",
+    "movesTasks": "Verschiebt {{tasks}}.",
+    "movesMilestones": "Verschiebt {{milestones}}.",
+    "completion": "Der Abschluss verschiebt sich von {{from}} auf {{to}}.",
+    "completionSame": "Der Abschluss bleibt am {{date}}.",
+    "later_one": "{{count}} Tag später",
+    "later_other": "{{count}} Tage später",
+    "earlier_one": "{{count}} Tag früher",
+    "earlier_other": "{{count}} Tage früher",
+    "itemEnds": "Endet {{to}} statt {{from}}, {{delta}}",
+    "milestoneProjected": "Voraussichtlich {{to}} statt {{from}}, {{delta}}",
+    "showAll": "Alle {{count}} anzeigen",
+    "saved": "{{title}} wurde verschoben.",
+    "saveFailed": "Die neuen Termine konnten nicht gespeichert werden."
   }
 }

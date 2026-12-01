@@ -1,10 +1,32 @@
 .appShell {
+  --topbar-height: calc(var(--spacing-12) + var(--spacing-2));
+
   display: flex;
   min-height: 100vh;
+  min-height: 100dvh;
+}
+
+/* Phone and tablet: the top bar also covers the top safe-area inset */
+.compact {
+  --topbar-height: calc(var(--spacing-12) + var(--spacing-2) + env(safe-area-inset-top, 0rem));
+}
+
+/* Immersive page (phone photo viewer): the bars are not rendered, so no top bar height remains */
+.immersive {
+  --topbar-height: 0rem;
+}
+
+/* Non-scrolling column: the sticky top bar sticks to the viewport, not to .mainContent */
+.shellColumn {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
 }
 
 .mainContent {
   flex: 1;
+  padding-bottom: var(--shell-bottom-height);
   display: flex;
   flex-direction: column;
   overflow-y: auto;
@@ -12,82 +34,34 @@
 
 .pageContent {
   flex: 1;
-  padding: 2rem;
-  background-color: var(--color-bg-secondary);
+  padding: var(--spacing-8);
+  background-color: var(--color-bg-page);
+}
+
+/* main is only a programmatic focus target (e.g. after the session retry): no ring. */
+.pageContent:focus-visible {
+  outline: none;
+}
+
+/* Phones: the shell owns the one 16px side gutter; PageLayout adds none of its own. */
+@media (max-width: 767px) {
+  .pageContent {
+    padding: var(--spacing-4);
+  }
 }
 
 .loading {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 2rem;
+  padding: var(--spacing-8);
   color: var(--color-text-muted);
-}
-
-.overlay {
-  position: fixed;
-  inset: 0;
-  background: var(--color-overlay);
-  z-index: var(--z-overlay);
-  display: none;
-}
-
-/* Mobile and tablet: show overlay when sidebar is open */
-@media (max-width: 1024px) {
-  .overlay {
-    display: block;
-  }
-}
-
-.menuFab {
-  display: none;
-  position: fixed;
-  bottom: var(--spacing-6);
-  right: var(--spacing-6);
-  min-width: 44px;
-  min-height: 44px;
-  width: var(--spacing-12);
-  height: var(--spacing-12);
-  border-radius: var(--radius-full);
-  background-color: var(--color-primary);
-  color: var(--color-primary-text);
-  font-size: var(--font-size-2xl);
-  border: none;
-  cursor: pointer;
-  z-index: calc(var(--z-overlay) + 10);
-  box-shadow: var(--shadow-md);
-  transition: var(--transition-button);
-}
-
-.menuFab:hover {
-  background-color: var(--color-primary-hover);
-  box-shadow: var(--shadow-lg);
-}
-
-.menuFab:focus-visible {
-  outline: none;
-  box-shadow: var(--shadow-focus);
-}
-
-/* Mobile and tablet: show floating menu button */
-@media (max-width: 1024px) {
-  .menuFab {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .menuFab {
-    transition: none;
-  }
 }
 
 /* Full-height layout opt-in: pages with data-layout="full-height" want to manage
    their own internal scrolling (header + scrollable column). We only drop the
    pageContent padding so the page can occupy the full mainContent area; we keep
-   mainContent's overflow-y: auto so the sidebar's sticky positioning still works. */
+   mainContent's overflow-y: auto to contain wide pages horizontally. */
 .mainContent:has(> main > [data-layout='full-height']) > main {
   padding: 0;
 }

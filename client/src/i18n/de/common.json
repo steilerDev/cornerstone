@@ -1,131 +1,420 @@
 {
-  "nav": {
-    "project": "Projekt",
-    "budget": "Budget",
-    "schedule": "Zeitplan",
-    "diary": "Tagebuch",
+  "authGuard": {
+    "errorHeading": "Deine Anmeldung kann nicht geprüft werden",
+    "retry": "Erneut versuchen",
+    "retrying": "Wird erneut versucht…",
+    "retryFailed": "Der Server ist weiterhin nicht erreichbar. Versuche es gleich erneut."
+  },
+  "navigation": {
+    "home": "Start",
+    "tasks": "Aufgaben",
+    "purchases": "Anschaffungen",
+    "siteDiary": "Bautagebuch",
     "photos": "Fotos",
-    "settings": "Einstellungen"
+    "money": "Finanzen",
+    "companies": "Firmen",
+    "areas": "Bereiche",
+    "history": "Verlauf",
+    "documents": "Dokumente",
+    "settings": "Einstellungen",
+    "schedule": "Zeitplan",
+    "calendar": "Kalender",
+    "milestones": "Meilensteine",
+    "invoices": "Rechnungen",
+    "financing": "Finanzierung",
+    "projectSetup": "Projekteinrichtung",
+    "account": "Konto",
+    "users": "Benutzer",
+    "backups": "Sicherungen",
+    "integrations": "Integrationen",
+    "youAreHere": "Du bist hier",
+    "backTo": "Zurück zu {{origin}}",
+    "more": "Mehr",
+    "homeAttention_one": "Start, {{count}} braucht dich",
+    "homeAttention_other": "Start, {{count}} brauchen dich",
+    "task": "Aufgabe",
+    "purchase": "Anschaffung",
+    "milestone": "Meilenstein",
+    "untitledTask": "Aufgabe ohne Titel",
+    "untitledPurchase": "Anschaffung ohne Namen",
+    "untitledMilestone": "Meilenstein ohne Titel",
+    "newTask": "Neue Aufgabe",
+    "newPurchase": "Neue Anschaffung",
+    "newMilestone": "Neuer Meilenstein",
+    "taskNotFound": "Aufgabe nicht gefunden",
+    "purchaseNotFound": "Anschaffung nicht gefunden",
+    "invoice": "Rechnung",
+    "offer": "Angebot",
+    "invoiceNotFound": "Rechnung nicht gefunden",
+    "newInvoice": "Neue Rechnung",
+    "splitWithAi": "Mit KI aufschlüsseln",
+    "bankReport": "Bankbericht",
+    "diaryEntry": "Tagebucheintrag",
+    "diaryEntryNotFound": "Tagebucheintrag nicht gefunden",
+    "diaryEntryUntitled": "{{type}} · {{date}}"
   },
   "name": "Name",
   "noArea": "Kein Bereich",
-  "noAreaDescription": "Kein Bereich — Elemente ohne Bereichszuweisung anzeigen",
   "button": {
-    "logout": "Abmelden",
     "close": "Schließen",
     "save": "Speichern",
     "cancel": "Abbrechen",
     "delete": "Löschen",
     "edit": "Bearbeiten",
     "add": "Hinzufügen",
-    "create": "Erstellen",
-    "confirm": "Bestätigen",
     "back": "Zurück",
-    "search": "Suchen",
     "clearFilters": "Filter zurücksetzen",
     "next": "Weiter",
     "retry": "Erneut versuchen"
   },
-  "optional": "(optional)",
   "aria": {
-    "closeMenu": "Menü schließen",
-    "openMenu": "Menü öffnen",
-    "goToOverview": "Zur Projektübersicht",
+    "logoHome": "{{appName}}, zum Start",
     "closeDialog": "Dialog schließen",
     "clearSelection": "Auswahl aufheben",
     "noArea": "Kein Bereich",
-    "noTrade": "Kein Gewerk",
     "noOrientation": "Keine Ausrichtung",
     "selectArea": "Bereich auswählen",
     "selectTrade": "Gewerk auswählen",
     "selectOrientation": "Ausrichtung auswählen",
-    "selectAssignment": "Benutzer oder Auftragnehmer auswählen",
-    "unassigned": "Nicht zugewiesen",
-    "mainNavigation": "Hauptnavigation"
+    "mainNavigation": "Hauptnavigation",
+    "settingsNavigation": "Einstellungen",
+    "skipToContent": "Zum Inhalt springen",
+    "clearSelectionOf": "Auswahl aufheben: {{title}}"
   },
   "loading": "Wird geladen...",
   "searching": "Suche läuft...",
   "appName": "Cornerstone",
   "search": {
-    "placeholder": "Elemente suchen...",
-    "emptyHint": "Zum Suchen tippen",
-    "noResults": "Keine passenden Elemente gefunden",
-    "loadError": "Elemente konnten nicht geladen werden",
-    "searchError": "Suche fehlgeschlagen"
-  },
-  "status": {
-    "notStarted": "Nicht begonnen",
-    "inProgress": "In Bearbeitung",
-    "completed": "Abgeschlossen",
-    "onHold": "Pausiert",
-    "cancelled": "Abgebrochen"
+    "placeholder": "Suchen…",
+    "emptyHint": "Tippen, um zu suchen",
+    "noResults": "Nichts passt",
+    "loadError": "Die Liste konnte nicht geladen werden.",
+    "searchError": "Suche fehlgeschlagen. Versuche es erneut."
   },
   "theme": {
     "light": "Hell",
     "dark": "Dunkel",
-    "system": "System",
-    "switchTo": "Zu {{mode}}-Modus wechseln",
-    "current": "Aktuell: {{current}} — klicken um zu {{next}} zu wechseln"
+    "system": "System"
+  },
+  "topBar": {
+    "search": "Suchen",
+    "searchShortcutApple": "⌘K",
+    "searchShortcutOther": "Strg K",
+    "new": "Neu",
+    "attention": "Braucht dich",
+    "attentionCount_one": "Braucht dich, {{count}}",
+    "attentionCount_other": "Braucht dich, {{count}}",
+    "attentionOpenHome": "Start öffnen",
+    "attentionLoadFailed": "Braucht dich konnte nicht geladen werden.",
+    "attentionRetry": "Erneut versuchen",
+    "accountMenu": "Kontomenü für {{name}}, {{initials}}"
+  },
+  "attention": {
+    "tier": {
+      "late": "Verspätet",
+      "overdue": "Überfällig",
+      "due": "Fällig",
+      "ready": "Einreichbar",
+      "follow_up": "Nachfassen",
+      "tidy": "Aufräumen"
+    },
+    "criticalLevel": {
+      "on_track": "Im Plan",
+      "warning": "Warnung",
+      "critical": "Kritisch",
+      "overdue": "Überfällig"
+    },
+    "action": {
+      "mark_done": "Als abgeschlossen markieren",
+      "start": "Starten",
+      "reschedule": "Verschieben",
+      "change_target": "Zieltermin ändern",
+      "open": "Öffnen",
+      "mark_paid": "Als bezahlt markieren",
+      "prepare_bank_report": "Bankbericht vorbereiten",
+      "convert": "Umwandeln",
+      "mark_delivered": "Als geliefert markieren",
+      "continue": "Fortfahren",
+      "discard": "Verwerfen",
+      "split": "Aufschlüsseln"
+    },
+    "kind": {
+      "milestone": "Meilenstein",
+      "invoice": "Rechnung",
+      "offer": "Angebot",
+      "progressPayment": "Abschlagszahlung",
+      "purchase": "Anschaffung",
+      "grant": "Förderprogramm",
+      "defect": "Mangel",
+      "fundingSource": "Finanzierungsquelle",
+      "unfinishedLog": "Unvollständiger Tagebucheintrag"
+    },
+    "sentence": {
+      "n1_one": "In Arbeit, {{count}} Tag verspätet (geplantes Ende {{date}}).",
+      "n1_other": "In Arbeit, {{count}} Tage verspätet (geplantes Ende {{date}}).",
+      "n1NoDate_one": "In Arbeit, {{count}} Tag verspätet.",
+      "n1NoDate_other": "In Arbeit, {{count}} Tage verspätet.",
+      "n2Task_one": "Noch nicht begonnen, {{count}} Tag verspätet (geplanter Start {{date}}).",
+      "n2Task_other": "Noch nicht begonnen, {{count}} Tage verspätet (geplanter Start {{date}}).",
+      "n2TaskNoDate_one": "Noch nicht begonnen, {{count}} Tag verspätet.",
+      "n2TaskNoDate_other": "Noch nicht begonnen, {{count}} Tage verspätet.",
+      "n2GroupTitle_one": "{{count}} Aufgabe noch nicht begonnen",
+      "n2GroupTitle_other": "{{count}} Aufgaben noch nicht begonnen",
+      "n2Group": "Alle sollten am {{date}} beginnen.",
+      "n3Passed": "Zieltermin {{target}} ist verstrichen.",
+      "n3PassedProjected_one": "Zieltermin {{target}} ist verstrichen, jetzt erwartet am {{projected}} ({{count}} Tag später).",
+      "n3PassedProjected_other": "Zieltermin {{target}} ist verstrichen, jetzt erwartet am {{projected}} ({{count}} Tage später).",
+      "n3PassedProjectedNoDays": "Zieltermin {{target}} ist verstrichen, jetzt erwartet am {{projected}}.",
+      "n3Projected_one": "Erwartet am {{projected}}, {{count}} Tag nach dem Zieltermin {{target}}.",
+      "n3Projected_other": "Erwartet am {{projected}}, {{count}} Tage nach dem Zieltermin {{target}}.",
+      "n4": "Zahlung war fällig am {{date}} ({{when}}).",
+      "n5": "Zahlung fällig am {{date}} ({{when}}).",
+      "n6_one": "Offen seit {{date}} ({{count}} Tag), ohne Fälligkeitsdatum.",
+      "n6_other": "Offen seit {{date}} ({{count}} Tage), ohne Fälligkeitsdatum.",
+      "n8_one": "{{count}} Rechnung oder Abschlagszahlung ist einreichbar.",
+      "n8_other": "{{count}} Rechnungen und Abschlagszahlungen sind einreichbar.",
+      "n9": "Angebot gültig bis {{date}} ({{when}}).",
+      "n9Passed": "Die Gültigkeit des Angebots endete am {{date}} ({{when}}).",
+      "n10Late_one": "{{status}}, {{count}} Tag verspätet (Lieferung geplant {{date}}).",
+      "n10Late_other": "{{status}}, {{count}} Tage verspätet (Lieferung geplant {{date}}).",
+      "n10Due": "{{status}}, Lieferung fällig am {{date}} ({{when}}).",
+      "n11Eligible": "Berechtigt. Frist {{date}} ({{when}}).",
+      "n11Applied": "Beantragt. Frist {{date}} ({{when}}).",
+      "n12Open": "Offen seit {{date}}.",
+      "n12InProgress": "Wird behoben, erfasst am {{date}}.",
+      "n12Severity": "Schweregrad: {{severity}}",
+      "h1": "{{type}} vom {{date}} ist noch ein Entwurf.",
+      "h2": "{{unsplit}} von {{total}} ist noch nicht aufgeschlüsselt.",
+      "h2NoAmount": "Noch nicht aufgeschlüsselt.",
+      "h4": "Endete am {{date}}, steht aber noch auf „In Arbeit“."
+    },
+    "when": {
+      "today": "heute",
+      "inDays_one": "in {{count}} Tag",
+      "inDays_other": "in {{count}} Tagen",
+      "daysAgo_one": "vor {{count}} Tag",
+      "daysAgo_other": "vor {{count}} Tagen"
+    },
+    "holdsUp": {
+      "tasks_one": "Hält {{count}} Aufgabe auf",
+      "tasks_other": "Hält {{count}} Aufgaben auf",
+      "soon_one": "{{count}} startet innerhalb von 2 Wochen",
+      "soon_other": "{{count}} starten innerhalb von 2 Wochen",
+      "soonNone": "keine startet innerhalb von 2 Wochen"
+    },
+    "group": {
+      "show": "Aufgaben anzeigen",
+      "hide": "Aufgaben ausblenden",
+      "daysLate_one": "{{count}} Tag verspätet",
+      "daysLate_other": "{{count}} Tage verspätet"
+    },
+    "discardWaiting_one": "{{count}} Foto, das noch auf den Upload wartet, wird ebenfalls gelöscht.",
+    "discardWaiting_other": "{{count}} Fotos, die noch auf den Upload warten, werden ebenfalls gelöscht.",
+    "amountPrefix": "Betrag:",
+    "notNow": "Später",
+    "notNowToast": "Für 7 Tage ausgeblendet.",
+    "notNowFailed": "Diese Zeile konnte nicht ausgeblendet werden.",
+    "backOn": "Wieder ab {{date}}",
+    "showAgain": "Wieder anzeigen",
+    "showAll": "Alle anzeigen ({{count}})",
+    "showFewer": "Weniger anzeigen",
+    "showingAll": "Alle {{count}} Zeilen werden angezeigt",
+    "showingFirst": "Die ersten {{count}} Zeilen werden angezeigt",
+    "catchUp": {
+      "line_one": "{{count}} Aufgabe ist verspätet",
+      "line_other": "{{count}} Aufgaben sind verspätet",
+      "review": "Alle prüfen"
+    }
+  },
+  "createSheet": {
+    "logNow": "Jetzt erfassen",
+    "quickLog": {
+      "photo": "Foto",
+      "note": "Notiz",
+      "delivery": "Lieferung"
+    },
+    "lastUsed": "{{label}}, zuletzt verwendet"
+  },
+  "createMenu": {
+    "entry": {
+      "diaryEntry": "Tagebucheintrag",
+      "task": "Aufgabe",
+      "purchase": "Anschaffung",
+      "invoice": "Rechnung",
+      "offer": "Angebot",
+      "company": "Firma",
+      "milestone": "Meilenstein",
+      "fundingSource": "Finanzierungsquelle",
+      "grant": "Förderprogramm"
+    },
+    "shortcut": "Menü „Neu“ öffnen"
+  },
+  "objectForm": {
+    "required": "(erforderlich)",
+    "moreDetails": "Weitere Details",
+    "fewerDetails": "Weniger Details",
+    "addAnother": "Nach dem Speichern weitere anlegen",
+    "saving": "Wird gespeichert…",
+    "saveFailed": "Speichern nicht möglich. Prüfe deine Verbindung und versuche es erneut.",
+    "fieldInvalid": "Prüfe diesen Wert.",
+    "backTo": "Zurück zu {{title}}"
+  },
+  "userMenu": {
+    "account": "Konto",
+    "theme": "Design",
+    "language": "Sprache",
+    "shortcuts": "Tastaturkürzel",
+    "help": "Hilfe",
+    "about": "Info",
+    "version": "v{{version}}",
+    "github": "GitHub",
+    "logOut": "Abmelden",
+    "loggingOut": "Wird abgemeldet…",
+    "opensInNewTab": "(öffnet in einem neuen Tab)"
   },
   "notFound": {
-    "title": "404 - Seite nicht gefunden",
+    "title": "Seite nicht gefunden",
     "description": "Die gesuchte Seite existiert nicht oder wurde verschoben.",
-    "backLink": "Zurück zur Projektübersicht"
+    "backLink": "Zum Start"
   },
-  "tagPicker": {
-    "placeholderEmpty": "Tags hinzufügen...",
-    "placeholderMore": "Weitere hinzufügen...",
-    "createHeader": "Neuen Tag erstellen:",
-    "colorLabel": "Farbe:",
-    "createButton": "Tag erstellen",
-    "creating": "Wird erstellt...",
-    "createError": "Tag konnte nicht erstellt werden. Bitte versuchen Sie es erneut.",
-    "noMatchingTags": "Keine passenden Tags gefunden",
-    "noMoreTags": "Keine weiteren Tags verfügbar"
+  "noAccess": {
+    "title": "Kein Zugriff",
+    "description": "Wende dich an einen Administrator, wenn du Zugriff benötigst.",
+    "backLink": "Zurück zum Start"
   },
-  "tagPill": {
-    "removeAriaLabel": "Tag {{name}} entfernen"
+  "objectHeader": {
+    "pageActions": "Seitenaktionen",
+    "copyLink": "Link kopieren",
+    "print": "Drucken",
+    "log": "Erfassen",
+    "linkCopied": "Link kopiert.",
+    "linkCopyFailed": "Link konnte nicht kopiert werden."
+  },
+  "summaryStrip": {
+    "label": "Zusammenfassung: {{type}}",
+    "notSet": "Nicht festgelegt"
+  },
+  "objectTabs": {
+    "listLabel": "Bereiche: {{type}}",
+    "withCount": "{{label}} ({{count}})",
+    "tab": {
+      "overview": "Übersicht",
+      "timing": "Termine",
+      "work": "Arbeiten",
+      "cost": "Kosten",
+      "payments": "Zahlungen",
+      "diary": "Bautagebuch",
+      "history": "Verlauf"
+    }
+  },
+  "sectionCard": {
+    "editSection": "{{section}} bearbeiten",
+    "saving": "Wird gespeichert…",
+    "saved": "{{section}} gespeichert.",
+    "saveHint": "Strg+Enter zum Speichern",
+    "saveHintMac": "⌘+Enter zum Speichern",
+    "discardLead": "Deine Änderungen an {{section}} sind nicht gespeichert."
+  },
+  "entityPicker": {
+    "new": {
+      "area": "Neuer Bereich {{name}}",
+      "orientation": "Neue Ausrichtung {{name}}",
+      "trade": "Neues Gewerk {{name}}",
+      "category": "Neue Kategorie {{name}}"
+    },
+    "who": {
+      "group": {
+        "company": "Firmen",
+        "member": "Haushaltsmitglieder"
+      },
+      "kind": {
+        "company": "Firma",
+        "member": "Haushaltsmitglied"
+      }
+    },
+    "placeholder": {
+      "company": "Firmen suchen",
+      "who": "Firmen oder Haushaltsmitglieder suchen",
+      "category": "Kategorie auswählen",
+      "taskOrPurchase": "Aufgaben oder Anschaffungen suchen",
+      "taskOrMilestone": "Aufgaben oder Meilensteine suchen",
+      "document": "Deine Dokumente suchen",
+      "milestone": "Meilensteine suchen",
+      "grant": "Zum Finden eines Förderprogramms tippen"
+    },
+    "typeMore": "Gib mindestens 2 Buchstaben ein.",
+    "task": {
+      "placeholder": "Aufgaben suchen",
+      "emptyHint": "Zum Suchen von Aufgaben tippen",
+      "noResults": "Keine passenden Aufgaben gefunden",
+      "loadError": "Aufgaben konnten nicht geladen werden.",
+      "searchError": "Die Suche hat nicht funktioniert. Versuche es erneut."
+    },
+    "taskOrPurchase": {
+      "noResults": "Keine Aufgaben oder Anschaffungen gefunden.",
+      "kindTask": "Aufgabe",
+      "kindPurchase": "Anschaffung"
+    },
+    "taskOrMilestone": {
+      "noResults": "Keine Aufgaben oder Meilensteine gefunden.",
+      "kindTask": "Aufgabe",
+      "kindMilestone": "Meilenstein"
+    },
+    "forms": {
+      "tradeTitle": "Neues Gewerk",
+      "categoryTitle": "Neue Anschaffungskategorie",
+      "name": "Name"
+    },
+    "document": {
+      "noResults": "Keine Dokumente gefunden.",
+      "loadError": "Dokumente konnten nicht geladen werden.",
+      "linkedHidden": "Bereits verknüpfte Dokumente werden nicht angezeigt."
+    },
+    "milestone": {
+      "noResults": "Kein passender Meilenstein gefunden"
+    },
+    "grant": {
+      "noResults": "Kein passendes Förderprogramm gefunden"
+    }
+  },
+  "relatedList": {
+    "titleWithCount": "{{title}} ({{count}})",
+    "showAll": "Alle anzeigen ({{count}})",
+    "rowActions": "{{title}}, Aktionen",
+    "edit": "{{title}} bearbeiten",
+    "remove": "Entfernen",
+    "removed": "{{title}} aus {{list}} entfernt.",
+    "removeFailed": "{{title}} konnte nicht entfernt werden. Versuche es erneut.",
+    "retry": "Erneut versuchen"
   },
   "keyboardShortcuts": {
     "title": "Tastaturkürzel",
-    "closeAriaLabel": "Schließen",
-    "keyColumn": "Taste",
-    "actionColumn": "Aktion"
+    "noPageShortcuts": "Diese Seite hat keine eigenen Tastaturkürzel.",
+    "everywhere": "Überall",
+    "groupPage": "Auf dieser Seite",
+    "groupGoTo": "Navigation",
+    "then": "dann",
+    "showHelp": "Tastaturkürzel anzeigen",
+    "closeOpen": "Offenen Dialog, Menü oder Suche schließen",
+    "goTo": "Gehe zu {{destination}}",
+    "singleKeySwitch": "Einzeltasten-Kürzel",
+    "turnedOff": "Ausgeschaltet",
+    "keyCapEscape": "Esc",
+    "keyCapDelete": "Entf",
+    "keyNameCommandK": "Befehlstaste K",
+    "keyNameCommandZ": "Befehlstaste Z",
+    "keyNameQuestionMark": "Fragezeichen",
+    "keyNameSlash": "Schrägstrich",
+    "keyNameEscape": "Escape"
   },
   "toast": {
     "dismissAriaLabel": "Benachrichtigung schließen"
   },
   "actions": "Aktionen",
-  "assignmentPicker": {
-    "usersGroup": "Benutzer",
-    "vendorsGroup": "Auftragnehmer"
-  },
-  "subnav": {
-    "project": {
-      "overview": "Übersicht",
-      "workItems": "Arbeitspakete",
-      "householdItems": "Haushaltsartikel",
-      "milestones": "Meilensteine"
-    },
-    "budget": {
-      "overview": "Übersicht",
-      "invoices": "Rechnungen",
-      "sources": "Geldquellen",
-      "subsidies": "Zuschüsse",
-      "reports": "Berichte"
-    },
-    "settings": {
-      "profile": "Profil",
-      "manage": "Verwalten",
-      "vendors": "Auftragnehmer",
-      "userManagement": "Benutzerverwaltung",
-      "backups": "Sicherungen"
-    }
-  },
   "dataTable": {
     "search": {
       "placeholder": "Suchen...",
-      "ariaLabel": "Elemente suchen"
+      "ariaLabel": "Diese Liste durchsuchen"
     },
     "filter": {
       "all": "Alle",
@@ -133,23 +422,14 @@
       "no": "Nein",
       "min": "Min",
       "max": "Max",
-      "from": "Von",
-      "to": "Bis",
-      "clearFilter": "Zurücksetzen",
-      "applyFilter": "Anwenden",
       "filterByColumn": "Nach {{column}} filtern",
       "textPlaceholder": "Suchen...",
       "searchPlaceholder": "Suchen...",
       "booleanAriaLabel": "Boolesche Filteroption",
       "selectAll": "Alle auswählen",
       "selectNone": "Keine auswählen",
-      "dateRangeAriaLabel": "Datumsbereichsauswahl"
-    },
-    "sort": {
-      "ascending": "Aufsteigend sortieren",
-      "descending": "Absteigend sortieren",
-      "none": "Keine Sortierung",
-      "ariaLabel": "Nach {{column}} sortieren"
+      "dateRangeAriaLabel": "Datumsbereichsauswahl",
+      "groupOption": "{{label}} (Gruppe)"
     },
     "columnSettings": {
       "ariaLabel": "Spalteneinstellungen",
@@ -159,15 +439,14 @@
       "saveError": "Spalteneinstellungen konnten nicht gespeichert werden"
     },
     "pagination": {
-      "showing": "Zeige {{from}}–{{to}} von {{total}} Einträgen",
-      "page": "Seite {{page}} von {{totalPages}}",
+      "showing": "Zeige {{from}}–{{to}} von {{total}}",
       "previous": "Zurück",
       "next": "Weiter",
       "pageSize": "Pro Seite"
     },
     "empty": {
-      "defaultMessage": "Keine Einträge gefunden",
-      "filteredMessage": "Keine Einträge entsprechen den aktuellen Filtern"
+      "defaultMessage": "Noch nichts vorhanden",
+      "filteredMessage": "Nichts entspricht den aktuellen Filtern"
     },
     "loading": "Tabellendaten werden geladen..."
   },
@@ -183,13 +462,437 @@
     "refreshButton": "Seite neu laden"
   },
   "requestErrors": {
-    "network": "Der Server ist nicht erreichbar. Bitte prüfen Sie Ihre Verbindung und versuchen Sie es erneut.",
-    "unexpected": "Ein unerwarteter Fehler ist aufgetreten. Bitte versuchen Sie es erneut."
+    "network": "Der Server ist nicht erreichbar. Bitte prüfe deine Verbindung und versuche es erneut.",
+    "unexpected": "Ein unerwarteter Fehler ist aufgetreten. Bitte versuche es erneut."
   },
-  "subNav": {
-    "project": "Navigation im Bereich Projekt",
-    "budget": "Navigation im Bereich Budget",
-    "settings": "Navigation im Bereich Einstellungen",
-    "schedule": "Navigation im Bereich Zeitplan"
+  "statusVocabulary": {
+    "costLine": {
+      "estimate": "Schätzung",
+      "offered": "Angeboten",
+      "invoiced": "Berechnet",
+      "paid": "Bezahlt",
+      "submitted": "Eingereicht"
+    },
+    "invoice": {
+      "pending": "Zu zahlen",
+      "paid": "Bezahlt",
+      "claimed": "Eingereicht",
+      "quotation": "Angebot"
+    },
+    "progressPayment": {
+      "pending": "Zu zahlen",
+      "paid": "Bezahlt",
+      "claimed": "Eingereicht"
+    },
+    "task": {
+      "not_started": "Nicht begonnen",
+      "in_progress": "In Arbeit",
+      "completed": "Abgeschlossen"
+    },
+    "scheduleSignal": {
+      "late": "Verspätet · {{days}} T",
+      "held_up": "Aufgehalten",
+      "critical": "Kritisch"
+    },
+    "purchase": {
+      "planned": "Geplant",
+      "purchased": "Bestellt",
+      "scheduled": "Lieferung geplant",
+      "arrived": "Geliefert"
+    },
+    "milestone": {
+      "upcoming": "Anstehend",
+      "late": "Verspätet · {{days}} T",
+      "early": "Vorzeitig · {{days}} T",
+      "reached": "Erreicht"
+    },
+    "grant": {
+      "eligible": "Berechtigt",
+      "applied": "Beantragt",
+      "approved": "Genehmigt",
+      "received": "Erhalten",
+      "rejected": "Abgelehnt"
+    },
+    "fundingSource": {
+      "active": "Aktiv",
+      "exhausted": "Ausgeschöpft",
+      "closed": "Geschlossen"
+    },
+    "defect": {
+      "open": "Offen",
+      "in_progress": "Wird behoben",
+      "resolved": "Behoben"
+    },
+    "budgetVerdict": {
+      "on_budget": "Im Rahmen",
+      "over_budget": "Über Budget"
+    },
+    "diaryType": {
+      "daily_log": "Tagesbericht",
+      "site_visit": "Begehung",
+      "delivery": "Lieferung",
+      "issue": "Mangel",
+      "general_note": "Notiz"
+    }
+  },
+  "statusAction": {
+    "task": {
+      "start": "Starten",
+      "markDone": "Als abgeschlossen markieren"
+    },
+    "purchase": {
+      "markOrdered": "Als bestellt markieren",
+      "markDeliveryScheduled": "Als Lieferung geplant markieren",
+      "markDelivered": "Als geliefert markieren"
+    },
+    "milestone": {
+      "markReached": "Als erreicht markieren"
+    },
+    "invoice": {
+      "markPaid": "Als bezahlt markieren"
+    },
+    "progressPayment": {
+      "markPaid": "Als bezahlt markieren",
+      "markSubmitted": "Als eingereicht markieren"
+    },
+    "grant": {
+      "markApplied": "Als beantragt markieren",
+      "markApproved": "Als genehmigt markieren",
+      "markReceived": "Als erhalten markieren",
+      "markRejected": "Als abgelehnt markieren"
+    },
+    "fundingSource": {
+      "markUsedUp": "Als ausgeschöpft markieren",
+      "markClosed": "Als geschlossen markieren"
+    },
+    "defect": {
+      "markBeingFixed": "Als „Wird behoben“ markieren",
+      "markFixed": "Als behoben markieren"
+    }
+  },
+  "statusMenu": {
+    "nowLabel": "Aktuell: {{status}}",
+    "changeStatus": "Status ändern",
+    "changeStatusTitle": "Status ändern",
+    "setStatus": "Status festlegen",
+    "backTo": "Zurück zu „{{status}}“",
+    "back": "Zurück",
+    "today": "Heute",
+    "asPlanned": "Wie geplant",
+    "onTarget": "Im Plan",
+    "plannedChipAria": "{{label}}, {{date}}",
+    "pickDate": "Datum wählen",
+    "dateLabel": "Datum",
+    "setDate": "Datum festlegen",
+    "dateInFuture": "Wähle ein Datum bis einschließlich heute.",
+    "dateBeforeStart": "Wähle ein Datum ab dem Startdatum.",
+    "whenStarted": "Wann hat es begonnen?",
+    "whenFinished": "Wann wurde es abgeschlossen?",
+    "whenArrived": "Wann wurde es geliefert?",
+    "whenOrdered": "Wann wurde es bestellt?",
+    "whenReached": "Wann wurde es erreicht?",
+    "whenPaid": "Wann wurde diese Zahlung geleistet?",
+    "whenSubmitted": "Wann wurde es eingereicht?",
+    "changeFailed": "Der Status konnte nicht geändert werden."
+  },
+  "undoToast": {
+    "undo": "Rückgängig",
+    "undoing": "Wird rückgängig gemacht…",
+    "undone": "Änderung rückgängig gemacht.",
+    "tooLate": "Diese Änderung kann nicht mehr rückgängig gemacht werden.",
+    "changedSince": "Dies wurde seitdem geändert, daher kann es nicht rückgängig gemacht werden.",
+    "failed": "Die Änderung konnte nicht rückgängig gemacht werden.",
+    "statusChanged": "{{name}} ist jetzt „{{status}}“.",
+    "shortcutHelp": "Die letzte Änderung rückgängig machen",
+    "shortcutKeyApple": "⌘Z",
+    "shortcutKeyOther": "Strg+Z"
+  },
+  "confirmDialog": {
+    "alsoAffects": "Dies betrifft außerdem:",
+    "cannotBeUndone": "Dies kann nicht rückgängig gemacht werden.",
+    "countsFailed": "Es konnte nicht geladen werden, was zusätzlich betroffen ist.",
+    "deleteTitle": "{{name}} löschen?",
+    "deleting": "Wird gelöscht…",
+    "discardChangesTitle": "Änderungen verwerfen?",
+    "discardEntryTitle": "Diesen Eintrag verwerfen?",
+    "discard": "Verwerfen",
+    "discarding": "Wird verworfen…",
+    "keepEditing": "Weiter bearbeiten",
+    "keepEntry": "Eintrag behalten",
+    "impact": {
+      "childAreas": "Ebenfalls gelöschte Unterbereiche:",
+      "photosLoseArea": "Fotos, die ihren Bereich verlieren:",
+      "photosLoseOrientation": "Fotos, die ihre Ausrichtung verlieren:",
+      "contacts": "Ebenfalls gelöschte Ansprechpartner:",
+      "tasksUnassigned": "Aufgaben, die diese Firma verlieren:",
+      "purchasesUnassigned": "Anschaffungen, die diese Firma verlieren:",
+      "costLinesUnassigned": "Kostenpositionen, die diese Firma verlieren:",
+      "progressPayments": "Ebenfalls gelöschte Abschlagszahlungen:",
+      "costLinesUnlinked": "Aus dieser Rechnung entfernte Kostenpositionen:",
+      "documentLinks": "Verknüpfte Dokumente (sie bleiben in Paperless):",
+      "purchasesUnlinked": "Anschaffungen, die nicht mehr verknüpft sind:",
+      "progressPaymentsUnassigned": "Abschlagszahlungen, die diese Finanzierungsquelle verlieren:",
+      "tasksUnlinked": "Aufgaben, die nicht mehr verknüpft sind:",
+      "dependencies": "Aufgaben, die nicht mehr auf dieses Element warten:",
+      "purchaseDependencies": "Anschaffungen, die nicht mehr auf dieses Element warten:",
+      "costLines": "Ebenfalls gelöschte Kostenpositionen:",
+      "invoiceLinks": "Ebenfalls entfernte Rechnungsverknüpfungen:",
+      "subtasks": "Ebenfalls gelöschte Checklistenpunkte:",
+      "notes": "Ebenfalls gelöschte Notizen:",
+      "taskDependencies": "Ebenfalls entfernte Abhängigkeiten:",
+      "milestoneLinks": "Meilensteine, zu denen es nicht mehr zählt:",
+      "milestoneWaits": "Meilensteine, auf die es nicht mehr wartet:",
+      "grantLinks": "Förderprogramme, die nicht mehr verknüpft sind:",
+      "photos": "Ebenfalls gelöschte Fotos:"
+    }
+  },
+  "callButton": {
+    "call": "Anrufen",
+    "callNumber": "{{number}} anrufen",
+    "aria": "Anrufen, {{name}}, {{number}}",
+    "ariaNumberFirst": "{{number}} anrufen, {{name}}"
+  },
+  "commandSearch": {
+    "title": "Überall suchen",
+    "inputLabel": "Überall suchen",
+    "placeholder": "Aufgaben, Firmen, Rechnungen suchen...",
+    "hintEmpty": "Tippe, um Aufgaben, Anschaffungen, Rechnungen, Firmen, Tagebucheinträge, Bereiche und Kostenpositionen zu durchsuchen.",
+    "hintTooShort": "Gib mindestens 2 Zeichen ein, um alles zu durchsuchen.",
+    "goTo": "Navigation",
+    "goToItem": "Zu {{name}} wechseln",
+    "formerly": "Früher „{{name}}“",
+    "groupCount": "{{shown}} von {{total}}",
+    "showMore": "{{count}} weitere anzeigen",
+    "capped": "{{shown}} von {{total}} werden angezeigt. Grenze deine Suche ein, um die übrigen zu sehen.",
+    "foundIn": "Gefunden in {{field}}",
+    "groups": {
+      "work_item": "Aufgaben",
+      "milestone": "Meilensteine",
+      "household_item": "Anschaffungen",
+      "invoice": "Rechnungen und Angebote",
+      "vendor": "Firmen",
+      "diary_entry": "Bautagebuch",
+      "area": "Bereiche",
+      "budget_line": "Kostenpositionen",
+      "paperless_document": "Dokumente"
+    },
+    "fields": {
+      "title": "Titel",
+      "description": "Beschreibung",
+      "name": "Name",
+      "invoiceNumber": "Rechnungsnummer",
+      "notes": "Notizen",
+      "companyName": "Firma",
+      "tradeName": "Gewerk",
+      "phone": "Telefon",
+      "email": "E-Mail",
+      "contactName": "Ansprechpartner",
+      "contactPhone": "Telefon des Ansprechpartners",
+      "contactEmail": "E-Mail des Ansprechpartners",
+      "body": "Eintragstext",
+      "fullText": "Dokumenttext"
+    },
+    "parent": {
+      "workItem": "In der Aufgabe {{label}}",
+      "householdItem": "In der Anschaffung {{label}}",
+      "invoice": "In der Rechnung {{label}}",
+      "invoiceUnnamed": "In einer Rechnung ohne Nummer"
+    },
+    "callHint": "Drücke Umschalt+Eingabetaste zum Anrufen",
+    "cannotOpen": "Kann von hier nicht geöffnet werden",
+    "documentsUnavailable": "Dokumente sind gerade nicht erreichbar. Andere Ergebnisse werden angezeigt.",
+    "documentsUnavailableLive": "Dokumente sind gerade nicht verfügbar.",
+    "noResults": "Keine Ergebnisse für „{{query}}“",
+    "noResultsHint": "Versuche eine andere Schreibweise, einen Firmennamen, eine Rechnungsnummer oder einen Teil einer Telefonnummer.",
+    "noResultsLive": "Keine Ergebnisse für {{query}}",
+    "nothingElse": "Nichts weiter gefunden für „{{query}}“.",
+    "error": "Die Suche hat nicht funktioniert. Prüfe deine Verbindung und versuche es erneut.",
+    "retry": "Erneut versuchen",
+    "clear": "Suche leeren",
+    "results": "Suchergebnisse",
+    "resultCount_one": "{{count}} Ergebnis",
+    "resultCount_other": "{{count}} Ergebnisse",
+    "resultCountMore_one": "{{count}} Ergebnis angezeigt. Weitere sind verfügbar.",
+    "resultCountMore_other": "{{count}} Ergebnisse angezeigt. Weitere sind verfügbar.",
+    "footerMove": "↑ ↓ zum Wechseln",
+    "footerOpen": "Eingabetaste zum Öffnen",
+    "footerClose": "Esc zum Schließen",
+    "footerCall": "Umschalt+Eingabetaste zum Anrufen",
+    "escKey": "Esc",
+    "searchEverywhere": "Überall nach „{{text}}“ suchen",
+    "shortcutSlash": "Diese Liste durchsuchen oder überall suchen",
+    "shortcutHelp": "Überall suchen"
+  },
+  "listShortcuts": {
+    "newPurchase": "Neue Anschaffung",
+    "newCompany": "Neue Firma",
+    "newMilestone": "Neuer Meilenstein",
+    "newInvoice": "Neue Rechnung",
+    "newDiaryEntry": "Neuer Tagebucheintrag",
+    "newTask": "Neue Aufgabe"
+  },
+  "referenceList": {
+    "new": "Neu",
+    "nameLabel": "Name",
+    "descriptionLabel": "Beschreibung",
+    "colorLabel": "Farbe",
+    "noColor": "Keine Farbe",
+    "nameRequired": "Gib einen Namen ein.",
+    "translatedHint": "Dieser Name ist übersetzt. Wenn du ihn änderst, wird dein Text in jeder Sprache angezeigt.",
+    "actionsFor": "Aktionen für {{name}}",
+    "reorderHandle": "{{name}} neu anordnen",
+    "reorderInstructions": "Drücke die Leertaste zum Aufnehmen. Verschiebe mit den Pfeiltasten, lege mit der Leertaste ab und brich mit Escape ab.",
+    "pickedUp": "{{name}} aufgenommen. Position {{position}} von {{total}}.",
+    "position": "{{name}}, Position {{position}} von {{total}}.",
+    "dropped": "{{name}} auf Position {{position}} von {{total}} verschoben.",
+    "reorderCanceled": "Neuanordnung abgebrochen. {{name}} steht wieder auf Position {{position}}.",
+    "moveUp": "Nach oben",
+    "moveDown": "Nach unten",
+    "reorderFailed": "Die neue Reihenfolge konnte nicht gespeichert werden. Bitte versuche es erneut.",
+    "added": "{{name}} hinzugefügt.",
+    "saved": "{{name}} gespeichert.",
+    "deleted": "{{name}} gelöscht.",
+    "count": "({{count}})",
+    "reorderWhileSearching": "Lösche die Suche, um neu anzuordnen.",
+    "clearSearch": "Suche löschen",
+    "matches_one": "{{count}} Treffer",
+    "matches_other": "{{count}} Treffer"
+  },
+  "integrationStatus": {
+    "connected": "Verbunden",
+    "unreachable": "Keine Verbindung",
+    "on": "An",
+    "off": "Aus",
+    "notSetUp": "Nicht eingerichtet"
+  },
+  "backupRun": {
+    "succeeded": "Erfolgreich",
+    "failed": "Fehlgeschlagen"
+  },
+  "userAccountStatus": {
+    "active": "Aktiv",
+    "locked": "Gesperrt",
+    "deactivated": "Deaktiviert"
+  },
+  "integrationsLink": {
+    "label": "Zu den Integrationen"
+  },
+  "termHint": {
+    "explain": "Begriffe erklären",
+    "explainTerm": "„{{term}}“ erklären",
+    "panelLabel": "Was diese Begriffe bedeuten",
+    "term": {
+      "late": "Verspätet",
+      "heldUp": "Aufgehalten",
+      "waitsFor": "Wartet auf",
+      "holdsUp": "Hält auf",
+      "critical": "Kritisch",
+      "notNow": "Später",
+      "range": "Spanne",
+      "split": "Aufschlüsselung",
+      "notYetSplit": "Nicht aufgeschlüsselt",
+      "submitted": "Eingereicht",
+      "readyToSubmit": "Einreichbar",
+      "drawDownRequest": "Mittelabruf",
+      "remainingOnOffer": "Restbetrag",
+      "allocated": "Zugeordnet",
+      "unallocated": "Frei",
+      "overAllocated": "Überzogen",
+      "spot": "Blickpunkt"
+    },
+    "definition": {
+      "late": "Eine Aufgabe oder Anschaffung ist über ihr geplantes Datum hinaus, oder ein Meilenstein wird nach seinem Ziel erwartet.",
+      "heldUp": "Eine Aufgabe, die auf eine verspätete Aufgabe wartet.",
+      "waitsFor": "Die Aufgaben oder Meilensteine, vor denen diese nicht beginnen kann.",
+      "holdsUp": "Jede unfertige Aufgabe, die sich verschiebt, wenn diese rutscht, Meilensteine eingeschlossen.",
+      "critical": "Liegt auf der Kette von Aufgaben, die das Enddatum bestimmt: Rutscht sie, verschiebt sich das Enddatum.",
+      "notNow": "Blendet eine Zeile auf der Startseite für 7 Tage aus.",
+      "range": "Die bestmögliche und die schlechteste Annahme rund um einen Geldbetrag.",
+      "split": "Schlüsselt ein Angebot oder eine Rechnung in Kostenpositionen auf.",
+      "notYetSplit": "Der Teil eines Angebots oder einer Rechnung, der noch nicht in Kostenpositionen aufgeschlüsselt ist.",
+      "submitted": "Bezahlt oder fällig und in einem Mittelabruf an die Bank enthalten.",
+      "readyToSubmit": "Bezahlte oder fällige Beträge, die über ein Darlehen oder eine Kreditlinie finanziert werden und in noch keinem Mittelabruf enthalten sind.",
+      "drawDownRequest": "Ein Bankbericht, mit dem der Kreditgeber Geld gegen Rechnungen auszahlen soll.",
+      "remainingOnOffer": "Der Betrag eines Angebots abzüglich der darauf geleisteten Abschlagszahlungen.",
+      "allocated": "Die Kosten der Kostenpositionen, für die eine Finanzierungsquelle aufkommt.",
+      "unallocated": "Der Betrag einer Finanzierungsquelle abzüglich des Zugeordneten, sofern das null oder mehr ist.",
+      "overAllocated": "Was über den Betrag einer Finanzierungsquelle hinaus zugeordnet ist.",
+      "spot": "Ein Bereich plus eine Ausrichtung, über die Zeit in ihren Fotos betrachtet."
+    }
+  },
+  "objectList": {
+    "count": "({{count}})",
+    "countOf": "({{count}} von {{total}})",
+    "loading": "Liste wird geladen",
+    "searchLabel": "{{label}} in dieser Liste",
+    "chips": {
+      "label": "Nach Status filtern",
+      "all": "Alle"
+    },
+    "filters": {
+      "button": "Filter",
+      "buttonActive_one": "Filter, {{count}} aktiv",
+      "buttonActive_other": "Filter, {{count}} aktiv",
+      "done": "Fertig",
+      "clear": "Filter zurücksetzen"
+    },
+    "groupBy": {
+      "label": "Gruppieren nach",
+      "trigger": "Gruppierung: {{label}}",
+      "none": "Keine",
+      "unavailable": "Gruppierung benötigt alle Einträge. Grenze die Liste auf 100 oder weniger Einträge ein."
+    },
+    "sort": {
+      "label": "Sortieren",
+      "trigger": "Sortierung: {{label}}",
+      "direction": "Richtung",
+      "ascending": "Aufsteigend",
+      "descending": "Absteigend"
+    },
+    "searchingAll": {
+      "none": "Alle durchsuchen",
+      "inChip_one": "Alle durchsuchen · {{count}} weitere in „{{chip}}“",
+      "inChip_other": "Alle durchsuchen · {{count}} weitere in „{{chip}}“",
+      "inTwo_one": "Alle durchsuchen · {{count}} weitere in „{{first}}“ und „{{second}}“",
+      "inTwo_other": "Alle durchsuchen · {{count}} weitere in „{{first}}“ und „{{second}}“",
+      "inOther_one": "Alle durchsuchen · {{count}} weitere in anderen Status",
+      "inOther_other": "Alle durchsuchen · {{count}} weitere in anderen Status"
+    },
+    "group": {
+      "count": "({{count}})",
+      "countOf": "({{loaded}} von {{count}})",
+      "collapsed": "{{group}} eingeklappt",
+      "expanded": "{{group}} ausgeklappt"
+    },
+    "selection": {
+      "selectAllShort": "Alle auswählen",
+      "selectRow": "{{title}} auswählen",
+      "selectGroup": "{{group}} auswählen",
+      "count_one": "{{count}} ausgewählt",
+      "count_other": "{{count}} ausgewählt",
+      "countNotLoaded_one": "{{count}} ausgewählt, {{rest}} weitere nicht geladen",
+      "countNotLoaded_other": "{{count}} ausgewählt, {{rest}} weitere nicht geladen",
+      "clear": "Auswahl aufheben"
+    },
+    "row": {
+      "actionsFor": "Aktionen für {{title}}"
+    },
+    "columns": {
+      "menuItem": "Spalten…",
+      "title": "Spalten",
+      "actions": "Aktionen"
+    },
+    "footer": {
+      "showing": "{{count}} von {{total}} angezeigt",
+      "loading": "Weitere werden geladen…",
+      "loadingAria": "Weitere Einträge werden geladen",
+      "loadMore": "Mehr laden",
+      "error": "Weitere Einträge konnten nicht geladen werden.",
+      "end": "Alle Einträge werden angezeigt.",
+      "appended_one": "{{count}} weiterer Eintrag geladen.",
+      "appended_other": "{{count}} weitere Einträge geladen.",
+      "appendedEnd_one": "{{count}} weiterer Eintrag geladen. Alle Einträge werden angezeigt.",
+      "appendedEnd_other": "{{count}} weitere Einträge geladen. Alle Einträge werden angezeigt."
+    }
   }
 }

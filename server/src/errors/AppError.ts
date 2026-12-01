@@ -160,10 +160,7 @@ export class ItemizedSumExceedsInvoiceError extends AppError {
 }
 
 export class DiscretionarySourceError extends AppError {
-  constructor(
-    message = 'The Discretionary Funding source cannot be deleted',
-    details?: Record<string, unknown>,
-  ) {
+  constructor(message = 'Own funds cannot be deleted', details?: Record<string, unknown>) {
     super('DISCRETIONARY_SOURCE', 409, message, details);
     this.name = 'DiscretionarySourceError';
   }
@@ -222,8 +219,11 @@ export class InvalidMetadataError extends AppError {
 }
 
 export class ImmutableEntryError extends AppError {
-  constructor(message = 'Automatic diary entries cannot be modified') {
-    super('IMMUTABLE_ENTRY', 403, message);
+  constructor(
+    message = 'Automatic diary entries cannot be modified',
+    details?: Record<string, unknown>,
+  ) {
+    super('IMMUTABLE_ENTRY', 403, message, details);
     this.name = 'ImmutableEntryError';
   }
 }
@@ -313,6 +313,13 @@ export class StaleOwnershipError extends AppError {
   }
 }
 
+export class ReorderSetMismatchError extends AppError {
+  constructor(details: { missingIds: string[]; unknownIds: string[] }) {
+    super('REORDER_SET_MISMATCH', 409, 'The ids are not exactly the current list', details);
+    this.name = 'ReorderSetMismatchError';
+  }
+}
+
 export class InvoicesNotClaimableError extends AppError {
   constructor(
     message = 'One or more invoices are not in a claimable state',
@@ -323,6 +330,23 @@ export class InvoicesNotClaimableError extends AppError {
   }
 }
 
+export class SubmissionAlreadyRevertedError extends AppError {
+  constructor(message = 'This submission was already reverted', details?: Record<string, unknown>) {
+    super('SUBMISSION_ALREADY_REVERTED', 409, message, details);
+    this.name = 'SubmissionAlreadyRevertedError';
+  }
+}
+
+export class SubmissionChangedError extends AppError {
+  constructor(
+    message = 'Items of this submission changed since it was submitted',
+    details?: Record<string, unknown>,
+  ) {
+    super('SUBMISSION_CHANGED', 409, message, details);
+    this.name = 'SubmissionChangedError';
+  }
+}
+
 export class InvoiceNotQuotationError extends AppError {
   constructor(
     message = 'Only invoices with status quotation can be converted',
@@ -330,16 +354,6 @@ export class InvoiceNotQuotationError extends AppError {
   ) {
     super('INVOICE_NOT_QUOTATION', 409, message, details);
     this.name = 'InvoiceNotQuotationError';
-  }
-}
-
-export class DepositsExceedInvoiceTotalError extends AppError {
-  constructor(
-    message = 'Sum of deposit amounts would exceed the invoice total',
-    details?: Record<string, unknown>,
-  ) {
-    super('DEPOSITS_EXCEED_INVOICE_TOTAL', 400, message, details);
-    this.name = 'DepositsExceedInvoiceTotalError';
   }
 }
 

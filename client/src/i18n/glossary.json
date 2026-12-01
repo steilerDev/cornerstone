@@ -1,62 +1,2702 @@
 {
   "_meta": {
-    "description": "Single source of truth for domain terminology translations. The translator agent enforces these.",
+    "description": "Glossary v1 (EPIC-21): the canonical English UI words, their approved translations, one-line definitions, banned synonyms and permanent search aliases. The translator agent enforces it.",
+    "schemaVersion": 2,
+    "glossaryVersion": "v1",
     "locales": ["de"],
-    "lastUpdated": "2026-10-02"
+    "lastUpdated": "2026-11-25",
+    "approval": {
+      "owner": {
+        "decision": "Q12 (glossary v1) and the approved status and money vocabulary",
+        "date": "2026-10-07"
+      },
+      "translatorSignOff": {
+        "agent": "translator",
+        "date": "2026-11-25",
+        "statement": "Full German pass for #2258 (P6.1a): every German string was reviewed against glossary v1; report types use the bank's words."
+      }
+    },
+    "transition": "EPIC-21 transition completed in #2258 (P6.1a): former names and doNotUse words no longer appear as labels in en or de; they stay permanent search aliases. Words under doNotUse that are also canon forms (Open, Overview, Overdue, Net) remain allowed in their permitted context.",
+    "addressForm": {
+      "de": {
+        "form": "du",
+        "rule": "Address the user with du, dein and dich; text to third parties (report cover letters, AI prompts) stays formal."
+      }
+    }
   },
   "terms": {
-    "Work Item": { "de": { "singular": "Arbeitspaket", "plural": "Arbeitspakete" } },
-    "Household Item": { "de": { "singular": "Haushaltsartikel", "plural": "Haushaltsartikel" } },
-    "Vendor": { "de": { "singular": "Auftragnehmer", "plural": "Auftragnehmer" } },
-    "Budget Line": { "de": { "singular": "Budgetposition", "plural": "Budgetpositionen" } },
-    "Budget Source": { "de": { "singular": "Budgetquelle", "plural": "Budgetquellen" } },
-    "Milestone": { "de": { "singular": "Meilenstein", "plural": "Meilensteine" } },
-    "Schedule": { "de": { "singular": "Zeitplan", "plural": "Zeitpläne" } },
-    "Invoice": { "de": { "singular": "Rechnung", "plural": "Rechnungen" } },
-    "Subsidy": { "de": { "singular": "Förderprogramm", "plural": "Förderprogramme" } },
-    "Dependency": { "de": { "singular": "Abhängigkeit", "plural": "Abhängigkeiten" } },
-    "Subtask": { "de": { "singular": "Teilaufgabe", "plural": "Teilaufgaben" } },
-    "Diary Entry": { "de": { "singular": "Tagebucheintrag", "plural": "Tagebucheinträge" } },
-    "Category": { "de": { "singular": "Kategorie", "plural": "Kategorien" } },
-    "Critical Path": { "de": { "singular": "Kritischer Pfad" } },
-    "Gantt Chart": { "de": { "singular": "Gantt-Diagramm" } },
-    "Dashboard": { "de": { "singular": "Projektübersicht" } },
-    "Quotation": { "de": { "singular": "Angebot", "plural": "Angebote" } },
-    "Area": { "de": { "singular": "Bereich", "plural": "Bereiche" } },
-    "Trade": { "de": { "singular": "Gewerk", "plural": "Gewerke" } },
-    "Unassigned": { "de": { "singular": "Nicht zugewiesen" } },
-    "Deposit": {
+    "Home": {
+      "groups": ["primaryNoun", "view"],
+      "en": {
+        "singular": "Home"
+      },
+      "de": {
+        "singular": "Start"
+      },
+      "deSource": "approved",
+      "definition": "The start page: what needs you, this week, and how the build is doing.",
+      "doNotUse": [
+        {
+          "word": "Dashboard",
+          "locale": "en"
+        },
+        {
+          "word": "Overview",
+          "locale": "en",
+          "context": "as a page name; it stays a tab word"
+        },
+        {
+          "word": "Project",
+          "locale": "en",
+          "context": "as a page name"
+        },
+        {
+          "word": "Projektübersicht",
+          "locale": "de"
+        }
+      ],
+      "formerly": ["Dashboard", "Overview", "Project", "Projekt", "Projektübersicht"]
+    },
+    "Task": {
+      "groups": ["primaryNoun"],
+      "en": {
+        "singular": "Task",
+        "plural": "Tasks"
+      },
+      "de": {
+        "singular": "Aufgabe",
+        "plural": "Aufgaben"
+      },
+      "deSource": "approved",
+      "definition": "A piece of building work in an area, done by a company or by you, with dates, cost and the tasks it waits for.",
+      "doNotUse": [
+        {
+          "word": "Work item",
+          "locale": "en"
+        },
+        {
+          "word": "Arbeitspaket",
+          "locale": "de"
+        },
+        {
+          "word": "item",
+          "locale": "en",
+          "context": "bare; name the object"
+        }
+      ],
+      "formerly": ["Work item", "Work items", "Arbeitspaket", "Arbeitspakete"]
+    },
+    "Purchase": {
+      "groups": ["primaryNoun"],
+      "en": {
+        "singular": "Purchase",
+        "plural": "Purchases"
+      },
+      "de": {
+        "singular": "Anschaffung",
+        "plural": "Anschaffungen"
+      },
+      "deSource": "approved",
+      "definition": "Something you buy for the house rather than build, such as furniture, appliances or fixtures, with its delivery and cost.",
+      "doNotUse": [
+        {
+          "word": "Household item",
+          "locale": "en"
+        },
+        {
+          "word": "Haushaltsartikel",
+          "locale": "de"
+        },
+        {
+          "word": "item",
+          "locale": "en",
+          "context": "bare; name the object"
+        }
+      ],
+      "formerly": ["Household item", "Household items", "Haushaltsartikel"]
+    },
+    "Site diary": {
+      "groups": ["primaryNoun", "tabWord", "view"],
+      "en": {
+        "singular": "Site diary"
+      },
+      "de": {
+        "singular": "Bautagebuch"
+      },
+      "deSource": "approved",
+      "definition": "The record of what happened on site, day by day, mostly told through photos.",
+      "doNotUse": [],
+      "formerly": ["Construction diary", "Diary", "Tagebuch"]
+    },
+    "Diary entry": {
+      "groups": ["primaryNoun"],
+      "en": {
+        "singular": "Diary entry",
+        "plural": "Diary entries"
+      },
+      "de": {
+        "singular": "Tagebucheintrag",
+        "plural": "Tagebucheinträge"
+      },
+      "deSource": "shipped",
+      "definition": "What happened on site on one day for one trade or delivery.",
+      "doNotUse": [],
+      "formerly": []
+    },
+    "Photo": {
+      "groups": ["primaryNoun"],
+      "en": {
+        "singular": "Photo",
+        "plural": "Photos"
+      },
+      "de": {
+        "singular": "Foto",
+        "plural": "Fotos"
+      },
+      "deSource": "shipped",
+      "definition": "A site photo tagged with an area and an orientation.",
+      "doNotUse": [],
+      "formerly": []
+    },
+    "Spot": {
+      "groups": ["primaryNoun"],
+      "en": {
+        "singular": "Spot",
+        "plural": "Spots"
+      },
+      "de": {
+        "singular": "Blickpunkt",
+        "plural": "Blickpunkte",
+        "note": "An (area × orientation) combination representing a specific viewpoint for photos in the photo browser. The term 'Blickpunkt' (viewpoint) naturally conveys the sense of a particular perspective from which photos are taken."
+      },
+      "deSource": "shipped",
+      "definition": "One area plus one orientation, seen over time in its photos.",
+      "doNotUse": [],
+      "formerly": []
+    },
+    "Orientation": {
+      "groups": ["primaryNoun"],
+      "en": {
+        "singular": "Orientation",
+        "plural": "Orientations"
+      },
+      "de": {
+        "singular": "Ausrichtung",
+        "plural": "Ausrichtungen"
+      },
+      "deSource": "shipped",
+      "definition": "The household's own label for where a photo looks, such as a wall, the ceiling or the street side; \"No orientation\" is valid.",
+      "doNotUse": [],
+      "formerly": []
+    },
+    "Caption": {
+      "groups": ["primaryNoun"],
+      "en": {
+        "singular": "Caption",
+        "plural": "Captions"
+      },
+      "de": {
+        "singular": "Bildunterschrift",
+        "plural": "Bildunterschriften"
+      },
+      "deSource": "approved",
+      "definition": "The one text field of a photo; it replaces the separate caption and description.",
+      "doNotUse": [],
+      "formerly": ["Photo description"]
+    },
+    "Company": {
+      "groups": ["primaryNoun"],
+      "en": {
+        "singular": "Company",
+        "plural": "Companies"
+      },
+      "de": {
+        "singular": "Firma",
+        "plural": "Firmen"
+      },
+      "deSource": "approved",
+      "definition": "A business you work with or buy from, with its trade, contact persons and phone.",
+      "doNotUse": [
+        {
+          "word": "Vendor",
+          "locale": "en"
+        },
+        {
+          "word": "Auftragnehmer",
+          "locale": "de"
+        }
+      ],
+      "formerly": ["Vendor", "Vendors", "Auftragnehmer"]
+    },
+    "Contact person": {
+      "groups": ["primaryNoun"],
+      "en": {
+        "singular": "Contact person",
+        "plural": "Contact persons"
+      },
+      "de": {
+        "singular": "Ansprechpartner",
+        "plural": "Ansprechpartner"
+      },
+      "deSource": "approved",
+      "definition": "A person at a company you can call or write to.",
+      "doNotUse": [],
+      "formerly": ["Contact"]
+    },
+    "Offer": {
+      "groups": ["primaryNoun", "statusWord"],
+      "en": {
+        "singular": "Offer",
+        "plural": "Offers"
+      },
+      "de": {
+        "singular": "Angebot",
+        "plural": "Angebote"
+      },
+      "deSource": "approved",
+      "definition": "A company's priced proposal, cost estimate or order confirmation; progress payments are made against it and it becomes the final invoice.",
+      "doNotUse": [
+        {
+          "word": "Quotation",
+          "locale": "en"
+        },
+        {
+          "word": "Quote",
+          "locale": "en",
+          "context": "as a noun"
+        }
+      ],
+      "formerly": ["Quotation", "Quotations", "Quote"]
+    },
+    "Invoice": {
+      "groups": ["primaryNoun"],
+      "en": {
+        "singular": "Invoice",
+        "plural": "Invoices"
+      },
+      "de": {
+        "singular": "Rechnung",
+        "plural": "Rechnungen"
+      },
+      "deSource": "shipped",
+      "definition": "A bill to pay: split into cost lines on tasks and purchases, then paid, then submitted to the bank.",
+      "doNotUse": [],
+      "formerly": []
+    },
+    "Area": {
+      "groups": ["primaryNoun"],
+      "en": {
+        "singular": "Area",
+        "plural": "Areas"
+      },
+      "de": {
+        "singular": "Bereich",
+        "plural": "Bereiche"
+      },
+      "deSource": "shipped",
+      "definition": "A part of the house: a building, a floor or a room; every task, purchase and photo sits in one.",
+      "doNotUse": [],
+      "formerly": ["Room", "Location"]
+    },
+    "Money": {
+      "groups": ["primaryNoun", "view"],
+      "en": {
+        "singular": "Money"
+      },
+      "de": {
+        "singular": "Finanzen"
+      },
+      "deSource": "approved",
+      "definition": "The section for budget, offers, invoices and funding.",
+      "doNotUse": [],
+      "formerly": ["Budget"]
+    },
+    "Milestone": {
+      "groups": ["supportingNoun", "view"],
+      "en": {
+        "singular": "Milestone",
+        "plural": "Milestones"
+      },
+      "de": {
+        "singular": "Meilenstein",
+        "plural": "Meilensteine"
+      },
+      "deSource": "shipped",
+      "definition": "A date the build works towards, such as finishing a floor.",
+      "doNotUse": [],
+      "formerly": []
+    },
+    "Cost line": {
+      "groups": ["supportingNoun"],
+      "en": {
+        "singular": "Cost line",
+        "plural": "Cost lines"
+      },
+      "de": {
+        "singular": "Kostenposition",
+        "plural": "Kostenpositionen"
+      },
+      "deSource": "approved",
+      "definition": "One priced line on a task or purchase: an estimate, or a line of an offer or invoice.",
+      "doNotUse": [
+        {
+          "word": "Budget line",
+          "locale": "en"
+        },
+        {
+          "word": "Line item",
+          "locale": "en"
+        }
+      ],
+      "formerly": [
+        "Budget line",
+        "Budget lines",
+        "Budgetposition",
+        "Budgetpositionen",
+        "Line item",
+        "Allocation"
+      ]
+    },
+    "Progress payment": {
+      "groups": ["supportingNoun"],
+      "en": {
+        "singular": "Progress payment",
+        "plural": "Progress payments",
+        "shortForm": "Part‑payment",
+        "shortFormNote": "product-owner-approved (#2243 PO ruling) PDF-only English short form of 'Progress payment', with U+2011 NON-BREAKING HYPHEN in 'Part‑payment' (do not replace it with a regular hyphen-minus, which would let the label wrap). Its only slot is the inline reduced-amount label sourceReports.table.depositReducedInlineLabel, rendered as '(less part‑payment)', the English parallel of the German 'abzgl. Abschlag' (see the German shortFormNote). The UI, docs and History keep 'Progress payment'."
+      },
       "de": {
         "singular": "Abschlagszahlung",
         "plural": "Abschlagszahlungen",
         "shortForm": "Abschlag",
         "shortFormNote": "product-owner-approved (#1917) short-form variant of 'Abschlagszahlung', permitted ONLY under a measured space constraint — do not use elsewhere. Origin: the report PDF's 'abzgl. Abschlag' inline label lives in a 75pt table column. 'Abschlagszahlung' alone already measures 72.85pt, so no qualifier of any length fits alongside it — not 'abzgl.', not 'ohne', not './.'. There is no third option: keeping the full term forces dropping the qualifier, which collapses this label into the separate constituted-deposit label '(Abschlagszahlung)' (#1923 AC2.1) — a different fact ('this row IS a deposit' vs. 'this amount is reduced because deposits were claimed separately'). A future compliance sweep must NOT revert this to 'Abschlagszahlung' without re-measuring the 75pt column budget first; doing so silently breaks the PDF (label wraps mid-bracket, #1959)."
-      }
+      },
+      "deSource": "approved",
+      "definition": "A part payment against an offer or invoice.",
+      "doNotUse": [],
+      "formerly": ["Deposit", "Deposits", "Instalment"]
     },
-    "Refund": { "de": { "singular": "Rückerstattung", "plural": "Rückerstattungen" } },
-    "Final payment": { "de": { "singular": "Schlusszahlung" } },
-    "Draft": { "de": { "singular": "Entwurf", "plural": "Entwürfe" } },
-    "Annotation": { "de": { "singular": "Annotation", "plural": "Annotationen" } },
-    "Annotate": { "de": { "verb": "annotieren" } },
-    "Callout": { "de": { "singular": "Sprechblase", "plural": "Sprechblasen" } },
-    "Freehand": { "de": { "singular": "Freihand" } },
-    "Funding Source": {
-      "de": { "singular": "Finanzierungsquelle", "plural": "Finanzierungsquellen" }
-    },
-    "Itemize": { "de": { "verb": "aufschlüsseln", "noun": "Aufschlüsselung" } },
-    "Orientation": { "de": { "singular": "Ausrichtung", "plural": "Ausrichtungen" } },
-    "Correspondent": { "de": { "singular": "Korrespondent", "plural": "Korrespondenten" } },
-    "AI": { "de": { "singular": "KI" } },
-    "AI Assistance": { "de": { "singular": "KI-Unterstützung" } },
-    "Claimed": { "de": { "singular": "Eingereicht" } },
-    "Applied": { "de": { "singular": "Beantragt" } },
-    "Photo": { "de": { "singular": "Foto", "plural": "Fotos" } },
-    "Spot": {
+    "Refund": {
+      "groups": ["supportingNoun", "statusWord"],
+      "en": {
+        "singular": "Refund",
+        "plural": "Refunds"
+      },
       "de": {
-        "singular": "Blickpunkt",
-        "plural": "Blickpunkte",
-        "note": "An (area × orientation) combination representing a specific viewpoint for photos in the photo browser. The term 'Blickpunkt' (viewpoint) naturally conveys the sense of a particular perspective from which photos are taken."
-      }
+        "singular": "Rückerstattung",
+        "plural": "Rückerstattungen"
+      },
+      "deSource": "shipped",
+      "definition": "Money a company pays back, recorded against an offer or invoice.",
+      "doNotUse": [],
+      "formerly": []
+    },
+    "Refund due": {
+      "groups": ["supportingNoun", "statusWord"],
+      "en": {
+        "singular": "Refund due",
+        "plural": "Refunds due"
+      },
+      "de": {
+        "singular": "Ausstehende Rückerstattung",
+        "plural": "Ausstehende Rückerstattungen"
+      },
+      "deSource": "approved",
+      "definition": "A refund a company still owes you on an invoice.",
+      "doNotUse": [],
+      "formerly": []
+    },
+    "Final amount": {
+      "groups": ["supportingNoun"],
+      "en": {
+        "singular": "Final amount"
+      },
+      "de": {
+        "singular": "Endbetrag"
+      },
+      "deSource": "approved",
+      "definition": "The total of a final invoice, before progress payments are deducted.",
+      "doNotUse": [],
+      "formerly": []
+    },
+    "Final invoice": {
+      "groups": ["supportingNoun"],
+      "en": {
+        "singular": "Final invoice"
+      },
+      "de": {
+        "singular": "Endrechnung"
+      },
+      "deSource": "approved",
+      "definition": "The invoice an offer becomes after it is converted.",
+      "doNotUse": [],
+      "formerly": []
+    },
+    "Final payment": {
+      "groups": ["supportingNoun"],
+      "en": {
+        "singular": "Final payment"
+      },
+      "de": {
+        "singular": "Schlusszahlung"
+      },
+      "deSource": "shipped",
+      "definition": "The last payment that settles an invoice after its progress payments.",
+      "doNotUse": [],
+      "formerly": []
+    },
+    "Funding source": {
+      "groups": ["supportingNoun"],
+      "en": {
+        "singular": "Funding source",
+        "plural": "Funding sources"
+      },
+      "de": {
+        "singular": "Finanzierungsquelle",
+        "plural": "Finanzierungsquellen"
+      },
+      "deSource": "approved",
+      "definition": "A loan, a credit line or your own funds.",
+      "doNotUse": [
+        {
+          "word": "Budget source",
+          "locale": "en"
+        },
+        {
+          "word": "Sources",
+          "locale": "en"
+        },
+        {
+          "word": "Geldquellen",
+          "locale": "de"
+        }
+      ],
+      "formerly": [
+        "Budget source",
+        "Budget sources",
+        "Source",
+        "Sources",
+        "Budgetquelle",
+        "Budgetquellen",
+        "Geldquellen"
+      ]
+    },
+    "Own funds": {
+      "groups": ["supportingNoun"],
+      "en": {
+        "singular": "Own funds"
+      },
+      "de": {
+        "singular": "Eigenmittel"
+      },
+      "deSource": "approved",
+      "definition": "The built-in funding source for money you pay yourselves.",
+      "doNotUse": [
+        {
+          "word": "Discretionary",
+          "locale": "en"
+        }
+      ],
+      "formerly": ["Discretionary"]
+    },
+    "Grant": {
+      "groups": ["supportingNoun"],
+      "en": {
+        "singular": "Grant",
+        "plural": "Grants"
+      },
+      "de": {
+        "singular": "Förderprogramm",
+        "plural": "Förderprogramme"
+      },
+      "deSource": "approved",
+      "definition": "A programme that pays back a percentage of the eligible costs of specific tasks and purchases, up to a cap.",
+      "doNotUse": [
+        {
+          "word": "Payback",
+          "locale": "en"
+        },
+        {
+          "word": "Subsidy",
+          "locale": "en",
+          "context": "in the English UI"
+        },
+        {
+          "word": "Zuschüsse",
+          "locale": "de"
+        }
+      ],
+      "formerly": [
+        "Subsidy",
+        "Subsidies",
+        "Subsidy program",
+        "Payback",
+        "Rückzahlung",
+        "Zuschuss",
+        "Zuschüsse"
+      ]
+    },
+    "Draw-down request": {
+      "groups": ["supportingNoun"],
+      "en": {
+        "singular": "Draw-down request",
+        "plural": "Draw-down requests"
+      },
+      "de": {
+        "singular": "Mittelabruf",
+        "plural": "Mittelabrufe"
+      },
+      "deSource": "approved",
+      "definition": "A bank report asking the lender to pay out against invoices.",
+      "doNotUse": [],
+      "formerly": ["Claim"]
+    },
+    "Covered items": {
+      "groups": ["supportingNoun"],
+      "en": {
+        "singular": "Covered items"
+      },
+      "de": {
+        "singular": "Abgedeckte Posten"
+      },
+      "deSource": "approved",
+      "definition": "The tasks and purchases a grant pays a share of.",
+      "doNotUse": [],
+      "formerly": ["Subsidy items"]
+    },
+    "Bank report": {
+      "groups": ["supportingNoun"],
+      "en": {
+        "singular": "Bank report",
+        "plural": "Bank reports"
+      },
+      "de": {
+        "singular": "Bankbericht",
+        "plural": "Bankberichte"
+      },
+      "deSource": "approved",
+      "definition": "The step-by-step report for the bank: a draw-down request, a budget overview or a proof of funds.",
+      "doNotUse": [],
+      "formerly": ["Reports", "Berichte"]
+    },
+    "Proof of funds": {
+      "groups": ["supportingNoun"],
+      "en": { "singular": "Proof of funds" },
+      "de": { "singular": "Verwendungsnachweis" },
+      "deSource": "shipped",
+      "definition": "A bank report that proves what the funds were spent on: invoices already submitted to the bank.",
+      "doNotUse": [],
+      "formerly": []
+    },
+    "Budget overview": {
+      "groups": ["supportingNoun"],
+      "en": { "singular": "Budget overview" },
+      "de": { "singular": "Kostenaufstellung" },
+      "deSource": "approved",
+      "definition": "A bank report listing the offers and invoices of the build: to pay, paid or submitted.",
+      "doNotUse": [],
+      "formerly": ["Budgetübersicht"]
+    },
+    "Trade": {
+      "groups": ["supportingNoun"],
+      "en": {
+        "singular": "Trade",
+        "plural": "Trades"
+      },
+      "de": {
+        "singular": "Gewerk",
+        "plural": "Gewerke"
+      },
+      "deSource": "shipped",
+      "definition": "A craft such as plumbing or drywall.",
+      "doNotUse": [],
+      "formerly": ["Specialty"]
+    },
+    "Cost category": {
+      "groups": ["supportingNoun"],
+      "en": {
+        "singular": "Cost category",
+        "plural": "Cost categories"
+      },
+      "de": {
+        "singular": "Kostenkategorie",
+        "plural": "Kostenkategorien"
+      },
+      "deSource": "approved",
+      "definition": "A classification list for cost lines, kept in Project setup.",
+      "doNotUse": [],
+      "formerly": ["Budget category", "Budget categories"]
+    },
+    "Purchase category": {
+      "groups": ["supportingNoun"],
+      "en": {
+        "singular": "Purchase category",
+        "plural": "Purchase categories"
+      },
+      "de": {
+        "singular": "Anschaffungskategorie",
+        "plural": "Anschaffungskategorien"
+      },
+      "deSource": "approved",
+      "definition": "A classification list for purchases, kept in Project setup.",
+      "doNotUse": [],
+      "formerly": ["Household item category", "Household item categories"]
+    },
+    "Category": {
+      "groups": ["general"],
+      "en": {
+        "singular": "Category",
+        "plural": "Categories"
+      },
+      "de": {
+        "singular": "Kategorie",
+        "plural": "Kategorien"
+      },
+      "deSource": "shipped",
+      "definition": "An entry of a classification list (see Cost category and Purchase category).",
+      "doNotUse": [],
+      "formerly": []
+    },
+    "House": {
+      "groups": ["supportingNoun"],
+      "en": {
+        "singular": "House"
+      },
+      "de": {
+        "singular": "Haus"
+      },
+      "deSource": "approved",
+      "definition": "The project's name, address and entry language; shown in the app and used as the sender of bank letters.",
+      "doNotUse": [
+        {
+          "word": "Household",
+          "locale": "en",
+          "context": "for the sender"
+        }
+      ],
+      "formerly": ["Household"]
+    },
+    "History": {
+      "groups": ["supportingNoun", "tabWord", "view"],
+      "en": {
+        "singular": "History"
+      },
+      "de": {
+        "singular": "Verlauf"
+      },
+      "deSource": "approved",
+      "definition": "The automatic record of changes to an object.",
+      "doNotUse": [],
+      "formerly": ["Automatic diary entries"]
+    },
+    "Checklist": {
+      "groups": ["supportingNoun"],
+      "en": {
+        "singular": "Checklist",
+        "plural": "Checklists"
+      },
+      "de": {
+        "singular": "Checkliste",
+        "plural": "Checklisten"
+      },
+      "deSource": "approved",
+      "definition": "The small to-dos of a task.",
+      "doNotUse": [],
+      "formerly": ["Subtasks", "Teilaufgaben"]
+    },
+    "Checklist item": {
+      "groups": ["supportingNoun"],
+      "en": {
+        "singular": "Checklist item",
+        "plural": "Checklist items"
+      },
+      "de": {
+        "singular": "Checklistenpunkt",
+        "plural": "Checklistenpunkte"
+      },
+      "deSource": "approved",
+      "definition": "One small to-do on a task.",
+      "doNotUse": [],
+      "formerly": ["Subtask", "Teilaufgabe"]
+    },
+    "Note": {
+      "groups": ["supportingNoun", "diaryType"],
+      "en": {
+        "singular": "Note",
+        "plural": "Notes"
+      },
+      "de": {
+        "singular": "Notiz",
+        "plural": "Notizen"
+      },
+      "deSource": "approved",
+      "definition": "A short written comment: on a task, or a diary entry without a fixed type.",
+      "doNotUse": [],
+      "formerly": ["General note", "Allgemeine Notiz"]
+    },
+    "Who": {
+      "groups": ["supportingNoun"],
+      "en": {
+        "singular": "Who"
+      },
+      "de": {
+        "singular": "Wer"
+      },
+      "deSource": "approved",
+      "definition": "The company or household member doing a task (one of the two).",
+      "doNotUse": [],
+      "formerly": ["Assigned to", "Responsible"]
+    },
+    "Household member": {
+      "groups": ["supportingNoun"],
+      "en": { "singular": "Household member", "plural": "Household members" },
+      "de": { "singular": "Haushaltsmitglied", "plural": "Haushaltsmitglieder" },
+      "deSource": "approved",
+      "definition": "A person in your household with their own sign-in, who can be given a task.",
+      "doNotUse": [],
+      "formerly": []
+    },
+    "Dependency": {
+      "groups": ["supportingNoun"],
+      "en": {
+        "singular": "Dependency",
+        "plural": "Dependencies"
+      },
+      "de": {
+        "singular": "Abhängigkeit",
+        "plural": "Abhängigkeiten"
+      },
+      "deSource": "shipped",
+      "definition": "A link that makes one task wait for another task or a milestone.",
+      "doNotUse": [],
+      "formerly": []
+    },
+    "Unassigned": {
+      "groups": ["general"],
+      "en": {
+        "singular": "Unassigned"
+      },
+      "de": {
+        "singular": "Nicht zugewiesen"
+      },
+      "deSource": "shipped",
+      "definition": "No person or owner is set yet, for example a task nobody is responsible for. \"No area\" and \"No company\" are not this term: they read \"Kein Bereich\" and \"Keine Firma\".",
+      "doNotUse": [],
+      "formerly": []
+    },
+    "Estimate level": {
+      "groups": ["general"],
+      "en": {
+        "singular": "Estimate level",
+        "plural": "Estimate levels",
+        "note": "The three values are Low, Expected and High."
+      },
+      "de": {
+        "singular": "Schätzstufe",
+        "plural": "Schätzstufen",
+        "note": "Die drei Werte sind Niedrig, Erwartet und Hoch."
+      },
+      "deSource": "approved",
+      "definition": "The level at which a breakdown figure is estimated: Low, Expected or High.",
+      "doNotUse": [],
+      "formerly": ["Min", "Avg", "Max", "Minimum", "Average", "Maximum", "Best case", "Worst case"]
+    },
+    "Draft": {
+      "groups": ["general"],
+      "en": {
+        "singular": "Draft",
+        "plural": "Drafts"
+      },
+      "de": {
+        "singular": "Entwurf",
+        "plural": "Entwürfe"
+      },
+      "deSource": "shipped",
+      "definition": "A saved record that is not final yet.",
+      "doNotUse": [],
+      "formerly": []
+    },
+    "Correspondent": {
+      "groups": ["general"],
+      "en": {
+        "singular": "Correspondent",
+        "plural": "Correspondents"
+      },
+      "de": {
+        "singular": "Korrespondent",
+        "plural": "Korrespondenten"
+      },
+      "deSource": "shipped",
+      "definition": "The sender or recipient of a Paperless document.",
+      "doNotUse": [],
+      "formerly": []
+    },
+    "AI": {
+      "groups": ["general"],
+      "en": {
+        "singular": "AI"
+      },
+      "de": {
+        "singular": "KI"
+      },
+      "deSource": "shipped",
+      "definition": "Artificial intelligence: the configured language model that suggests values.",
+      "doNotUse": [],
+      "formerly": []
+    },
+    "AI assistance": {
+      "groups": ["general"],
+      "en": {
+        "singular": "AI assistance"
+      },
+      "de": {
+        "singular": "KI-Unterstützung"
+      },
+      "deSource": "shipped",
+      "definition": "Features where the AI drafts or extracts values for you to check.",
+      "doNotUse": [],
+      "formerly": []
+    },
+    "AI certainty": {
+      "groups": ["general"],
+      "en": {
+        "singular": "AI certainty"
+      },
+      "de": {
+        "singular": "KI-Sicherheit"
+      },
+      "deSource": "approved",
+      "definition": "How sure the AI is about a value it extracted.",
+      "doNotUse": [],
+      "formerly": ["Confidence"]
+    },
+    "Annotation": {
+      "groups": ["photoMarkup"],
+      "en": {
+        "singular": "Annotation",
+        "plural": "Annotations"
+      },
+      "de": {
+        "singular": "Annotation",
+        "plural": "Annotationen"
+      },
+      "deSource": "shipped",
+      "definition": "A mark drawn on a photo: a shape, an arrow, freehand or a callout.",
+      "doNotUse": [],
+      "formerly": []
+    },
+    "Annotate": {
+      "groups": ["photoMarkup", "verb"],
+      "en": {
+        "verb": "Annotate"
+      },
+      "de": {
+        "verb": "annotieren"
+      },
+      "deSource": "shipped",
+      "definition": "Draw marks on a photo.",
+      "doNotUse": [],
+      "formerly": []
+    },
+    "Callout": {
+      "groups": ["photoMarkup"],
+      "en": {
+        "singular": "Callout",
+        "plural": "Callouts"
+      },
+      "de": {
+        "singular": "Sprechblase",
+        "plural": "Sprechblasen"
+      },
+      "deSource": "shipped",
+      "definition": "A text bubble drawn on a photo.",
+      "doNotUse": [],
+      "formerly": []
+    },
+    "Freehand": {
+      "groups": ["photoMarkup"],
+      "en": {
+        "singular": "Freehand"
+      },
+      "de": {
+        "singular": "Freihand"
+      },
+      "deSource": "shipped",
+      "definition": "A line drawn by hand on a photo.",
+      "doNotUse": [],
+      "formerly": []
+    },
+    "Schedule": {
+      "groups": ["view"],
+      "en": {
+        "singular": "Schedule"
+      },
+      "de": {
+        "singular": "Zeitplan"
+      },
+      "deSource": "shipped",
+      "definition": "The time view of tasks, purchases and milestones.",
+      "doNotUse": [
+        {
+          "word": "Timeline",
+          "locale": "en"
+        },
+        {
+          "word": "Gantt",
+          "locale": "en",
+          "context": "as a label; it stays a search alias"
+        }
+      ],
+      "formerly": ["Gantt", "Gantt chart", "Gantt-Diagramm", "Timeline"]
+    },
+    "Calendar": {
+      "groups": ["view"],
+      "en": {
+        "singular": "Calendar"
+      },
+      "de": {
+        "singular": "Kalender"
+      },
+      "deSource": "approved",
+      "definition": "The month and week view of tasks, purchases and milestones.",
+      "doNotUse": [],
+      "formerly": []
+    },
+    "Financing": {
+      "groups": ["view"],
+      "en": {
+        "singular": "Financing"
+      },
+      "de": {
+        "singular": "Finanzierung"
+      },
+      "deSource": "approved",
+      "definition": "The Money view of funding sources, grants and bank reports.",
+      "doNotUse": [],
+      "formerly": []
+    },
+    "Settings": {
+      "groups": ["view"],
+      "en": {
+        "singular": "Settings"
+      },
+      "de": {
+        "singular": "Einstellungen"
+      },
+      "deSource": "shipped",
+      "definition": "Settings only: project setup, account, users, backups and integrations.",
+      "doNotUse": [],
+      "formerly": []
+    },
+    "Project setup": {
+      "groups": ["view"],
+      "en": {
+        "singular": "Project setup"
+      },
+      "de": {
+        "singular": "Projekteinrichtung"
+      },
+      "deSource": "approved",
+      "definition": "The settings of the house: lists, categories, trades and photo orientations.",
+      "doNotUse": [
+        {
+          "word": "Manage",
+          "locale": "en"
+        }
+      ],
+      "formerly": ["Manage", "Verwalten"]
+    },
+    "Account": {
+      "groups": ["view"],
+      "en": {
+        "singular": "Account"
+      },
+      "de": {
+        "singular": "Konto"
+      },
+      "deSource": "approved",
+      "definition": "Your own login, name, language and theme.",
+      "doNotUse": [],
+      "formerly": ["Profile", "Profil"]
+    },
+    "Users": {
+      "groups": ["view"],
+      "en": {
+        "singular": "Users"
+      },
+      "de": {
+        "singular": "Benutzer"
+      },
+      "deSource": "approved",
+      "definition": "The household members who can sign in, and their roles.",
+      "doNotUse": [],
+      "formerly": ["User management", "Benutzerverwaltung"]
+    },
+    "Backups": {
+      "groups": ["view"],
+      "en": {
+        "singular": "Backups"
+      },
+      "de": {
+        "singular": "Sicherungen"
+      },
+      "deSource": "shipped",
+      "definition": "Copies of the database you can create and restore.",
+      "doNotUse": [],
+      "formerly": []
+    },
+    "Integrations": {
+      "groups": ["view"],
+      "en": {
+        "singular": "Integrations"
+      },
+      "de": {
+        "singular": "Integrationen"
+      },
+      "deSource": "approved",
+      "definition": "Connections to other services such as Paperless, AI and calendar feeds.",
+      "doNotUse": [],
+      "formerly": []
+    },
+    "Documents": {
+      "groups": ["view"],
+      "en": {
+        "singular": "Documents"
+      },
+      "de": {
+        "singular": "Dokumente"
+      },
+      "deSource": "shipped",
+      "definition": "The Paperless documents linked to your records (only with Paperless).",
+      "doNotUse": [],
+      "formerly": []
+    },
+    "Daily log": {
+      "groups": ["diaryType"],
+      "en": {
+        "singular": "Daily log",
+        "plural": "Daily logs"
+      },
+      "de": {
+        "singular": "Tagesbericht",
+        "plural": "Tagesberichte"
+      },
+      "deSource": "approved",
+      "definition": "A diary entry about a normal working day on site.",
+      "doNotUse": [
+        {
+          "word": "Tägliches Protokoll",
+          "locale": "de"
+        }
+      ],
+      "formerly": ["Tägliches Protokoll", "Tagesprotokoll"]
+    },
+    "Site visit": {
+      "groups": ["diaryType"],
+      "en": {
+        "singular": "Site visit",
+        "plural": "Site visits"
+      },
+      "de": {
+        "singular": "Begehung",
+        "plural": "Begehungen"
+      },
+      "deSource": "approved",
+      "definition": "A diary entry recording a walk through the site, with its start and end time.",
+      "doNotUse": [
+        {
+          "word": "Inspection",
+          "locale": "en"
+        },
+        {
+          "word": "Standortbesuch",
+          "locale": "de"
+        }
+      ],
+      "formerly": ["Inspection", "Standortbesuch", "Ortstermin"]
+    },
+    "Delivery": {
+      "groups": ["diaryType"],
+      "en": {
+        "singular": "Delivery",
+        "plural": "Deliveries"
+      },
+      "de": {
+        "singular": "Lieferung",
+        "plural": "Lieferungen"
+      },
+      "deSource": "shipped",
+      "definition": "A diary entry recording what arrived on site and from whom.",
+      "doNotUse": [],
+      "formerly": []
+    },
+    "Defect": {
+      "groups": ["diaryType"],
+      "en": {
+        "singular": "Defect",
+        "plural": "Defects"
+      },
+      "de": {
+        "singular": "Mangel",
+        "plural": "Mängel"
+      },
+      "deSource": "approved",
+      "definition": "A diary entry about something built wrong or damaged, kept until it is fixed.",
+      "doNotUse": [],
+      "formerly": ["Issue", "Problem"]
+    },
+    "Late": {
+      "groups": ["scheduleWord", "statusWord"],
+      "en": {
+        "singular": "Late",
+        "chip": "Late · {{days}} d",
+        "sentenceOne": "{{count}} day late",
+        "sentence": "{{count}} days late"
+      },
+      "de": {
+        "singular": "Verspätet",
+        "chip": "Verspätet · {{days}} T",
+        "sentenceOne": "{{count}} Tag verspätet",
+        "sentence": "{{count}} Tage verspätet"
+      },
+      "deSource": "approved",
+      "definition": "A task or purchase past its planned date, or a milestone projected after its target.",
+      "doNotUse": [
+        {
+          "word": "Delayed",
+          "locale": "en"
+        },
+        {
+          "word": "Running over",
+          "locale": "en"
+        },
+        {
+          "word": "Overdue",
+          "locale": "en",
+          "context": "for tasks, purchases and milestones; it stays the invoice word"
+        }
+      ],
+      "formerly": ["Delayed"]
+    },
+    "Early": {
+      "groups": ["scheduleWord", "statusWord"],
+      "en": {
+        "singular": "Early",
+        "chip": "Early · {{days}} d"
+      },
+      "de": {
+        "singular": "Vorzeitig",
+        "chip": "Vorzeitig · {{days}} T"
+      },
+      "deSource": "approved",
+      "definition": "A milestone projected before its target date.",
+      "doNotUse": [],
+      "formerly": []
+    },
+    "Target": {
+      "groups": ["scheduleWord"],
+      "en": {
+        "singular": "Target"
+      },
+      "de": {
+        "singular": "Ziel"
+      },
+      "deSource": "shipped",
+      "definition": "The date a milestone or purchase is aimed at. Projected is measured against it.",
+      "doNotUse": [],
+      "formerly": []
+    },
+    "Projected": {
+      "groups": ["scheduleWord"],
+      "en": {
+        "singular": "Projected"
+      },
+      "de": {
+        "singular": "Voraussichtlich"
+      },
+      "deSource": "shipped",
+      "definition": "The date a milestone is expected to be reached, given the current schedule. Compared with its target.",
+      "doNotUse": [],
+      "formerly": []
+    },
+    "Waits for": {
+      "groups": ["scheduleWord"],
+      "en": {
+        "singular": "Waits for"
+      },
+      "de": {
+        "singular": "Wartet auf"
+      },
+      "deSource": "approved",
+      "definition": "The tasks or milestones this one cannot start before.",
+      "doNotUse": [],
+      "formerly": []
+    },
+    "Holds up": {
+      "groups": ["scheduleWord"],
+      "en": {
+        "singular": "Holds up"
+      },
+      "de": {
+        "singular": "Hält auf"
+      },
+      "deSource": "approved",
+      "definition": "Every unfinished task that moves if this one slips, milestone gates included.",
+      "doNotUse": [
+        {
+          "word": "Downstream",
+          "locale": "en"
+        },
+        {
+          "word": "Blocks",
+          "locale": "en"
+        },
+        {
+          "word": "Depends on it",
+          "locale": "en"
+        }
+      ],
+      "formerly": ["Blocked by this"]
+    },
+    "Held up": {
+      "groups": ["scheduleWord", "statusWord"],
+      "en": {
+        "singular": "Held up"
+      },
+      "de": {
+        "singular": "Aufgehalten"
+      },
+      "deSource": "approved",
+      "definition": "A task waiting for a late task.",
+      "doNotUse": [],
+      "formerly": []
+    },
+    "Counts toward": {
+      "groups": ["scheduleWord"],
+      "en": {
+        "singular": "Counts toward"
+      },
+      "de": {
+        "singular": "Zählt zu"
+      },
+      "deSource": "approved",
+      "definition": "A task linked to a milestone it helps to reach.",
+      "doNotUse": [],
+      "formerly": []
+    },
+    "Waiting for this milestone": {
+      "groups": ["scheduleWord"],
+      "en": {
+        "singular": "Waiting for this milestone"
+      },
+      "de": {
+        "singular": "Wartet auf diesen Meilenstein"
+      },
+      "deSource": "approved",
+      "definition": "A task that cannot start before the milestone is reached.",
+      "doNotUse": [],
+      "formerly": []
+    },
+    "Not before": {
+      "groups": ["scheduleWord"],
+      "en": {
+        "singular": "Not before"
+      },
+      "de": {
+        "singular": "Frühestens ab"
+      },
+      "deSource": "approved",
+      "definition": "The earliest date a task may start. Shown in the task form and the task timing section.",
+      "doNotUse": [],
+      "formerly": ["Start After"]
+    },
+    "Start by": {
+      "groups": ["scheduleWord"],
+      "en": {
+        "singular": "Start by"
+      },
+      "de": {
+        "singular": "Spätestens ab"
+      },
+      "deSource": "approved",
+      "definition": "The latest date a task may start. Shown in the task form and the task timing section.",
+      "doNotUse": [],
+      "formerly": ["Start Before"]
+    },
+    "Waiting for this task": {
+      "groups": ["scheduleWord"],
+      "en": {
+        "singular": "Waiting for this task"
+      },
+      "de": {
+        "singular": "Wartet auf diese Aufgabe"
+      },
+      "deSource": "approved",
+      "definition": "A task that cannot start before this task is finished. Sibling of Waiting for this milestone.",
+      "doNotUse": [],
+      "formerly": []
+    },
+    "Critical": {
+      "groups": ["scheduleWord", "statusWord"],
+      "en": {
+        "singular": "Critical"
+      },
+      "de": {
+        "singular": "Kritisch"
+      },
+      "deSource": "approved",
+      "definition": "On the chain of tasks that sets the end date: if it slips, the end date moves.",
+      "doNotUse": [],
+      "formerly": []
+    },
+    "Critical path": {
+      "groups": ["scheduleWord"],
+      "en": {
+        "singular": "Critical path"
+      },
+      "de": {
+        "singular": "Kritischer Pfad"
+      },
+      "deSource": "shipped",
+      "definition": "The chain of tasks that sets the end date.",
+      "doNotUse": [],
+      "formerly": []
+    },
+    "To pay": {
+      "groups": ["statusWord"],
+      "en": {
+        "singular": "To pay"
+      },
+      "de": {
+        "singular": "Zu zahlen"
+      },
+      "deSource": "approved",
+      "definition": "An invoice or progress payment that is due and not paid yet.",
+      "doNotUse": [
+        {
+          "word": "Pending",
+          "locale": "en",
+          "context": "as an invoice or progress-payment status"
+        },
+        {
+          "word": "Open",
+          "locale": "en",
+          "context": "as a payable status"
+        }
+      ],
+      "formerly": ["Pending", "Open", "Ausstehend"]
+    },
+    "Paid": {
+      "groups": ["statusWord", "figureWord"],
+      "en": {
+        "singular": "Paid"
+      },
+      "de": {
+        "singular": "Bezahlt"
+      },
+      "deSource": "approved",
+      "definition": "Paid, but not yet included in a draw-down request; as a figure, the paid and submitted amounts together.",
+      "doNotUse": [
+        {
+          "word": "Paid so far",
+          "locale": "en"
+        }
+      ],
+      "formerly": ["Paid so far", "Actual spend"]
+    },
+    "Submitted": {
+      "groups": ["statusWord", "figureWord"],
+      "en": {
+        "singular": "Submitted"
+      },
+      "de": {
+        "singular": "Eingereicht"
+      },
+      "deSource": "approved",
+      "definition": "Paid or due, and included in a draw-down request to the bank.",
+      "doNotUse": [
+        {
+          "word": "Claimed",
+          "locale": "en"
+        }
+      ],
+      "formerly": ["Claimed"]
+    },
+    "Overdue": {
+      "groups": ["statusWord"],
+      "en": {
+        "singular": "Overdue"
+      },
+      "de": {
+        "singular": "Überfällig"
+      },
+      "deSource": "approved",
+      "definition": "An invoice still to pay after its due date.",
+      "doNotUse": [],
+      "formerly": []
+    },
+    "Not started": {
+      "groups": ["statusWord"],
+      "en": {
+        "singular": "Not started"
+      },
+      "de": {
+        "singular": "Nicht begonnen"
+      },
+      "deSource": "approved",
+      "definition": "A task whose work has not begun.",
+      "doNotUse": [],
+      "formerly": []
+    },
+    "In progress": {
+      "groups": ["statusWord"],
+      "en": {
+        "singular": "In progress"
+      },
+      "de": {
+        "singular": "In Arbeit"
+      },
+      "deSource": "approved",
+      "definition": "A task whose work has begun and is not done.",
+      "doNotUse": [],
+      "formerly": []
+    },
+    "Done": {
+      "groups": ["statusWord"],
+      "en": {
+        "singular": "Done"
+      },
+      "de": {
+        "singular": "Abgeschlossen"
+      },
+      "deSource": "approved",
+      "definition": "A task whose work is finished.",
+      "doNotUse": [],
+      "formerly": ["Completed"]
+    },
+    "Planned": {
+      "groups": ["statusWord"],
+      "en": {
+        "singular": "Planned"
+      },
+      "de": {
+        "singular": "Geplant"
+      },
+      "deSource": "approved",
+      "definition": "A purchase that is not ordered yet.",
+      "doNotUse": [],
+      "formerly": []
+    },
+    "Planned cost": {
+      "groups": ["supportingNoun"],
+      "en": {
+        "singular": "Planned cost"
+      },
+      "de": {
+        "singular": "Geplante Kosten"
+      },
+      "deSource": "approved",
+      "definition": "The amount you enter on a new task for its first cost line, as an estimate. Not a total: totals are Expected cost.",
+      "doNotUse": [],
+      "formerly": []
+    },
+    "Ordered": {
+      "groups": ["statusWord"],
+      "en": {
+        "singular": "Ordered"
+      },
+      "de": {
+        "singular": "Bestellt"
+      },
+      "deSource": "approved",
+      "definition": "A purchase that is ordered and has no delivery date yet.",
+      "doNotUse": [],
+      "formerly": ["Purchased", "Gekauft"]
+    },
+    "Delivery scheduled": {
+      "groups": ["statusWord"],
+      "en": {
+        "singular": "Delivery scheduled"
+      },
+      "de": {
+        "singular": "Lieferung geplant"
+      },
+      "deSource": "approved",
+      "definition": "A purchase that is ordered and has a delivery date.",
+      "doNotUse": [],
+      "formerly": ["Scheduled"]
+    },
+    "Delivered": {
+      "groups": ["statusWord"],
+      "en": {
+        "singular": "Delivered"
+      },
+      "de": {
+        "singular": "Geliefert"
+      },
+      "deSource": "approved",
+      "definition": "A purchase that has arrived.",
+      "doNotUse": [],
+      "formerly": ["Arrived", "Angekommen"]
+    },
+    "Upcoming": {
+      "groups": ["statusWord"],
+      "en": {
+        "singular": "Upcoming"
+      },
+      "de": {
+        "singular": "Anstehend"
+      },
+      "deSource": "approved",
+      "definition": "A milestone not reached yet and on time.",
+      "doNotUse": [
+        {
+          "word": "Pending",
+          "locale": "en",
+          "context": "as a milestone status"
+        }
+      ],
+      "formerly": ["Pending"]
+    },
+    "Reached": {
+      "groups": ["statusWord"],
+      "en": {
+        "singular": "Reached"
+      },
+      "de": {
+        "singular": "Erreicht"
+      },
+      "deSource": "approved",
+      "definition": "A milestone that has been reached.",
+      "doNotUse": [],
+      "formerly": []
+    },
+    "Eligible": {
+      "groups": ["statusWord"],
+      "en": {
+        "singular": "Eligible"
+      },
+      "de": {
+        "singular": "Berechtigt"
+      },
+      "deSource": "shipped",
+      "definition": "A grant you qualify for but have not applied for.",
+      "doNotUse": [],
+      "formerly": []
+    },
+    "Applied": {
+      "groups": ["statusWord"],
+      "en": {
+        "singular": "Applied"
+      },
+      "de": {
+        "singular": "Beantragt"
+      },
+      "deSource": "shipped",
+      "definition": "A grant you have applied for.",
+      "doNotUse": [],
+      "formerly": []
+    },
+    "Approved": {
+      "groups": ["statusWord"],
+      "en": {
+        "singular": "Approved"
+      },
+      "de": {
+        "singular": "Genehmigt"
+      },
+      "deSource": "shipped",
+      "definition": "A grant the programme has approved.",
+      "doNotUse": [],
+      "formerly": []
+    },
+    "Received": {
+      "groups": ["statusWord", "figureWord"],
+      "en": {
+        "singular": "Received"
+      },
+      "de": {
+        "singular": "Erhalten"
+      },
+      "deSource": "shipped",
+      "definition": "A grant whose payout has arrived (the end marker; no amount is tracked).",
+      "doNotUse": [],
+      "formerly": []
+    },
+    "Rejected": {
+      "groups": ["statusWord"],
+      "en": {
+        "singular": "Rejected"
+      },
+      "de": {
+        "singular": "Abgelehnt"
+      },
+      "deSource": "shipped",
+      "definition": "A grant the programme has turned down.",
+      "doNotUse": [],
+      "formerly": []
+    },
+    "Active": {
+      "groups": ["statusWord"],
+      "en": {
+        "singular": "Active"
+      },
+      "de": {
+        "singular": "Aktiv"
+      },
+      "deSource": "approved",
+      "definition": "A funding source you can still allocate costs to.",
+      "doNotUse": [],
+      "formerly": []
+    },
+    "Used up": {
+      "groups": ["statusWord"],
+      "en": {
+        "singular": "Used up"
+      },
+      "de": {
+        "singular": "Ausgeschöpft"
+      },
+      "deSource": "approved",
+      "definition": "A funding source with nothing left to allocate.",
+      "doNotUse": [],
+      "formerly": ["Exhausted"]
+    },
+    "Closed": {
+      "groups": ["statusWord"],
+      "en": {
+        "singular": "Closed"
+      },
+      "de": {
+        "singular": "Geschlossen"
+      },
+      "deSource": "approved",
+      "definition": "A funding source you no longer use.",
+      "doNotUse": [],
+      "formerly": []
+    },
+    "Open": {
+      "groups": ["statusWord"],
+      "en": {
+        "singular": "Open"
+      },
+      "de": {
+        "singular": "Offen"
+      },
+      "deSource": "approved",
+      "definition": "A defect that is not being fixed yet.",
+      "doNotUse": [],
+      "formerly": []
+    },
+    "Being fixed": {
+      "groups": ["statusWord"],
+      "en": {
+        "singular": "Being fixed"
+      },
+      "de": {
+        "singular": "Wird behoben"
+      },
+      "deSource": "approved",
+      "definition": "A defect someone is fixing.",
+      "doNotUse": [],
+      "formerly": []
+    },
+    "Fixed": {
+      "groups": ["statusWord"],
+      "en": {
+        "singular": "Fixed"
+      },
+      "de": {
+        "singular": "Behoben"
+      },
+      "deSource": "approved",
+      "definition": "A defect that has been fixed.",
+      "doNotUse": [],
+      "formerly": ["Resolved"]
+    },
+    "On budget": {
+      "groups": ["statusWord"],
+      "en": {
+        "singular": "On budget"
+      },
+      "de": {
+        "singular": "Im Rahmen"
+      },
+      "deSource": "approved",
+      "definition": "The verdict when Left to spend is zero or more.",
+      "doNotUse": [],
+      "formerly": []
+    },
+    "Over budget": {
+      "groups": ["statusWord"],
+      "en": {
+        "singular": "Over budget"
+      },
+      "de": {
+        "singular": "Über Budget"
+      },
+      "deSource": "approved",
+      "definition": "The verdict when Left to spend is below zero.",
+      "doNotUse": [
+        {
+          "word": "Tight",
+          "locale": "en",
+          "context": "as a budget verdict"
+        }
+      ],
+      "formerly": []
+    },
+    "Left to spend": {
+      "groups": ["figureWord"],
+      "en": {
+        "singular": "Left to spend"
+      },
+      "de": {
+        "singular": "Noch verfügbar"
+      },
+      "deSource": "approved",
+      "definition": "Funding total and expected grants minus expected cost, shown with its range.",
+      "doNotUse": [
+        {
+          "word": "Remaining",
+          "locale": "en",
+          "context": "bare"
+        }
+      ],
+      "formerly": ["Remaining budget", "Headroom"]
+    },
+    "Funding total": {
+      "groups": ["figureWord"],
+      "en": {
+        "singular": "Funding total"
+      },
+      "de": {
+        "singular": "Finanzierung gesamt"
+      },
+      "deSource": "approved",
+      "definition": "The sum of all active funding sources.",
+      "doNotUse": [],
+      "formerly": ["Available funds"]
+    },
+    "Expected cost": {
+      "groups": ["figureWord"],
+      "en": {
+        "singular": "Expected cost"
+      },
+      "de": {
+        "singular": "Erwartete Kosten"
+      },
+      "deSource": "approved",
+      "definition": "Everything signed or billed, plus open estimates and amounts not yet split.",
+      "doNotUse": [
+        {
+          "word": "Committed",
+          "locale": "en"
+        }
+      ],
+      "formerly": ["Committed", "Cost basis", "Planned cost range"]
+    },
+    "Expected grants": {
+      "groups": ["figureWord"],
+      "en": {
+        "singular": "Expected grants"
+      },
+      "de": {
+        "singular": "Erwartete Förderung"
+      },
+      "deSource": "approved",
+      "definition": "What the approved grants are expected to pay back, from their rates and caps.",
+      "doNotUse": [],
+      "formerly": ["Expected payback"]
+    },
+    "After grants": {
+      "groups": ["figureWord"],
+      "en": {
+        "singular": "After grants"
+      },
+      "de": {
+        "singular": "Nach Förderung"
+      },
+      "deSource": "approved",
+      "definition": "Expected cost minus expected grants.",
+      "doNotUse": [
+        {
+          "word": "Net",
+          "locale": "en",
+          "context": "for after grants"
+        }
+      ],
+      "formerly": ["Net", "Net cost"]
+    },
+    "Still to pay": {
+      "groups": ["figureWord"],
+      "en": {
+        "singular": "Still to pay"
+      },
+      "de": {
+        "singular": "Noch zu zahlen"
+      },
+      "deSource": "approved",
+      "definition": "Invoices and progress payments that are due and not paid yet.",
+      "doNotUse": [
+        {
+          "word": "Outstanding",
+          "locale": "en"
+        }
+      ],
+      "formerly": ["Outstanding balance", "Pending amount"]
+    },
+    "Not yet paid": {
+      "groups": ["figureWord"],
+      "en": {
+        "singular": "Not yet paid"
+      },
+      "de": {
+        "singular": "Noch nicht bezahlt"
+      },
+      "deSource": "approved",
+      "definition": "Expected cost minus what is paid: unpaid invoices plus offers and estimates not invoiced yet.",
+      "doNotUse": [],
+      "formerly": ["Outstanding"]
+    },
+    "Ready to submit": {
+      "groups": ["figureWord"],
+      "en": {
+        "singular": "Ready to submit"
+      },
+      "de": {
+        "singular": "Einreichbar"
+      },
+      "deSource": "approved",
+      "definition": "Paid or due amounts funded by a loan or credit line that no draw-down request includes yet.",
+      "doNotUse": [
+        {
+          "word": "Claimable",
+          "locale": "en"
+        }
+      ],
+      "formerly": ["Claimable"]
+    },
+    "Remaining on offer": {
+      "groups": ["figureWord"],
+      "en": {
+        "singular": "Remaining on offer"
+      },
+      "de": {
+        "singular": "Restbetrag"
+      },
+      "deSource": "approved",
+      "definition": "An offer's amount minus the progress payments made against it.",
+      "doNotUse": [],
+      "formerly": ["Remaining amount"]
+    },
+    "Not yet split": {
+      "groups": ["figureWord"],
+      "en": {
+        "singular": "Not yet split"
+      },
+      "de": {
+        "singular": "Nicht aufgeschlüsselt"
+      },
+      "deSource": "approved",
+      "definition": "The part of an offer or invoice not divided into cost lines yet.",
+      "doNotUse": [],
+      "formerly": []
+    },
+    "Allocated": {
+      "groups": ["figureWord"],
+      "en": {
+        "singular": "Allocated"
+      },
+      "de": {
+        "singular": "Zugeordnet"
+      },
+      "deSource": "approved",
+      "definition": "The cost of the cost lines a funding source pays for.",
+      "doNotUse": [],
+      "formerly": ["Utilized"]
+    },
+    "Unallocated": {
+      "groups": ["figureWord"],
+      "en": {
+        "singular": "Unallocated"
+      },
+      "de": {
+        "singular": "Frei"
+      },
+      "deSource": "approved",
+      "definition": "A funding source's amount minus what is allocated, when that is zero or more.",
+      "doNotUse": [],
+      "formerly": []
+    },
+    "Over-allocated": {
+      "groups": ["figureWord"],
+      "en": {
+        "singular": "Over-allocated"
+      },
+      "de": {
+        "singular": "Überzogen"
+      },
+      "deSource": "approved",
+      "definition": "What is allocated beyond a funding source's amount.",
+      "doNotUse": [],
+      "formerly": ["Overflow"]
+    },
+    "Amount": {
+      "groups": ["figureWord"],
+      "en": {
+        "singular": "Amount"
+      },
+      "de": {
+        "singular": "Betrag"
+      },
+      "deSource": "shipped",
+      "definition": "The record's own amount: an offer, invoice, progress payment or funding source.",
+      "doNotUse": [],
+      "formerly": []
+    },
+    "Eligible costs up to": {
+      "groups": ["figureWord"],
+      "en": {
+        "singular": "Eligible costs up to"
+      },
+      "de": {
+        "singular": "Förderfähig bis"
+      },
+      "deSource": "approved",
+      "definition": "A grant's cap on eligible costs, as in the grant letter.",
+      "doNotUse": [],
+      "formerly": []
+    },
+    "Estimate": {
+      "groups": ["figureWord"],
+      "en": {
+        "singular": "Estimate",
+        "plural": "Estimates"
+      },
+      "de": {
+        "singular": "Schätzung",
+        "plural": "Schätzungen"
+      },
+      "deSource": "approved",
+      "definition": "The planned amount of a cost line that has no offer or invoice yet.",
+      "doNotUse": [],
+      "formerly": []
+    },
+    "Range": {
+      "groups": ["figureWord"],
+      "en": {
+        "singular": "Range"
+      },
+      "de": {
+        "singular": "Spanne",
+        "note": "Decision recorded on #2190 (comment 6090378393); pending owner veto at the P0 checkpoint."
+      },
+      "deSource": "approved",
+      "definition": "The best and the worst case around a money figure.",
+      "doNotUse": [],
+      "formerly": []
+    },
+    "Needs attention": {
+      "groups": ["homeWord"],
+      "en": {
+        "singular": "Needs attention"
+      },
+      "de": {
+        "singular": "Braucht dich"
+      },
+      "deSource": "approved",
+      "definition": "Facts on Home that need a decision or an action from the household.",
+      "doNotUse": [],
+      "formerly": []
+    },
+    "Tidy up": {
+      "groups": ["homeWord"],
+      "en": {
+        "singular": "Tidy up"
+      },
+      "de": {
+        "singular": "Aufräumen"
+      },
+      "deSource": "approved",
+      "definition": "Records on Home with missing or inconsistent details to complete.",
+      "doNotUse": [],
+      "formerly": []
+    },
+    "Due": {
+      "groups": ["statusWord"],
+      "en": {
+        "singular": "Due"
+      },
+      "de": {
+        "singular": "Fällig"
+      },
+      "deSource": "approved",
+      "definition": "A date that has arrived or is coming up, with the item not yet done or overdue.",
+      "doNotUse": [],
+      "formerly": []
+    },
+    "Follow up": {
+      "groups": ["statusWord"],
+      "en": {
+        "singular": "Follow up"
+      },
+      "de": {
+        "singular": "Nachfassen"
+      },
+      "deSource": "approved",
+      "definition": "A waiting item that needs a reminder or a call to the company.",
+      "doNotUse": [],
+      "formerly": []
+    },
+    "On track": {
+      "groups": ["scheduleWord"],
+      "en": {
+        "singular": "On track"
+      },
+      "de": {
+        "singular": "Im Plan"
+      },
+      "deSource": "approved",
+      "definition": "A task or milestone that is still within its planned dates.",
+      "doNotUse": [],
+      "formerly": []
+    },
+    "Warning": {
+      "groups": ["scheduleWord"],
+      "en": {
+        "singular": "Warning"
+      },
+      "de": {
+        "singular": "Warnung"
+      },
+      "deSource": "approved",
+      "definition": "A critical-path item close to its limit, before it is late.",
+      "doNotUse": [],
+      "formerly": []
+    },
+    "Pulse": {
+      "groups": ["homeWord"],
+      "en": {
+        "singular": "Pulse"
+      },
+      "de": {
+        "singular": "Stand",
+        "note": "Home section name only (the money and progress figures). Not a figure word; the figures keep their own canon terms."
+      },
+      "deSource": "approved",
+      "definition": "The Home section that shows the build money and progress figures at a glance.",
+      "doNotUse": [],
+      "formerly": []
+    },
+    "Unfinished log": {
+      "groups": ["diaryType"],
+      "en": {
+        "singular": "Unfinished log"
+      },
+      "de": {
+        "singular": "Unvollständiger Tagebucheintrag",
+        "note": "Kind word of the Needs attention row for an unfinished diary entry only. Draft (Entwurf) stays the canon for draft surfaces."
+      },
+      "deSource": "approved",
+      "definition": "A diary entry that was started on site but not yet finished or saved.",
+      "doNotUse": [],
+      "formerly": []
+    },
+    "This week": {
+      "groups": ["homeWord"],
+      "en": {
+        "singular": "This week"
+      },
+      "de": {
+        "singular": "Diese Woche"
+      },
+      "deSource": "approved",
+      "definition": "What starts, ends or is due in the next days, with a link to the schedule.",
+      "doNotUse": [],
+      "formerly": []
+    },
+    "Not now": {
+      "groups": ["homeWord"],
+      "en": {
+        "singular": "Not now"
+      },
+      "de": {
+        "singular": "Später"
+      },
+      "deSource": "approved",
+      "definition": "Hides a row on Home for 7 days.",
+      "doNotUse": [],
+      "formerly": []
+    },
+    "Status change": {
+      "groups": ["historyEventType"],
+      "en": {
+        "singular": "Status change"
+      },
+      "de": {
+        "singular": "Statusänderung"
+      },
+      "deSource": "approved",
+      "definition": "A record's status changed.",
+      "doNotUse": [],
+      "formerly": []
+    },
+    "Payment": {
+      "groups": ["historyEventType", "tabWord"],
+      "en": {
+        "singular": "Payment",
+        "plural": "Payments"
+      },
+      "de": {
+        "singular": "Zahlung",
+        "plural": "Zahlungen"
+      },
+      "deSource": "approved",
+      "definition": "An invoice or progress payment was paid; as a tab, the payments of a record.",
+      "doNotUse": [],
+      "formerly": []
+    },
+    "Invoice recorded": {
+      "groups": ["historyEventType"],
+      "en": {
+        "singular": "Invoice recorded"
+      },
+      "de": {
+        "singular": "Rechnung erfasst"
+      },
+      "deSource": "approved",
+      "definition": "An invoice was added.",
+      "doNotUse": [],
+      "formerly": []
+    },
+    "Milestone moved": {
+      "groups": ["historyEventType"],
+      "en": {
+        "singular": "Milestone moved"
+      },
+      "de": {
+        "singular": "Meilenstein verschoben"
+      },
+      "deSource": "approved",
+      "definition": "A milestone's projected date changed.",
+      "doNotUse": [],
+      "formerly": []
+    },
+    "Grant status": {
+      "groups": ["historyEventType"],
+      "en": {
+        "singular": "Grant status"
+      },
+      "de": {
+        "singular": "Förderstatus"
+      },
+      "deSource": "approved",
+      "definition": "A grant's status changed.",
+      "doNotUse": [],
+      "formerly": []
+    },
+    "Task status": {
+      "groups": ["historyEventType"],
+      "en": {
+        "singular": "Task status"
+      },
+      "de": {
+        "singular": "Aufgabenstatus",
+        "note": "Approved by the product owner on #2223 (2026-10-19). Composed from the canon Task (Aufgabe) and the statusWord Status; gives the History filter chip and row badge a label distinct from Status change."
+      },
+      "deSource": "approved",
+      "definition": "A task's status changed.",
+      "doNotUse": [],
+      "formerly": []
+    },
+    "Invoice status": {
+      "groups": ["historyEventType"],
+      "en": {
+        "singular": "Invoice status"
+      },
+      "de": {
+        "singular": "Rechnungsstatus",
+        "note": "Approved by the product owner on #2223 (2026-10-19). Composed from the canon Invoice (Rechnung) and the statusWord Status; gives the History filter chip and row badge a label distinct from Status change."
+      },
+      "deSource": "approved",
+      "definition": "An invoice's status changed.",
+      "doNotUse": [],
+      "formerly": []
+    },
+    "Submission": {
+      "groups": ["historyEventType"],
+      "en": {
+        "singular": "Submission"
+      },
+      "de": {
+        "singular": "Einreichung"
+      },
+      "deSource": "approved",
+      "definition": "Amounts were included in a draw-down request.",
+      "doNotUse": [],
+      "formerly": []
+    },
+    "Overview": {
+      "groups": ["tabWord"],
+      "en": {
+        "singular": "Overview"
+      },
+      "de": {
+        "singular": "Übersicht"
+      },
+      "deSource": "shipped",
+      "definition": "The first tab of a detail page: its summary.",
+      "doNotUse": [],
+      "formerly": []
+    },
+    "Timing": {
+      "groups": ["tabWord"],
+      "en": {
+        "singular": "Timing"
+      },
+      "de": {
+        "singular": "Termine"
+      },
+      "deSource": "approved",
+      "definition": "The tab with dates, dependencies and milestones.",
+      "doNotUse": [],
+      "formerly": []
+    },
+    "Work": {
+      "groups": ["tabWord"],
+      "en": {
+        "singular": "Work"
+      },
+      "de": {
+        "singular": "Arbeiten"
+      },
+      "deSource": "approved",
+      "definition": "The tab with the tasks or purchases that belong to a record.",
+      "doNotUse": [],
+      "formerly": []
+    },
+    "Cost": {
+      "groups": ["tabWord"],
+      "en": {
+        "singular": "Cost"
+      },
+      "de": {
+        "singular": "Kosten"
+      },
+      "deSource": "approved",
+      "definition": "The tab with cost lines, offers and invoices.",
+      "doNotUse": [],
+      "formerly": []
+    },
+    "New": {
+      "groups": ["verb"],
+      "en": {
+        "verb": "New"
+      },
+      "de": {
+        "verb": "Neu",
+        "note": "Inflects with the noun: Neue Aufgabe, Neuer Meilenstein, Neues Angebot. Decision recorded on #2190 (comment 6090378393); pending owner veto at the P0 checkpoint."
+      },
+      "deSource": "approved",
+      "definition": "Create a record.",
+      "doNotUse": [],
+      "formerly": []
+    },
+    "Add": {
+      "groups": ["verb"],
+      "en": {
+        "verb": "Add"
+      },
+      "de": {
+        "verb": "Hinzufügen",
+        "note": "In compound labels the verb is lowercase: Rechnung hinzufügen, Kostenposition hinzufügen."
+      },
+      "deSource": "shipped",
+      "definition": "Add a sub-record: a cost line, progress payment, contact person or checklist item.",
+      "doNotUse": [],
+      "formerly": []
+    },
+    "Link": {
+      "groups": ["verb"],
+      "en": {
+        "verb": "Link"
+      },
+      "de": {
+        "verb": "Verknüpfen"
+      },
+      "deSource": "shipped",
+      "definition": "Connect two existing records.",
+      "doNotUse": [],
+      "formerly": []
+    },
+    "Copy link": {
+      "groups": ["verb"],
+      "en": {
+        "verb": "Copy link"
+      },
+      "de": {
+        "verb": "Link kopieren"
+      },
+      "deSource": "approved",
+      "definition": "Copy the address of the current page to the clipboard.",
+      "doNotUse": [],
+      "formerly": []
+    },
+    "Link document": {
+      "groups": ["verb"],
+      "en": {
+        "verb": "Link document"
+      },
+      "de": {
+        "verb": "Dokument verknüpfen"
+      },
+      "deSource": "approved",
+      "definition": "Connect an existing Paperless document to this record.",
+      "doNotUse": [],
+      "formerly": []
+    },
+    "Print": {
+      "groups": ["verb"],
+      "en": {
+        "verb": "Print"
+      },
+      "de": {
+        "verb": "Drucken"
+      },
+      "deSource": "approved",
+      "definition": "Print the page you are on.",
+      "doNotUse": [],
+      "formerly": []
+    },
+    "Unlink": {
+      "groups": ["verb"],
+      "en": {
+        "verb": "Unlink"
+      },
+      "de": {
+        "verb": "Verknüpfung lösen"
+      },
+      "deSource": "approved",
+      "definition": "Disconnect a linked record without deleting it; the opposite of Link.",
+      "doNotUse": [],
+      "formerly": []
+    },
+    "Remove": {
+      "groups": ["verb"],
+      "en": {
+        "verb": "Remove"
+      },
+      "de": {
+        "verb": "Entfernen"
+      },
+      "deSource": "shipped",
+      "definition": "Disconnect a linked record without deleting it.",
+      "doNotUse": [],
+      "formerly": []
+    },
+    "Delete": {
+      "groups": ["verb"],
+      "en": {
+        "verb": "Delete"
+      },
+      "de": {
+        "verb": "Löschen"
+      },
+      "deSource": "shipped",
+      "definition": "Destroy a record.",
+      "doNotUse": [],
+      "formerly": []
+    },
+    "Edit": {
+      "groups": ["verb"],
+      "en": {
+        "verb": "Edit"
+      },
+      "de": {
+        "verb": "Bearbeiten"
+      },
+      "deSource": "shipped",
+      "definition": "Open a section's form.",
+      "doNotUse": [],
+      "formerly": []
+    },
+    "Save": {
+      "groups": ["verb"],
+      "en": {
+        "verb": "Save"
+      },
+      "de": {
+        "verb": "Speichern"
+      },
+      "deSource": "shipped",
+      "definition": "The only commit verb, for every form.",
+      "doNotUse": [],
+      "formerly": []
+    },
+    "Cancel": {
+      "groups": ["verb"],
+      "en": {
+        "verb": "Cancel"
+      },
+      "de": {
+        "verb": "Abbrechen"
+      },
+      "deSource": "shipped",
+      "definition": "Leave a form without saving; it always comes before Save.",
+      "doNotUse": [],
+      "formerly": []
+    },
+    "Log": {
+      "groups": ["verb"],
+      "en": {
+        "verb": "Log"
+      },
+      "de": {
+        "verb": "Erfassen",
+        "note": "Example: Heute erfassen. Decision recorded on #2190 (comment 6090378393); pending owner veto at the P0 checkpoint."
+      },
+      "deSource": "approved",
+      "definition": "Create a diary entry, as in \"Log today\".",
+      "doNotUse": [],
+      "formerly": []
+    },
+    "Mark": {
+      "groups": ["verb"],
+      "en": {
+        "verb": "Mark ‹state›"
+      },
+      "de": {
+        "verb": "Als ‹Zustand› markieren"
+      },
+      "deSource": "shipped",
+      "definition": "Set a state directly: Mark done, Mark paid, Mark reached, Mark delivered, Mark ordered.",
+      "doNotUse": [],
+      "formerly": []
+    },
+    "Start": {
+      "groups": ["verb"],
+      "en": {
+        "verb": "Start"
+      },
+      "de": {
+        "verb": "Starten",
+        "note": "Decision recorded on #2190 (comment 6090378393); pending owner veto at the P0 checkpoint."
+      },
+      "deSource": "approved",
+      "definition": "Begin a task now.",
+      "doNotUse": [],
+      "formerly": []
+    },
+    "Split": {
+      "groups": ["verb"],
+      "en": {
+        "verb": "Split"
+      },
+      "de": {
+        "verb": "aufschlüsseln",
+        "noun": "Aufschlüsselung"
+      },
+      "deSource": "shipped",
+      "definition": "Divide an offer or invoice into cost lines.",
+      "doNotUse": [
+        {
+          "word": "Itemize",
+          "locale": "en"
+        }
+      ],
+      "formerly": ["Itemize", "Itemization"]
+    },
+    "More": {
+      "groups": ["general"],
+      "en": {
+        "singular": "More"
+      },
+      "de": {
+        "singular": "Mehr"
+      },
+      "deSource": "approved",
+      "definition": "The phone and tablet sheet that holds every place not on the bottom bar and your personal settings.",
+      "doNotUse": [],
+      "formerly": []
+    },
+    "Undo": {
+      "groups": ["verb"],
+      "en": {
+        "verb": "Undo"
+      },
+      "de": {
+        "verb": "Rückgängig"
+      },
+      "deSource": "approved",
+      "definition": "Reverse the last change while its undo window is still open.",
+      "doNotUse": [],
+      "formerly": []
+    },
+    "Today": {
+      "groups": ["general"],
+      "en": {
+        "singular": "Today"
+      },
+      "de": {
+        "singular": "Heute"
+      },
+      "deSource": "approved",
+      "definition": "The current date, offered as a one-tap choice when setting a date.",
+      "doNotUse": [],
+      "formerly": []
+    },
+    "Discard": {
+      "groups": ["verb"],
+      "en": {
+        "verb": "Discard"
+      },
+      "de": {
+        "verb": "Verwerfen"
+      },
+      "deSource": "approved",
+      "definition": "Throw away unsaved changes or a draft.",
+      "doNotUse": [],
+      "formerly": []
+    },
+    "Keep editing": {
+      "groups": ["verb"],
+      "en": {
+        "verb": "Keep editing"
+      },
+      "de": {
+        "verb": "Weiter bearbeiten"
+      },
+      "deSource": "approved",
+      "definition": "Close a discard prompt and return to the open form.",
+      "doNotUse": [],
+      "formerly": []
+    },
+    "Pick a date": {
+      "groups": ["verb"],
+      "en": {
+        "verb": "Pick a date"
+      },
+      "de": {
+        "verb": "Datum wählen"
+      },
+      "deSource": "approved",
+      "definition": "Open a date control to choose when a status change happened.",
+      "doNotUse": [],
+      "formerly": []
+    },
+    "Calendar & contacts sync": {
+      "groups": ["view"],
+      "en": {
+        "singular": "Calendar & contacts sync"
+      },
+      "de": {
+        "singular": "Kalender- & Kontaktsynchronisierung"
+      },
+      "deSource": "approved",
+      "definition": "Connects your calendar and contacts apps to the project with a personal token.",
+      "doNotUse": [],
+      "formerly": ["DAV access"]
+    },
+    "Sign-in method": {
+      "groups": ["general"],
+      "en": {
+        "singular": "Sign-in method"
+      },
+      "de": {
+        "singular": "Anmeldeart"
+      },
+      "deSource": "approved",
+      "definition": "How you sign in: with email and password, single sign-on, or both.",
+      "doNotUse": [],
+      "formerly": ["Authentication"]
+    },
+    "Single sign-on": {
+      "groups": ["general"],
+      "en": {
+        "singular": "Single sign-on",
+        "sentence": "single sign-on"
+      },
+      "de": {
+        "singular": "Single Sign-on",
+        "sentence": "Single Sign-on"
+      },
+      "deSource": "approved",
+      "definition": "Signing in through an outside login service instead of a password here.",
+      "doNotUse": [],
+      "formerly": ["OIDC", "SSO"]
+    },
+    "Offered": {
+      "groups": ["statusWord"],
+      "en": { "singular": "Offered" },
+      "de": { "singular": "Angeboten" },
+      "deSource": "approved",
+      "definition": "A cost line linked to an offer.",
+      "doNotUse": [],
+      "formerly": []
+    },
+    "Invoiced": {
+      "groups": ["statusWord"],
+      "en": { "singular": "Invoiced" },
+      "de": { "singular": "Berechnet" },
+      "deSource": "approved",
+      "definition": "A cost line linked to an invoice that is not paid yet.",
+      "doNotUse": [],
+      "formerly": []
+    },
+    "Net": {
+      "groups": ["general"],
+      "en": { "singular": "Net" },
+      "de": { "singular": "Netto" },
+      "deSource": "approved",
+      "definition": "An amount without VAT; a cost line entered net gets VAT added.",
+      "doNotUse": [],
+      "formerly": []
+    },
+    "Gross": {
+      "groups": ["general"],
+      "en": { "singular": "Gross" },
+      "de": { "singular": "Brutto" },
+      "deSource": "approved",
+      "definition": "An amount including VAT.",
+      "doNotUse": [],
+      "formerly": []
+    },
+    "Basis": {
+      "groups": ["general"],
+      "en": { "singular": "Basis" },
+      "de": { "singular": "Grundlage" },
+      "deSource": "approved",
+      "definition": "What a cost line's amount rests on: own estimate, professional estimate, offer or invoice; it sets the estimate range.",
+      "doNotUse": [],
+      "formerly": ["Confidence"]
+    },
+    "Entered as": {
+      "groups": ["general"],
+      "en": { "singular": "Entered as" },
+      "de": { "singular": "Erfasst als" },
+      "deSource": "approved",
+      "definition": "Whether a cost line's prices were entered net or gross.",
+      "doNotUse": [],
+      "formerly": []
+    },
+    "Own estimate": {
+      "groups": ["general"],
+      "en": { "singular": "Own estimate" },
+      "de": { "singular": "Eigene Schätzung" },
+      "deSource": "approved",
+      "definition": "A cost line amount you worked out yourself.",
+      "doNotUse": [],
+      "formerly": []
+    },
+    "Professional estimate": {
+      "groups": ["general"],
+      "en": { "singular": "Professional estimate" },
+      "de": { "singular": "Fachschätzung" },
+      "deSource": "approved",
+      "definition": "A cost line amount from a tradesperson's or expert's estimate, before an offer.",
+      "doNotUse": [],
+      "formerly": ["Pro estimate"]
     }
   }
 }

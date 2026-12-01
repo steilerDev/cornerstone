@@ -30,6 +30,35 @@
   border-top-color: var(--color-bg-inverse);
 }
 
+.alignEnd {
+  left: auto;
+  right: 0;
+  transform: none;
+}
+
+.alignEnd::after {
+  left: auto;
+  right: var(--spacing-3);
+  transform: none;
+}
+
 .visible {
   opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tooltip {
+    transition: none;
+  }
+}
+
+.multiline {
+  white-space: normal;
+  width: max-content;
+  max-width: min(20rem, calc(100vw - 2 * var(--spacing-4)));
+}
+
+/* WCAG 1.4.13 hoverable: the open bubble keeps the hover (it is a descendant of the wrapper). */
+.multiline.visible {
+  pointer-events: auto;
 }

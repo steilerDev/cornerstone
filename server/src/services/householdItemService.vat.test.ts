@@ -1,6 +1,6 @@
 /**
  * VAT-rate regression tests for householdItemService: planned totals, percentage subsidy
- * reduction, filterMeta planned-cost min/max and the plannedCostMin/Max list filters all use the
+ * reduction, the plannedCostMin/Max list filters all use the
  * VAT-effective planned amount (net lines, includes_vat = 0, are grossed up by 1 + vatRate).
  * Net 100 -> 120 at vatRate=0.2, 119 at 0.19.
  */
@@ -63,7 +63,14 @@ describe('householdItemService — configured VAT rate', () => {
     return item.id;
   }
 
-  function linkPercentageSubsidy(itemId: string, percent: number): void {
+  function linkPercentageSubsidy(
+    itemId: string,
+    percent: number,
+    opts: {
+      status?: 'eligible' | 'applied' | 'approved' | 'received';
+      cap?: number | null;
+    } = {},
+  ): void {
     const id = `sp-hi-vat-${++counter}`;
     const now = new Date().toISOString();
     db.insert(schema.subsidyPrograms)
@@ -72,7 +79,8 @@ describe('householdItemService — configured VAT rate', () => {
         name: `Subsidy ${id}`,
         reductionType: 'percentage',
         reductionValue: percent,
-        applicationStatus: 'eligible',
+        applicationStatus: opts.status ?? 'approved', // rule: only approved/received grants are counted (eligible/applied are not)
+        maximumAmount: opts.cap ?? null,
         createdAt: now,
         updatedAt: now,
       })
@@ -89,7 +97,7 @@ describe('householdItemService — configured VAT rate', () => {
     it('list summary totalPlannedAmount and budgetSummary.totalPlanned are VAT-effective', () => {
       createItem('Net sofa', false);
 
-      const { items } = householdItemService.listHouseholdItems(db, {}, vatRate);
+      const { items } = householdItemService.listHouseholdItemRows(db, {}, { vatRate });
 
       expect(items[0]!.totalPlannedAmount).toBeCloseTo(gross, 5);
       expect(items[0]!.budgetSummary.totalPlanned).toBeCloseTo(gross, 5);
@@ -99,44 +107,43 @@ describe('householdItemService — configured VAT rate', () => {
       const id = createItem('Net sofa', false);
       linkPercentageSubsidy(id, 10);
 
-      const { items } = householdItemService.listHouseholdItems(db, {}, vatRate);
+      const { items } = householdItemService.listHouseholdItemRows(db, {}, { vatRate });
 
       expect(items[0]!.budgetSummary.subsidyReduction).toBeCloseTo(gross * 0.1, 5);
       expect(items[0]!.budgetSummary.netCost).toBeCloseTo(gross * 0.9, 5);
     });
 
-    it('getHouseholdItemById detail carries the same VAT-effective planned total', () => {
+    it('getHouseholdItemPageDetail detail carries the same VAT-effective planned total', () => {
       const id = createItem('Net sofa', false);
 
-      const detail = householdItemService.getHouseholdItemById(db, id, vatRate);
+      const detail = householdItemService.getHouseholdItemPageDetail(db, id, { vatRate: vatRate });
 
       expect(detail.totalPlannedAmount).toBeCloseTo(gross, 5);
     });
 
-    it('filterMeta.plannedCost min/max are VAT-effective (net 100 and gross 100)', () => {
+    it('list rows carry VAT-effective planned totals (net 100 and gross 100)', () => {
       createItem('Net sofa', false);
       createItem('Gross table', true);
 
-      const { filterMeta } = householdItemService.listHouseholdItems(db, {}, vatRate);
+      const { items } = householdItemService.listHouseholdItemRows(db, {}, { vatRate });
 
-      expect(filterMeta.plannedCost).toBeDefined();
-      const plannedCost = filterMeta.plannedCost!;
-      expect(plannedCost.min).toBeCloseTo(100, 5);
-      expect(plannedCost.max).toBeCloseTo(gross, 5);
+      const planned = items.map((i) => i.totalPlannedAmount).sort((x, y) => x - y);
+      expect(planned[0]).toBeCloseTo(100, 5);
+      expect(planned[1]).toBeCloseTo(gross, 5);
     });
 
     it('plannedCostMin includes the net item exactly at the boundary and excludes just above it', () => {
       createItem('Net sofa', false);
 
-      const atBoundary = householdItemService.listHouseholdItems(
+      const atBoundary = householdItemService.listHouseholdItemRows(
         db,
         { plannedCostMin: gross },
-        vatRate,
+        { vatRate },
       );
-      const above = householdItemService.listHouseholdItems(
+      const above = householdItemService.listHouseholdItemRows(
         db,
         { plannedCostMin: gross + 0.01 },
-        vatRate,
+        { vatRate },
       );
 
       expect(atBoundary.items).toHaveLength(1);
@@ -146,15 +153,15 @@ describe('householdItemService — configured VAT rate', () => {
     it('plannedCostMax includes the net item exactly at the boundary and excludes just below it', () => {
       createItem('Net sofa', false);
 
-      const atBoundary = householdItemService.listHouseholdItems(
+      const atBoundary = householdItemService.listHouseholdItemRows(
         db,
         { plannedCostMax: gross },
-        vatRate,
+        { vatRate },
       );
-      const below = householdItemService.listHouseholdItems(
+      const below = householdItemService.listHouseholdItemRows(
         db,
         { plannedCostMax: gross - 0.01 },
-        vatRate,
+        { vatRate },
       );
 
       expect(atBoundary.items).toHaveLength(1);
@@ -166,20 +173,22 @@ describe('householdItemService — configured VAT rate', () => {
     createItem('Net sofa', false);
 
     expect(
-      householdItemService.listHouseholdItems(db, { plannedCostMin: 110 }, 0.2).items,
+      householdItemService.listHouseholdItemRows(db, { plannedCostMin: 110 }, { vatRate: 0.2 })
+        .items,
     ).toHaveLength(1);
     expect(
-      householdItemService.listHouseholdItems(db, { plannedCostMin: 110 }, 0.05).items,
+      householdItemService.listHouseholdItemRows(db, { plannedCostMin: 110 }, { vatRate: 0.05 })
+        .items,
     ).toHaveLength(0);
   });
 
   it('a gross-stored item (includesVat=true) is unaffected by the rate in totals and filters', () => {
     createItem('Gross table', true);
 
-    const { items } = householdItemService.listHouseholdItems(
+    const { items } = householdItemService.listHouseholdItemRows(
       db,
       { plannedCostMin: 100, plannedCostMax: 100 },
-      0.2,
+      { vatRate: 0.2 },
     );
 
     expect(items).toHaveLength(1);
@@ -198,5 +207,53 @@ describe('householdItemService — configured VAT rate', () => {
     const created = householdItemService.createHouseholdItem(db, userId, { name: 'Empty' }, 0.2);
 
     expect(created.totalPlannedAmount).toBe(0);
+  });
+  describe('subsidyReduction is the counted expected grant share (ADR-039, #2228)', () => {
+    it.each(['eligible', 'applied'] as const)(
+      'does not count a %s grant (rule: only approved/received are counted)',
+      (status) => {
+        const id = createItem('Gross table', true);
+        linkPercentageSubsidy(id, 10, { status });
+
+        const { items } = householdItemService.listHouseholdItemRows(db, {}, { vatRate: 0.19 });
+
+        expect(items[0]!.budgetSummary.subsidyReduction).toBe(0);
+        expect(items[0]!.budgetSummary.netCost).toBe(100);
+      },
+    );
+
+    it('counts a received grant on the item', () => {
+      const id = createItem('Gross table', true);
+      linkPercentageSubsidy(id, 10, { status: 'received' });
+
+      const { items } = householdItemService.listHouseholdItemRows(db, {}, { vatRate: 0.19 });
+
+      expect(items[0]!.budgetSummary.subsidyReduction).toBe(10);
+      expect(items[0]!.budgetSummary.netCost).toBe(90);
+    });
+
+    it('applies the eligible-costs cap (rule: cap applies to items)', () => {
+      const id = createItem('Gross table', true);
+      linkPercentageSubsidy(id, 10, { cap: 50 });
+
+      const detail = householdItemService.getHouseholdItemPageDetail(db, id, { vatRate: 0.19 });
+
+      // 10% of min(100, 50) = 5, not 10
+      expect(detail.budgetSummary.subsidyReduction).toBe(5);
+      expect(detail.budgetSummary.netCost).toBe(95);
+    });
+
+    it('is 0 for an item without any grant, in the list and in the detail', () => {
+      const id = createItem('Plain item', true);
+
+      expect(
+        householdItemService.listHouseholdItemRows(db, {}, { vatRate: 0.19 }).items[0]!
+          .budgetSummary.subsidyReduction,
+      ).toBe(0);
+      expect(
+        householdItemService.getHouseholdItemPageDetail(db, id, { vatRate: 0.19 }).budgetSummary
+          .subsidyReduction,
+      ).toBe(0);
+    });
   });
 });

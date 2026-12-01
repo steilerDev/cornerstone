@@ -2,423 +2,533 @@
  * @jest-environment jsdom
  */
 import { jest, describe, it, expect, beforeEach } from '@jest/globals';
-import { render, screen, waitFor, fireEvent } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { ToastProvider } from '../../components/Toast/ToastContext.js';
-import { WORK_ITEM_STATUSES } from '@cornerstone/shared';
-
-import type { WorkItemSummary } from '@cornerstone/shared';
-import type * as WorkItemsApiTypes from '../../lib/workItemsApi.js';
-import type * as UsersApiTypes from '../../lib/usersApi.js';
-import type * as VendorsApiTypes from '../../lib/vendorsApi.js';
-import type * as WorkItemsPageTypes from './WorkItemsPage.js';
-import type * as PreferencesApiTypes from '../../lib/preferencesApi.js';
+import { ToastList } from '../../components/Toast/Toast.js';
+import { ApiClientError } from '../../lib/apiClient.js';
+import { notifyObjectCreated } from '../../lib/objectCreatedEvents.js';
+import { makeSearchCompanies } from '../../test/companySearchMock.js';
 import { findDuplicateTestIds } from '../../test/findDuplicateTestIds.js';
-import { ApiClientError, NetworkError } from '../../lib/apiClient.js';
-import enErrors from '../../i18n/en/errors.json';
-import enCommon from '../../i18n/en/common.json';
-import enWorkItems from '../../i18n/en/workItems.json';
+import { KITCHEN, makeTaskResponse, makeTaskRow } from '../../test/taskListFixtures.js';
+import { ShortcutRegistryProvider } from '../../hooks/shortcutRegistry.js';
+import type * as WorkItemsApiTypes from '../../lib/workItemsApi.js';
+import type * as StatusChangeApiTypes from '../../lib/statusChangeApi.js';
+import type * as UsersApiTypes from '../../lib/usersApi.js';
+import type * as MilestonesApiTypes from '../../lib/milestonesApi.js';
+import type * as VendorsApiTypes from '../../lib/vendorsApi.js';
+import type * as DeleteImpactApiTypes from '../../lib/deleteImpactApi.js';
+import type * as PageModule from './WorkItemsPage.js';
 
-// ─── Module-scope mock functions ─────────────────────────────────────────────
-
-const mockListWorkItems = jest.fn<typeof WorkItemsApiTypes.listWorkItems>();
+const mockListWorkItemRows = jest.fn<typeof WorkItemsApiTypes.listWorkItemRows>();
 const mockDeleteWorkItem = jest.fn<typeof WorkItemsApiTypes.deleteWorkItem>();
+const mockUpdateWorkItem = jest.fn<typeof WorkItemsApiTypes.updateWorkItem>();
+const mockChangeStatus = jest.fn<typeof StatusChangeApiTypes.changeWorkItemStatus>();
 const mockListUsers = jest.fn<typeof UsersApiTypes.listUsers>();
+const mockListMilestones = jest.fn<typeof MilestonesApiTypes.listMilestones>();
 const mockFetchVendors = jest.fn<typeof VendorsApiTypes.fetchVendors>();
+const mockFetchVendor = jest.fn<typeof VendorsApiTypes.fetchVendor>();
+const mockFetchDeleteImpact = jest.fn<typeof DeleteImpactApiTypes.fetchDeleteImpact>();
 
 jest.unstable_mockModule('../../lib/workItemsApi.js', () => ({
-  listWorkItems: mockListWorkItems,
+  listWorkItemRows: mockListWorkItemRows,
+  listWorkItems: jest.fn(),
+  getWorkItem: jest.fn(),
+  createWorkItem: jest.fn(),
   deleteWorkItem: mockDeleteWorkItem,
+  updateWorkItem: mockUpdateWorkItem,
 }));
-
-jest.unstable_mockModule('../../lib/usersApi.js', () => ({
-  listUsers: mockListUsers,
+jest.unstable_mockModule('../../lib/statusChangeApi.js', () => ({
+  changeWorkItemStatus: mockChangeStatus,
+  workItemStatusBody: (to: string, date: string | null) => ({ status: to, date }),
 }));
-
+jest.unstable_mockModule('../../lib/undoApi.js', () => ({
+  undoChange: jest.fn(() => Promise.resolve({})),
+}));
+jest.unstable_mockModule('../../lib/usersApi.js', () => ({ listUsers: mockListUsers }));
+jest.unstable_mockModule('../../lib/milestonesApi.js', () => ({
+  listMilestones: mockListMilestones,
+}));
 jest.unstable_mockModule('../../lib/vendorsApi.js', () => ({
   fetchVendors: mockFetchVendors,
+  searchCompanies: makeSearchCompanies(mockFetchVendors),
+  fetchVendor: mockFetchVendor,
+  createVendor: jest.fn(),
+  updateVendor: jest.fn(),
+  deleteVendor: jest.fn(),
 }));
-
-// ─── preferencesApi mock — DataTable calls useColumnPreferences -> listPreferences ──
-
-const mockListPreferences = jest
-  .fn<typeof PreferencesApiTypes.listPreferences>()
-  .mockResolvedValue([]);
-jest.unstable_mockModule('../../lib/preferencesApi.js', () => ({
-  listPreferences: mockListPreferences,
-  upsertPreference: jest
-    .fn<typeof PreferencesApiTypes.upsertPreference>()
-    .mockResolvedValue({ key: '', value: '', updatedAt: '' }),
-  deletePreference: jest
-    .fn<typeof PreferencesApiTypes.deletePreference>()
-    .mockResolvedValue(undefined),
+jest.unstable_mockModule('../../lib/deleteImpactApi.js', () => ({
+  fetchDeleteImpact: mockFetchDeleteImpact,
 }));
-
-// ─── useTableState mock — prevents infinite useEffect re-renders ─────────────
-
-const stableFilters = new Map<string, { value: string }>();
-jest.unstable_mockModule('../../hooks/useTableState.js', () => ({
-  useTableState: () => ({
-    tableState: {
-      search: '',
-      filters: stableFilters,
-      sortBy: null,
-      sortDir: null,
-      page: 1,
-      pageSize: 25,
-    },
-    searchInput: '',
-    setSearch: jest.fn(),
-    toApiParams: jest.fn(() => ({})),
-    setFilter: jest.fn(),
+jest.unstable_mockModule('../../hooks/useAreas.js', () => ({
+  useAreas: () => ({
+    areas: [],
+    isLoading: false,
+    error: null,
+    refetch: jest.fn(),
+    createArea: jest.fn(),
+    updateArea: jest.fn(),
+    deleteArea: jest.fn(),
   }),
 }));
-
-// ─── useAreas mock ────────────────────────────────────────────────────────────
-// WorkItemsPage uses useAreas() for the area filter column enumOptions.
-
-const mockUseAreas = jest.fn(() => ({
-  areas: [],
-  isLoading: false,
-  error: null,
-  refetch: jest.fn(),
-  createArea: jest.fn(),
-  updateArea: jest.fn(),
-  deleteArea: jest.fn(),
+jest.unstable_mockModule('../../contexts/LocaleContext.js', () => ({
+  useLocale: jest.fn(() => ({
+    locale: 'en' as const,
+    resolvedLocale: 'en' as const,
+    vatRate: 0.19,
+    currency: 'EUR',
+    setLocale: jest.fn(),
+    syncWithServer: jest.fn(),
+  })),
+  LocaleProvider: ({ children }: { children: React.ReactNode }) => children,
 }));
 
-jest.unstable_mockModule('../../hooks/useAreas.js', () => ({
-  useAreas: mockUseAreas,
-}));
+let WorkItemsPage: typeof PageModule.WorkItemsPage;
 
-// ─── Formatters mock — WorkItemsPage uses useFormatters() ────────────────────
+const LATE = makeTaskRow({
+  id: 'wi-late',
+  title: 'Pour the slab',
+  status: 'in_progress',
+  timeWindow: 'late',
+  isLate: true,
+  lateDays: 3,
+  isCritical: true,
+  area: KITCHEN,
+  startDate: '2026-05-01',
+  endDate: '2026-05-10',
+  actualStartDate: '2026-05-01',
+  projectedEndDate: '2026-05-13',
+  holdsUp: { count: 2, startingWithin14Days: 1 },
+});
+const SOON = makeTaskRow({
+  id: 'wi-soon',
+  title: 'Frame the walls',
+  timeWindow: 'this_week',
+  expectedCost: 1200,
+  waitsFor: { id: 'wi-late', title: 'Pour the slab', more: 1 },
+  assignedVendor: { id: 'v-1', name: 'Example Carpentry Co' } as never,
+});
+const NEXT = makeTaskRow({
+  id: 'wi-next',
+  title: 'Hang the doors',
+  timeWindow: 'next_two_weeks',
+  assignedUser: { id: 'u-1', displayName: 'Sam Example' } as never,
+});
+const DONE = makeTaskRow({
+  id: 'wi-done',
+  title: 'Dig the trench',
+  status: 'completed',
+  timeWindow: 'done',
+  endDate: '2026-04-02',
+  startDate: '2026-04-01',
+});
+const ALL = [LATE, SOON, NEXT, DONE];
 
-jest.unstable_mockModule('../../lib/formatters.js', () => {
-  const fmtDate = (d: string | null | undefined, fallback = '—') => {
-    if (!d) return fallback;
-    const [year, month, day] = d.slice(0, 10).split('-').map(Number);
-    if (!year || !month || !day) return fallback;
-    return new Date(year, month - 1, day).toLocaleDateString('en-US', {
-      year: 'numeric',
-      month: 'short',
-      day: 'numeric',
-    });
-  };
-  return {
-    formatDate: fmtDate,
-    useFormatters: () => ({ formatDate: fmtDate }),
-  };
+function LocationProbe() {
+  const location = useLocation();
+  return <div data-testid="location">{location.pathname + location.search}</div>;
+}
+
+function renderPage(url = '/project/work-items') {
+  return render(
+    <ToastProvider>
+      <ToastList />
+      <ShortcutRegistryProvider>
+        <MemoryRouter initialEntries={[url]}>
+          <Routes>
+            <Route path="/project/work-items" element={<WorkItemsPage />} />
+            <Route path="*" element={<div>Elsewhere</div>} />
+          </Routes>
+          <LocationProbe />
+        </MemoryRouter>
+      </ShortcutRegistryProvider>
+    </ToastProvider>,
+  );
+}
+
+async function loaded() {
+  await waitFor(() => expect(screen.queryByLabelText('Loading the list')).not.toBeInTheDocument());
+}
+
+/** The list's one status region (the toast list has its own). */
+const statusRegion = () =>
+  screen.getAllByRole('status').find((el) => el.hasAttribute('aria-atomic')) as HTMLElement;
+
+const heading = () => screen.getByRole('heading', { level: 1 });
+const location = () => screen.getByTestId('location').textContent;
+
+beforeEach(async () => {
+  if (!WorkItemsPage) ({ WorkItemsPage } = await import('./WorkItemsPage.js'));
+  window.sessionStorage.clear();
+  mockListWorkItemRows.mockReset();
+  mockListWorkItemRows.mockResolvedValue(makeTaskResponse(ALL));
+  mockDeleteWorkItem.mockReset();
+  mockUpdateWorkItem.mockReset();
+  mockUpdateWorkItem.mockResolvedValue({} as never);
+  mockChangeStatus.mockReset();
+  mockChangeStatus.mockResolvedValue({ record: {} as never, undo: null });
+  mockListUsers.mockReset();
+  mockListUsers.mockResolvedValue({ users: [] } as never);
+  mockListMilestones.mockReset();
+  mockListMilestones.mockResolvedValue([]);
+  mockFetchVendors.mockReset();
+  mockFetchVendors.mockResolvedValue({
+    vendors: [],
+    pagination: { page: 1, pageSize: 50, totalItems: 0, totalPages: 0 },
+  });
+  mockFetchVendor.mockReset();
+  mockFetchVendor.mockRejectedValue(new ApiClientError(404, { code: 'NOT_FOUND', message: 'x' }));
+  mockFetchDeleteImpact.mockReset();
+  mockFetchDeleteImpact.mockResolvedValue({ entityType: 'work_item', id: 'wi-1', effects: [] });
 });
 
-// ─── Shared fixture builders ──────────────────────────────────────────────────
+describe('states', () => {
+  it('shows the skeleton, then the rows', async () => {
+    renderPage();
+    expect(screen.getByLabelText('Loading the list')).toBeInTheDocument();
+    await loaded();
+    expect(screen.getByTestId('tasks-row-wi-soon')).toBeInTheDocument();
+  });
 
-function makeWorkItemSummary(overrides: Partial<WorkItemSummary> = {}): WorkItemSummary {
-  return {
-    id: 'wi-1',
-    title: 'Lay Foundation',
-    status: 'not_started',
-    startDate: null,
-    endDate: null,
-    durationDays: null,
-    actualStartDate: null,
-    actualEndDate: null,
-    assignedUser: null,
-    assignedVendor: null,
-    area: null,
-    budgetLineCount: 0,
-    createdAt: '2024-01-01T00:00:00Z',
-    updatedAt: '2024-01-01T00:00:00Z',
-    ...overrides,
-  };
-}
+  it('shows the load failure with Retry', async () => {
+    mockListWorkItemRows.mockRejectedValueOnce(new Error('boom'));
+    renderPage();
+    expect(await screen.findByText("Couldn't load the tasks.")).toBeInTheDocument();
+    await userEvent.click(screen.getByTestId('tasks-retry'));
+    await loaded();
+    expect(screen.getByTestId('tasks-row-wi-late')).toBeInTheDocument();
+  });
 
-function makeListResponse(items: WorkItemSummary[]) {
-  return {
-    items,
-    filterMeta: {},
-    pagination: {
+  it('shows the empty state with the New task action', async () => {
+    mockListWorkItemRows.mockResolvedValue(makeTaskResponse([]));
+    renderPage();
+    expect(await screen.findByText('No tasks yet')).toBeInTheDocument();
+    expect(screen.getByText(/Create a task to plan its dates/)).toBeInTheDocument();
+  });
+
+  it('shows the no-match state when a search finds nothing', async () => {
+    mockListWorkItemRows.mockResolvedValue(makeTaskResponse([], { scopeTotal: 4 }));
+    renderPage('/project/work-items?q=zzz');
+    expect(await screen.findByText('No tasks match.')).toBeInTheDocument();
+  });
+});
+
+describe('heading and chips', () => {
+  it('shows no count while nothing is filtered, even after loading', async () => {
+    renderPage();
+    await loaded();
+    expect(heading()).toHaveTextContent(/^Tasks$/);
+  });
+
+  it('a chip alone is not a filter: still no count, and the chip is sent as status', async () => {
+    renderPage('/project/work-items?status=in_progress');
+    await loaded();
+    expect(heading()).toHaveTextContent(/^Tasks$/);
+    expect(mockListWorkItemRows.mock.calls[0]![0]).toMatchObject({
+      status: 'in_progress',
+      group: 'time',
+    });
+  });
+
+  it('a search shows "(n of m)" with the chip scope total', async () => {
+    mockListWorkItemRows.mockResolvedValue(makeTaskResponse([SOON], { scopeTotal: 4 }));
+    renderPage('/project/work-items?q=frame');
+    await loaded();
+    expect(heading()).toHaveTextContent('Tasks (1 of 4)');
+  });
+
+  it('offers a chip per status and sends the sort, search and filters of the URL', async () => {
+    renderPage('/project/work-items?q=frame&sortBy=expected_cost&sortOrder=desc&areaId=area-1');
+    await loaded();
+    expect(screen.getByTestId('tasks-chip-not_started')).toHaveTextContent('Not started');
+    expect(screen.getByTestId('tasks-chip-in_progress')).toHaveTextContent('In progress');
+    expect(screen.getByTestId('tasks-chip-completed')).toHaveTextContent('Done');
+    expect(mockListWorkItemRows.mock.calls[0]![0]).toMatchObject({
+      q: 'frame',
+      sortBy: 'expected_cost',
+      sortOrder: 'desc',
+      areaId: 'area-1',
+      group: 'time',
       page: 1,
-      pageSize: 25,
-      totalItems: items.length,
-      totalPages: 1,
-    },
-  };
-}
-
-// ─── Test suite ───────────────────────────────────────────────────────────────
-
-describe('WorkItemsPage', () => {
-  let WorkItemsPageModule: typeof WorkItemsPageTypes;
-
-  beforeEach(async () => {
-    mockListWorkItems.mockReset();
-    mockDeleteWorkItem.mockReset();
-    mockListUsers.mockReset();
-    mockFetchVendors.mockReset();
-    mockListPreferences.mockReset();
-    mockListPreferences.mockResolvedValue([]);
-    mockUseAreas.mockReset();
-
-    if (!WorkItemsPageModule) {
-      WorkItemsPageModule = await import('./WorkItemsPage.js');
-    }
-
-    // Default: empty users + vendors so secondary API calls resolve quickly
-    mockListUsers.mockResolvedValue({ users: [] });
-    mockFetchVendors.mockResolvedValue({
-      vendors: [],
-      pagination: { page: 1, pageSize: 100, totalItems: 0, totalPages: 0 },
-    });
-
-    // Default useAreas: no areas
-    mockUseAreas.mockReturnValue({
-      areas: [],
-      isLoading: false,
-      error: null,
-      refetch: jest.fn(),
-      createArea: jest.fn(),
-      updateArea: jest.fn(),
-      deleteArea: jest.fn(),
+      pageSize: 100,
     });
   });
+});
 
-  function renderPage() {
-    return render(
-      <ToastProvider>
-        <MemoryRouter initialEntries={['/project/work-items']}>
-          <WorkItemsPageModule.WorkItemsPage />
-        </MemoryRouter>
-      </ToastProvider>,
+describe('groups', () => {
+  it('groups by time with the Late badge, counts, and Done collapsed (AC10)', async () => {
+    renderPage();
+    await loaded();
+    const late = screen.getByTestId('tasks-group-toggle-late');
+    expect(within(late).getByText('Late')).toBeInTheDocument();
+    expect(late).toHaveAttribute('aria-expanded', 'true');
+    expect(late).toHaveTextContent('(1)');
+    expect(screen.getByTestId('tasks-group-toggle-this_week')).toHaveTextContent('This week');
+    expect(screen.getByTestId('tasks-group-toggle-next_two_weeks')).toHaveTextContent(
+      'Next 2 weeks',
     );
-  }
+    const done = screen.getByTestId('tasks-group-toggle-done');
+    expect(done).toHaveTextContent('Done');
+    expect(done).toHaveAttribute('aria-expanded', 'false');
+    await userEvent.click(done);
+    expect(done).toHaveAttribute('aria-expanded', 'true');
+  });
 
-  // ── Breadcrumb rendering: work item with ancestors ────────────────────────
-
-  describe('breadcrumb in title cell', () => {
-    it('shows ancestor name and area name in title cell when area has ancestors', async () => {
-      const item = makeWorkItemSummary({
-        area: {
-          id: 'a1',
-          name: 'Kitchen',
-          color: null,
-          ancestors: [{ id: 'a0', name: 'Ground Floor', color: null }],
-        },
-      });
-      mockListWorkItems.mockResolvedValue(makeListResponse([item]));
-
-      renderPage();
-
-      // DataTable renders both table and mobile card — use getAllByText and verify at least one match
-      await waitFor(() => {
-        expect(screen.getAllByText('Ground Floor \u203a Kitchen').length).toBeGreaterThanOrEqual(1);
-      });
-    });
-
-    it.each(WORK_ITEM_STATUSES)(
-      'renders the translated status badge label for %s',
-      async (status) => {
-        const label =
-          enWorkItems.create.fields.statusOptions[
-            { not_started: 'notStarted', in_progress: 'inProgress', completed: 'completed' }[
-              status
-            ] as 'notStarted' | 'inProgress' | 'completed'
-          ];
-        mockListWorkItems.mockResolvedValue(makeListResponse([makeWorkItemSummary({ status })]));
-
-        renderPage();
-
-        await waitFor(() => {
-          expect(screen.getAllByText(label).length).toBeGreaterThanOrEqual(1);
-        });
-      },
+  it('groups by area with No area last, and by company and status', async () => {
+    renderPage('/project/work-items?group=area');
+    await loaded();
+    const toggles = screen
+      .getAllByTestId(/^tasks-group-toggle-(?!mobile)/)
+      .map((el) => el.getAttribute('data-testid'));
+    expect(toggles).toEqual(['tasks-group-toggle-area-kitchen', 'tasks-group-toggle-__none__']);
+    expect(screen.getByTestId('tasks-group-toggle-area-kitchen')).toHaveTextContent(
+      'House › Ground floor › Kitchen',
     );
-
-    it('status filter lists WORK_ITEM_STATUSES in order with translated labels', async () => {
-      mockListWorkItems.mockResolvedValue(makeListResponse([makeWorkItemSummary()]));
-      renderPage();
-      fireEvent.click((await screen.findAllByRole('button', { name: /filter by status/i }))[0]!);
-
-      const dialog = await screen.findByRole('dialog', { name: /filter by status/i });
-      const rows = Array.from(dialog.querySelectorAll('label')).map((label) => [
-        label.querySelector('input')?.id,
-        label.querySelector('span')?.textContent,
-      ]);
-
-      expect(rows).toEqual(
-        WORK_ITEM_STATUSES.map((status) => [
-          `enum-${status}`,
-          {
-            not_started: enWorkItems.create.fields.statusOptions.notStarted,
-            in_progress: enWorkItems.create.fields.statusOptions.inProgress,
-            completed: enWorkItems.create.fields.statusOptions.completed,
-          }[status],
-        ]),
-      );
-    });
-
-    it('shows just the area name when area has no ancestors', async () => {
-      const item = makeWorkItemSummary({
-        area: {
-          id: 'a1',
-          name: 'Garage',
-          color: null,
-          ancestors: [],
-        },
-      });
-      mockListWorkItems.mockResolvedValue(makeListResponse([item]));
-
-      renderPage();
-
-      await waitFor(() => {
-        expect(screen.getAllByText('Garage').length).toBeGreaterThanOrEqual(1);
-      });
-    });
-
-    it('shows "No area" text when area is null', async () => {
-      const item = makeWorkItemSummary({ area: null });
-      mockListWorkItems.mockResolvedValue(makeListResponse([item]));
-
-      renderPage();
-
-      await waitFor(() => {
-        expect(screen.getAllByText('No area').length).toBeGreaterThanOrEqual(1);
-      });
-    });
-
-    it('work item title link is present alongside the area breadcrumb', async () => {
-      const item = makeWorkItemSummary({
-        title: 'Install Tiles',
-        area: {
-          id: 'a1',
-          name: 'Bathroom',
-          color: null,
-          ancestors: [{ id: 'a0', name: 'First Floor', color: null }],
-        },
-      });
-      mockListWorkItems.mockResolvedValue(makeListResponse([item]));
-
-      renderPage();
-
-      await waitFor(() => {
-        expect(screen.getAllByText('Install Tiles').length).toBeGreaterThanOrEqual(1);
-      });
-
-      // Both title link and breadcrumb text should appear
-      expect(screen.getAllByText('First Floor \u203a Bathroom').length).toBeGreaterThanOrEqual(1);
-    });
   });
 
-  // ── Multiple items — each gets its own breadcrumb ─────────────────────────
-
-  describe('DataTable dual-mount testids (#2069)', () => {
-    it('keeps every data-testid unique with the table and mobile cards mounted together, even with a row menu open', async () => {
-      const items = [
-        makeWorkItemSummary({ id: 'wi-1', title: 'Item A' }),
-        makeWorkItemSummary({ id: 'wi-2', title: 'Item B' }),
-      ];
-      mockListWorkItems.mockResolvedValue(makeListResponse(items));
-
-      const { container } = renderPage();
-
-      await waitFor(() => {
-        expect(screen.getByTestId('wi-menu-button-wi-1')).toBeInTheDocument();
-      });
-      expect(screen.getByTestId('wi-menu-button-mobile-wi-1')).toBeInTheDocument();
-
-      fireEvent.click(screen.getByTestId('wi-menu-button-wi-1'));
-
-      expect(screen.getByTestId('wi-view-wi-1')).toBeInTheDocument();
-      expect(findDuplicateTestIds(container)).toEqual([]);
-    });
+  it('groups by company with No company last', async () => {
+    renderPage('/project/work-items?group=company');
+    await loaded();
+    expect(screen.getByTestId('tasks-group-toggle-v-1')).toHaveTextContent('Example Carpentry Co');
+    expect(screen.getByTestId('tasks-group-toggle-__none__')).toHaveTextContent('No company');
   });
 
-  describe('multiple work items with different area states', () => {
-    it('renders breadcrumb per item independently', async () => {
-      const items = [
-        makeWorkItemSummary({
-          id: 'wi-1',
-          title: 'Item A',
-          area: { id: 'a1', name: 'Living Room', color: null, ancestors: [] },
-        }),
-        makeWorkItemSummary({
-          id: 'wi-2',
-          title: 'Item B',
-          area: null,
-        }),
-      ];
-      mockListWorkItems.mockResolvedValue(makeListResponse(items));
+  it('groups by status in status order', async () => {
+    renderPage('/project/work-items?group=status');
+    await loaded();
+    expect(screen.getByTestId('tasks-group-toggle-in_progress')).toHaveTextContent('In progress');
+    expect(screen.getByTestId('tasks-group-toggle-not_started')).toHaveTextContent('Not started');
+    expect(screen.getByTestId('tasks-group-toggle-completed')).toHaveAttribute(
+      'aria-expanded',
+      'false',
+    );
+  });
+});
 
-      renderPage();
-
-      await waitFor(() => {
-        expect(screen.getAllByText('Item A').length).toBeGreaterThanOrEqual(1);
-      });
-
-      expect(screen.getAllByText('Living Room').length).toBeGreaterThanOrEqual(1);
-      // "No area" should appear for Item B
-      expect(screen.getAllByText('No area').length).toBeGreaterThanOrEqual(1);
-    });
+describe('rows', () => {
+  it('shows the title link, area link, dates, who, cost and relations', async () => {
+    renderPage();
+    await loaded();
+    const late = screen.getByTestId('tasks-row-wi-late');
+    expect(within(late).getByTestId('tasks-title-wi-late')).toHaveAttribute(
+      'href',
+      '/project/work-items/wi-late',
+    );
+    expect(within(late).getByTestId('tasks-area-wi-late')).toHaveTextContent(
+      'House › Ground floor › Kitchen',
+    );
+    expect(within(late).getByTestId('tasks-critical-wi-late')).toBeInTheDocument();
+    expect(within(late).getByTestId('tasks-holds-up-wi-late')).toHaveTextContent(
+      'Holds up 2 tasks',
+    );
+    const soon = screen.getByTestId('tasks-row-wi-soon');
+    expect(soon).toHaveTextContent('€1,200.00');
+    expect(soon).toHaveTextContent('Example Carpentry Co');
+    expect(within(soon).getByTestId('tasks-waits-for-wi-soon')).toHaveTextContent('Pour the slab');
+    expect(soon).toHaveTextContent('+1');
+    expect(screen.getByTestId('tasks-row-wi-next')).toHaveTextContent('Sam Example');
   });
 
-  // ── #2129: translated errors, never raw server text ───────────────────────
+  it('has no duplicate test ids with the menus open', async () => {
+    const { container } = renderPage();
+    await loaded();
+    await userEvent.click(screen.getByTestId('tasks-row-menu-wi-soon'));
+    expect(findDuplicateTestIds(container)).toEqual([]);
+  });
 
-  describe('translated errors (#2129)', () => {
-    it('list failure with ApiClientError shows the code copy, never the server text', async () => {
-      mockListWorkItems.mockRejectedValue(
-        new ApiClientError(500, { code: 'INTERNAL_ERROR', message: 'RAW-SERVER-SENTINEL' }),
-      );
-      renderPage();
-      expect(await screen.findByText(enErrors.INTERNAL_ERROR)).toBeInTheDocument();
-      expect(screen.queryByText(/RAW-SERVER-SENTINEL/)).toBeNull();
+  // D-08 (#2195): the status badge carries the shared Badge class for its status, never a dead
+  // badge-<status> class.
+  it.each([
+    ['not_started', 'Not started', 'notStarted', SOON],
+    ['in_progress', 'In progress', 'inProgress', LATE],
+    ['completed', 'Done', 'completed', DONE],
+  ])('D-08: the %s badge carries the shared Badge status class', async (_s, label, key, row) => {
+    renderPage();
+    await loaded();
+    const badge = screen.getByTestId(`tasks-status-${row.id}`);
+    expect(badge).toHaveTextContent(label);
+    expect(badge.className).toContain(key);
+    expect(badge.className).not.toContain('badge-');
+  });
+});
+
+describe('row commands', () => {
+  it('Start asks for a date and moves the task, refreshing only that row', async () => {
+    renderPage();
+    await loaded();
+    mockListWorkItemRows.mockClear();
+    mockListWorkItemRows
+      .mockResolvedValueOnce(
+        makeTaskResponse([{ ...SOON, status: 'in_progress', timeWindow: 'this_week' }]),
+      )
+      .mockResolvedValueOnce(makeTaskResponse(ALL));
+    await userEvent.click(screen.getByTestId('tasks-command-wi-soon'));
+    await userEvent.click(await screen.findByTestId('tasks-command-wi-soon-date-today'));
+    await waitFor(() => expect(mockChangeStatus).toHaveBeenCalledTimes(1));
+    expect(mockChangeStatus.mock.calls[0]![0]).toBe('wi-soon');
+    await waitFor(() =>
+      expect(screen.getByTestId('tasks-status-wi-soon')).toHaveTextContent('In progress'),
+    );
+    expect(mockListWorkItemRows.mock.calls[0]![0]).toMatchObject({ ids: ['wi-soon'] });
+    await waitFor(() =>
+      expect(statusRegion()).toHaveTextContent('Frame the walls started. Late now 1.'),
+    );
+  });
+
+  it('a done task has Reopen in its menu and no command', async () => {
+    renderPage();
+    await loaded();
+    await userEvent.click(screen.getByTestId('tasks-group-toggle-done'));
+    expect(screen.queryByTestId('tasks-command-wi-done')).toBeNull();
+    await userEvent.click(screen.getByTestId('tasks-row-menu-wi-done'));
+    await userEvent.click(await screen.findByTestId('tasks-reopen-wi-done'));
+    await waitFor(() => expect(mockChangeStatus).toHaveBeenCalled());
+    expect(mockChangeStatus.mock.calls[0]![0]).toBe('wi-done');
+  });
+});
+
+describe('delete', () => {
+  it('confirms, deletes and refreshes the row away', async () => {
+    mockDeleteWorkItem.mockResolvedValue(undefined as never);
+    renderPage();
+    await loaded();
+    await userEvent.click(screen.getByTestId('tasks-row-menu-wi-soon'));
+    await userEvent.click(await screen.findByTestId('tasks-delete-wi-soon'));
+    const dialog = await screen.findByRole('alertdialog');
+    expect(dialog).toHaveTextContent('Frame the walls');
+    mockListWorkItemRows
+      .mockResolvedValueOnce(makeTaskResponse([]))
+      .mockResolvedValueOnce(makeTaskResponse([LATE, NEXT, DONE]));
+    await userEvent.click(within(dialog).getByRole('button', { name: /^delete$/i }));
+    await waitFor(() => expect(screen.queryByTestId('tasks-row-wi-soon')).toBeNull());
+    expect(mockDeleteWorkItem).toHaveBeenCalledWith('wi-soon');
+    await waitFor(() => expect(heading()).toHaveFocus());
+  });
+
+  // AC1 (#2257): the dialog is "Delete <title>?" with the server's counts, identical to the Task
+  // page's dialog (WorkItemDetailPage.test.tsx asserts the same shape for the same impact).
+  it('titles the dialog "Delete <title>?" and lists the server counts for that task', async () => {
+    mockFetchDeleteImpact.mockResolvedValue({
+      entityType: 'work_item',
+      id: 'wi-soon',
+      effects: [
+        { kind: 'subtasks', count: 1 },
+        { kind: 'notes', count: 1 },
+        { kind: 'photos', count: 0 },
+      ],
     });
+    renderPage();
+    await loaded();
+    await userEvent.click(screen.getByTestId('tasks-row-menu-wi-soon'));
+    await userEvent.click(await screen.findByTestId('tasks-delete-wi-soon'));
 
-    it('list failure with NetworkError shows the network copy', async () => {
-      mockListWorkItems.mockRejectedValue(new NetworkError('RAW-LOCAL', new Error('cause')));
-      renderPage();
-      expect(await screen.findByText(enCommon.requestErrors.network)).toBeInTheDocument();
-      expect(screen.queryByText(/RAW-LOCAL/)).toBeNull();
-    });
+    expect(
+      await screen.findByRole('alertdialog', { name: 'Delete Frame the walls?' }),
+    ).toBeInTheDocument();
+    expect(mockFetchDeleteImpact).toHaveBeenCalledWith('work_item', 'wi-soon');
+    const items = await screen.findByTestId('work-item-list-delete-consequences');
+    expect(
+      within(items)
+        .getAllByRole('listitem')
+        .map((li) => li.textContent),
+    ).toEqual(['Checklist items deleted with it: 1', 'Notes deleted with it: 1']);
+  });
 
-    it('list failure with a plain Error shows the loadFailed fallback', async () => {
-      mockListWorkItems.mockRejectedValue(new Error('RAW-LOCAL'));
-      renderPage();
-      expect(await screen.findByText(enWorkItems.list.errors.loadFailed)).toBeInTheDocument();
-      expect(screen.queryByText(/RAW-LOCAL/)).toBeNull();
-    });
+  it('names an untitled task "Untitled task", as the Task page does', async () => {
+    mockListWorkItemRows.mockResolvedValue(
+      makeTaskResponse([makeTaskRow({ id: 'wi-blank', title: '   ', timeWindow: 'this_week' })]),
+    );
+    renderPage();
+    await loaded();
+    await userEvent.click(screen.getByTestId('tasks-row-menu-wi-blank'));
+    await userEvent.click(await screen.findByTestId('tasks-delete-wi-blank'));
 
-    async function deleteWith(rejection: unknown) {
-      mockListWorkItems.mockResolvedValue(
-        makeListResponse([makeWorkItemSummary({ id: 'wi-1', title: 'Lay Foundation' })]),
-      );
-      mockDeleteWorkItem.mockRejectedValue(rejection);
-      renderPage();
-      await waitFor(() => expect(screen.getByTestId('wi-menu-button-wi-1')).toBeInTheDocument());
-      fireEvent.click(screen.getByTestId('wi-menu-button-wi-1'));
-      fireEvent.click(screen.getByTestId('wi-delete-wi-1'));
-      const confirm = await screen.findByRole('button', {
-        name: enWorkItems.list.deleteModal.deleteLabel,
-      });
-      fireEvent.click(confirm);
-      return screen.findByRole('alert');
-    }
+    expect(
+      await screen.findByRole('alertdialog', { name: 'Delete Untitled task?' }),
+    ).toBeInTheDocument();
+  });
 
-    it('delete failure with ApiClientError shows the code copy, never the server text', async () => {
-      const alert = await deleteWith(
-        new ApiClientError(409, { code: 'CONFLICT', message: 'RAW-SERVER-SENTINEL' }),
-      );
-      expect(alert).toHaveTextContent(enErrors.CONFLICT);
-      expect(alert).not.toHaveTextContent('RAW-SERVER-SENTINEL');
-    });
+  it('keeps the dialog and shows the error when the delete fails', async () => {
+    mockDeleteWorkItem.mockRejectedValue(
+      new ApiClientError(409, { code: 'CONFLICT', message: 'x' }),
+    );
+    renderPage();
+    await loaded();
+    await userEvent.click(screen.getByTestId('tasks-row-menu-wi-soon'));
+    await userEvent.click(await screen.findByTestId('tasks-delete-wi-soon'));
+    const dialog = await screen.findByRole('alertdialog');
+    await userEvent.click(within(dialog).getByRole('button', { name: /^delete$/i }));
+    await waitFor(() => expect(within(dialog).getByRole('alert')).toBeInTheDocument());
+    expect(screen.getByTestId('tasks-row-wi-soon')).toBeInTheDocument();
+  });
+});
 
-    it('delete failure with NetworkError shows the network copy', async () => {
-      const alert = await deleteWith(new NetworkError('RAW-LOCAL', new Error('cause')));
-      expect(alert).toHaveTextContent(enCommon.requestErrors.network);
-    });
+describe('bulk', () => {
+  it('sets the status of the selected tasks and announces the result', async () => {
+    renderPage();
+    await loaded();
+    await userEvent.click(screen.getByTestId('tasks-select-wi-soon'));
+    await userEvent.click(screen.getByTestId('tasks-select-wi-next'));
+    await userEvent.click(await screen.findByTestId('tasks-bulk-status'));
+    await userEvent.click(await screen.findByTestId('tasks-bulk-status-in_progress'));
+    await waitFor(() => expect(mockUpdateWorkItem).toHaveBeenCalledTimes(2));
+    expect(mockUpdateWorkItem).toHaveBeenCalledWith('wi-soon', { status: 'in_progress' });
+    await waitFor(() => expect(statusRegion()).toHaveTextContent('2 of 2 updated.'));
+    await waitFor(() => expect(screen.queryByTestId('tasks-selection-bar')).toBeNull());
+  });
 
-    it('delete failure with a plain Error shows the deleteFailed fallback (not the modal title)', async () => {
-      const alert = await deleteWith(new Error('RAW-LOCAL'));
-      expect(alert).toHaveTextContent(enWorkItems.list.errors.deleteFailed);
-      expect(alert).not.toHaveTextContent('RAW-LOCAL');
-    });
+  it('a partial failure keeps the selection and shows the banner until the query changes', async () => {
+    mockUpdateWorkItem.mockImplementation((id) =>
+      id === 'wi-next' ? Promise.reject(new Error('boom')) : Promise.resolve({} as never),
+    );
+    renderPage();
+    await loaded();
+    await userEvent.click(screen.getByTestId('tasks-select-wi-soon'));
+    await userEvent.click(screen.getByTestId('tasks-select-wi-next'));
+    await userEvent.click(await screen.findByTestId('tasks-bulk-status'));
+    await userEvent.click(await screen.findByTestId('tasks-bulk-status-in_progress'));
+    expect(await screen.findByTestId('tasks-bulk-error')).toHaveTextContent(
+      "1 of 2 updated. The others couldn't be changed.",
+    );
+    expect(screen.getByTestId('tasks-selection-bar')).toBeInTheDocument();
+    await userEvent.type(screen.getByRole('searchbox'), 'x');
+    await waitFor(() => expect(screen.queryByTestId('tasks-bulk-error')).toBeNull());
+  });
+});
+
+describe('shortcut and create', () => {
+  it('the New task button opens the create dialog route', async () => {
+    renderPage();
+    await loaded();
+    await userEvent.click(screen.getByTestId('new-work-item-button'));
+    expect(location()).toContain('/project/work-items/new');
+  });
+
+  it('the n shortcut does the same', async () => {
+    renderPage();
+    await loaded();
+    await userEvent.keyboard('n');
+    expect(location()).toContain('/project/work-items/new');
+  });
+
+  it('reloads when a task is created elsewhere', async () => {
+    renderPage();
+    await loaded();
+    mockListWorkItemRows.mockClear();
+    act(() => notifyObjectCreated('task'));
+    await waitFor(() => expect(mockListWorkItemRows).toHaveBeenCalled());
+  });
+});
+
+describe('filters', () => {
+  it('opens the Filters panel with Area, Who, Milestone, dates and Cost lines', async () => {
+    renderPage();
+    await loaded();
+    fireEvent.click(screen.getByTestId('tasks-filters-button'));
+    expect(await screen.findByTestId('tasks-filter-member')).toBeInTheDocument();
+    expect(screen.getByTestId('tasks-filter-milestone')).toBeInTheDocument();
+    expect(screen.getByTestId('tasks-filter-startDate-from')).toBeInTheDocument();
+    expect(screen.getByTestId('tasks-filter-budgetLines-min')).toBeInTheDocument();
   });
 });

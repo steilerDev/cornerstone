@@ -32,6 +32,31 @@
   gap: var(--spacing-4);
 }
 
+/* Sender helper (AC6): where the sender comes from, with a new-tab link to Project setup > House */
+.senderHelp {
+  margin: 0;
+  font-size: var(--font-size-sm);
+  color: var(--color-text-secondary);
+}
+
+.senderHelpEmpty {
+  composes: bannerWarning from '../../styles/shared.module.css';
+  color: var(--color-text-primary);
+}
+
+.senderLink {
+  display: inline-block;
+  padding-block: var(--spacing-3);
+  margin-block: calc(-1 * var(--spacing-3));
+  color: var(--color-primary);
+  text-decoration: underline;
+}
+
+.senderLink:focus-visible {
+  outline: none;
+  box-shadow: var(--shadow-focus);
+}
+
 /* Read-only chrome row (date, closing) — label above value, matching EditableField's <label> recipe */
 .readOnlyField {
   display: flex;
@@ -183,31 +208,6 @@
   color: var(--color-danger-text-on-light);
 }
 
-/* Status badge styles */
-.statusPending {
-  composes: badge from '../Badge/Badge.module.css';
-  background-color: var(--color-status-pending-bg);
-  color: var(--color-status-pending-text);
-}
-
-.statusPaid {
-  composes: badge from '../Badge/Badge.module.css';
-  background-color: var(--color-status-paid-bg);
-  color: var(--color-status-paid-text);
-}
-
-.statusClaimed {
-  composes: badge from '../Badge/Badge.module.css';
-  background-color: var(--color-status-claimed-bg);
-  color: var(--color-status-claimed-text);
-}
-
-.statusQuotation {
-  composes: badge from '../Badge/Badge.module.css';
-  background-color: var(--color-status-quotation-bg);
-  color: var(--color-status-quotation-text);
-}
-
 /* Deposit badge and area text */
 .depositBadge {
   composes: attachmentDeposit from '../Badge/Badge.module.css';
@@ -333,4 +333,141 @@
     font-size: var(--font-size-base);
     color: var(--color-text-primary);
   }
+}
+
+/* ---- OverrideField (always-visible input with edited indicator and reset) ---- */
+
+.overrideContainer {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-2);
+}
+
+.overrideContainer label {
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-medium);
+  color: var(--color-text-primary);
+}
+
+.fieldWrapper {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+}
+
+/* Compose shared input/textarea styles and apply override-field-specific styles */
+.field {
+  composes: input from '../../styles/shared.module.css';
+  background-color: var(--color-bg-tertiary);
+  border: 1px solid var(--color-border-control);
+  transition:
+    background-color var(--transition-normal),
+    border-color var(--transition-normal);
+  width: 100%;
+  box-sizing: border-box;
+  padding: var(--spacing-1) var(--spacing-2);
+}
+
+.fieldTextarea {
+  composes: textarea from '../../styles/shared.module.css';
+  background-color: var(--color-bg-tertiary);
+  border: 1px solid var(--color-border-control);
+  transition:
+    background-color var(--transition-normal),
+    border-color var(--transition-normal);
+  width: 100%;
+  box-sizing: border-box;
+  padding: var(--spacing-1) var(--spacing-2);
+}
+
+/* Hover state */
+.field:hover,
+.fieldTextarea:hover {
+  background-color: var(--color-bg-secondary);
+}
+
+/* Focus state */
+.field:focus,
+.fieldTextarea:focus {
+  border-color: var(--color-primary);
+  outline: none;
+}
+
+.field:focus {
+  box-shadow: var(--shadow-focus-subtle);
+}
+
+.fieldTextarea:focus {
+  box-shadow: var(--shadow-focus);
+}
+
+/* Edited indicator dot */
+.editedDot {
+  position: absolute;
+  top: -2px;
+  right: -2px;
+  width: 0.375rem;
+  height: 0.375rem;
+  background-color: var(--color-primary);
+  border-radius: 50%;
+  opacity: 1;
+}
+
+/* Meta row — holds the length counter and/or the reset button beneath the field.
+   No margin-top here: .metaRow is a flex child of .container, which already applies
+   gap: var(--spacing-2) between its children — a child's own margin stacks additively on top
+   of flex gap rather than collapsing into it, so adding one here would double the spacing. */
+.metaRow {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-2);
+}
+
+/* Length counter — flat, informational; no color escalation as the limit approaches */
+.counter {
+  flex: 1;
+  text-align: right;
+  font-size: var(--font-size-xs);
+  color: var(--color-text-muted);
+}
+
+/* Over-limit counter — warning-orange, informational register (not an error) */
+.counterOverLimit {
+  composes: counter;
+  color: var(--color-warning-text-on-light);
+}
+
+/* Reset button */
+.resetButton {
+  flex-shrink: 0;
+  background: none;
+  border: none;
+  padding: var(--spacing-2-5);
+  margin: calc(var(--spacing-2-5) * -1);
+  font-size: var(--font-size-base);
+  line-height: 1;
+  color: var(--color-text-muted);
+  cursor: pointer;
+  border-radius: var(--radius-sm);
+  transition: color var(--transition-fast);
+  min-width: 44px;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  align-self: flex-start;
+}
+
+.resetButton:hover {
+  color: var(--color-text-primary);
+}
+
+.resetButton:focus-visible {
+  outline: none;
+  box-shadow: var(--shadow-focus);
+}
+
+.resetButton svg {
+  width: var(--font-size-lg);
+  height: var(--font-size-lg);
 }

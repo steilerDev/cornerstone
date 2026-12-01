@@ -10,6 +10,8 @@ import type { WorkItemBudgetLine } from './workItemBudget.js';
 import type { AreaSummary } from './area.js';
 import type { TradeSummary } from './trade.js';
 import type { FilterMeta } from './filterMeta.js';
+import type { ItemGrantChip } from './subsidyProgram.js';
+import type { AttentionHoldsUp } from './attention.js';
 
 /**
  * Work item status enum.
@@ -60,9 +62,26 @@ export interface WorkItem {
 }
 
 /**
+ * Read-time schedule projection (contract 4, #2199). startDate/endDate of the host type are the
+ * PLANNED dates (stored, never floored to today); these fields are the forecast.
+ */
+export interface WorkItemScheduleFields {
+  /** Forecast start: equals startDate unless the item is late or held up (or undated). */
+  projectedStartDate: string | null;
+  /** Forecast end: equals endDate unless the item is late or held up (or undated). */
+  projectedEndDate: string | null;
+  /** The today floor moved this item itself (not started and planned start passed, or in progress and planned end passed without an actual end). Never true when completed or undated. */
+  isLate: boolean;
+  /** Days between the planned and forecast date of the late edge (start when not started, end when in progress). Non-null (>= 1) exactly when isLate. */
+  lateDays: number | null;
+  /** Not late itself, but its forecast moved because an unfinished predecessor is late. */
+  isHeldUp: boolean;
+}
+
+/**
  * Work item summary (used in list responses and dependencies).
  */
-export interface WorkItemSummary {
+export interface WorkItemSummary extends WorkItemScheduleFields {
   id: string;
   title: string;
   status: WorkItemStatus;
@@ -77,6 +96,8 @@ export interface WorkItemSummary {
   assignedVendor: VendorSummary | null;
   area: AreaSummary | null;
   budgetLineCount: number;
+  /** Always sent on GET list rows (rejected grants excluded, by name); absent elsewhere. */
+  grants?: ItemGrantChip[];
   createdAt: string;
   updatedAt: string;
 }
@@ -94,7 +115,7 @@ export interface DependencyResponse {
 /**
  * Work item detail (used in single-item responses).
  */
-export interface WorkItemDetail {
+export interface WorkItemDetail extends WorkItemScheduleFields {
   id: string;
   title: string;
   description: string | null;
@@ -166,6 +187,14 @@ export interface UpdateWorkItemRequest {
   areaId?: string | null;
 }
 
+/** Time windows of the Tasks list, in display order. */
+export const TASK_TIME_WINDOWS = ['late', 'this_week', 'next_two_weeks', 'later', 'done'] as const;
+export type TaskTimeWindow = (typeof TASK_TIME_WINDOWS)[number];
+
+/** Server-side groupings of GET /api/work-items. */
+export const WORK_ITEM_LIST_GROUPS = ['time'] as const;
+export type WorkItemListGroup = (typeof WORK_ITEM_LIST_GROUPS)[number];
+
 /**
  * Query parameters for GET /api/work-items (list with filtering, sorting, pagination).
  */
@@ -186,7 +215,22 @@ export interface WorkItemListQuery {
   q?: string;
   budgetLinesMin?: number;
   budgetLinesMax?: number;
-  sortBy?: 'title' | 'status' | 'start_date' | 'end_date' | 'created_at' | 'updated_at';
+  /** YYYY-MM-DD, inclusive, applied to the shown start date (actual ?? forecast). */
+  startDateFrom?: string;
+  /** YYYY-MM-DD, inclusive, applied to the shown start date (actual ?? forecast). */
+  startDateTo?: string;
+  /** YYYY-MM-DD, inclusive, applied to the shown end date (actual ?? forecast). */
+  endDateFrom?: string;
+  /** YYYY-MM-DD, inclusive, applied to the shown end date (actual ?? forecast). */
+  endDateTo?: string;
+  /** Tasks that count toward this milestone (milestone_work_items); unknown id gives no rows. */
+  milestoneId?: number;
+  /** Comma-separated work item ids; narrows rows and pagination only (max 100 usable ids). */
+  ids?: string;
+  /** `time`: rows ordered by time window, with `groupCounts` in the response. */
+  group?: WorkItemListGroup;
+  sortBy?:
+    'title' | 'status' | 'start_date' | 'end_date' | 'created_at' | 'updated_at' | 'expected_cost';
   sortOrder?: 'asc' | 'desc';
 }
 
@@ -197,6 +241,32 @@ export interface WorkItemListResponse {
   items: WorkItemSummary[];
   pagination: PaginationMeta;
   filterMeta?: FilterMeta;
+}
+
+/** The unfinished predecessor a task waits for, plus how many more it waits for. */
+export interface WorkItemWaitsFor {
+  id: string;
+  title: string;
+  more: number;
+}
+
+/** A row of GET /api/work-items (list only; other responses keep WorkItemSummary). */
+export interface WorkItemListRow extends WorkItemSummary {
+  grants: ItemGrantChip[];
+  /** Expected cost in major units; null when the task has no budget lines. */
+  expectedCost: number | null;
+  timeWindow: TaskTimeWindow;
+  isCritical: boolean;
+  waitsFor: WorkItemWaitsFor | null;
+  holdsUp: AttentionHoldsUp | null;
+}
+
+export interface WorkItemListRowsResponse extends WorkItemListResponse {
+  items: WorkItemListRow[];
+  /** Present only with group=time: every window key, rows matching the query (ignores ids). */
+  groupCounts?: Record<TaskTimeWindow, number>;
+  /** Rows matching only `status` (the chip): the heading's "of m". Ignores ids. */
+  scopeTotal: number;
 }
 
 /**
@@ -226,4 +296,24 @@ export interface WorkItemMilestones {
   required: MilestoneSummaryForWorkItem[];
   /** Milestones this work item contributes to (linked milestones). */
   linked: MilestoneSummaryForWorkItem[];
+}
+
+/** Company on the task page: carries the company phone for the strip's Call button (#2248). */
+export interface WorkItemPageVendor extends VendorSummary {
+  phone: string | null;
+}
+
+/**
+ * GET /api/work-items/:id only (#2248): the detail plus the task page's figures, computed by the
+ * same helper as the Tasks list rows (one definition per figure).
+ */
+export interface WorkItemPageDetail extends Omit<WorkItemDetail, 'assignedVendor'> {
+  assignedVendor: WorkItemPageVendor | null;
+  /** Expected cost in major units; null when the task has no cost lines. */
+  expectedCost: number | null;
+  /** Rejected grants excluded, by name (same as list rows). */
+  grants: ItemGrantChip[];
+  waitsFor: WorkItemWaitsFor | null;
+  /** computeHoldsUp; null when completed or count 0. */
+  holdsUp: AttentionHoldsUp | null;
 }

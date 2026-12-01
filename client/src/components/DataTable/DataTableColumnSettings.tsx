@@ -1,13 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useClickOutside } from '../../hooks/useClickOutside.js';
+import { AnchoredPanel } from '../Modal/AnchoredPanel.js';
 import type { ColumnDef } from './DataTable.js';
+import { ColumnSettingsList } from './ColumnSettingsList.js';
 import styles from './DataTable.module.css';
-
-interface DragOverState {
-  index: number;
-  position: 'above' | 'below';
-}
 
 export interface DataTableColumnSettingsProps<T> {
   columns: ColumnDef<T>[];
@@ -20,7 +16,7 @@ export interface DataTableColumnSettingsProps<T> {
 /**
  * Column visibility and ordering settings popover
  * Gear icon + checkbox list with drag-and-drop reordering, desktop-only (hidden on mobile)
- * Uses position:fixed with getBoundingClientRect
+ * The popover is an `AnchoredPanel` (non-modal dialog) anchored to the gear button
  */
 export function DataTableColumnSettings<T>({
   columns,
@@ -31,31 +27,8 @@ export function DataTableColumnSettings<T>({
 }: DataTableColumnSettingsProps<T>) {
   const { t } = useTranslation('common');
   const triggerRef = useRef<HTMLButtonElement>(null);
-  const popoverRef = useRef<HTMLDivElement>(null);
+  const panelId = useId();
   const [isOpen, setIsOpen] = useState(false);
-  const [popoverStyle, setPopoverStyle] = useState<React.CSSProperties>({});
-  const [draggedIndex, setDraggedIndex] = useState<number | null>(null);
-  const [dragOverState, setDragOverState] = useState<DragOverState | null>(null);
-
-  // Close on outside click
-  useClickOutside([popoverRef, triggerRef], () => setIsOpen(false), isOpen);
-
-  // Close on Escape key
-  useEffect(() => {
-    if (!isOpen) return;
-
-    const handleEscape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        setIsOpen(false);
-      }
-    };
-
-    document.addEventListener('keydown', handleEscape);
-
-    return () => {
-      document.removeEventListener('keydown', handleEscape);
-    };
-  }, [isOpen]);
 
   return (
     <>
@@ -63,22 +36,11 @@ export function DataTableColumnSettings<T>({
         ref={triggerRef}
         type="button"
         className={styles.columnSettingsButton}
-        onClick={() => {
-          if (!isOpen && triggerRef.current) {
-            const rect = triggerRef.current.getBoundingClientRect();
-            setPopoverStyle({
-              position: 'fixed',
-              top: `${rect.bottom + 4}px`,
-              right: `${window.innerWidth - rect.right}px`,
-              maxWidth: '250px',
-              zIndex: 1000,
-            });
-          }
-          setIsOpen(!isOpen);
-        }}
+        onClick={() => setIsOpen((open) => !open)}
         aria-label={t('dataTable.columnSettings.ariaLabel')}
         aria-expanded={isOpen}
         aria-haspopup="dialog"
+        aria-controls={panelId}
       >
         <svg
           width="14"
@@ -94,88 +56,32 @@ export function DataTableColumnSettings<T>({
         </svg>
       </button>
 
-      {isOpen && (
-        <div
-          ref={popoverRef}
-          className={styles.columnSettingsPopover}
-          style={popoverStyle}
-          role="dialog"
-          aria-label={t('dataTable.columnSettings.title')}
-        >
-          <div className={styles.columnSettingsContent}>
-            <h3 className={styles.columnSettingsTitle}>{t('dataTable.columnSettings.title')}</h3>
-            <div className={styles.columnCheckboxGroup}>
-              {columns.map((col, index) => (
-                <div
-                  key={col.key}
-                  className={`${styles.columnCheckboxItem} ${draggedIndex === index ? styles.columnCheckboxItemDragging : ''} ${dragOverState?.index === index && dragOverState.position === 'above' ? styles.columnCheckboxItemDropAbove : ''} ${dragOverState?.index === index && dragOverState.position === 'below' ? styles.columnCheckboxItemDropBelow : ''}`}
-                  draggable={index > 0}
-                  onDragStart={(e) => {
-                    e.dataTransfer.effectAllowed = 'move';
-                    setDraggedIndex(index);
-                  }}
-                  onDragOver={(e) => {
-                    e.preventDefault();
-                    e.dataTransfer.dropEffect = 'move';
-                    if (index > 0) {
-                      const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
-                      const position = e.clientY < rect.top + rect.height / 2 ? 'above' : 'below';
-                      setDragOverState({ index, position });
-                    }
-                  }}
-                  onDragLeave={() => setDragOverState(null)}
-                  onDrop={() => {
-                    if (
-                      draggedIndex !== null &&
-                      dragOverState !== null &&
-                      dragOverState.index !== draggedIndex &&
-                      dragOverState.index > 0
-                    ) {
-                      onMoveColumn(draggedIndex, dragOverState.index);
-                    }
-                    setDraggedIndex(null);
-                    setDragOverState(null);
-                  }}
-                  onDragEnd={() => {
-                    setDraggedIndex(null);
-                    setDragOverState(null);
-                  }}
-                >
-                  {index > 0 && (
-                    <button
-                      type="button"
-                      className={styles.columnDragHandle}
-                      aria-label={t('dataTable.columnSettings.dragHandleAriaLabel', {
-                        column: col.label,
-                      })}
-                      tabIndex={-1}
-                    >
-                      ⠿
-                    </button>
-                  )}
-                  <input
-                    type="checkbox"
-                    id={`col-${col.key}`}
-                    checked={visibleColumns.has(col.key)}
-                    onChange={() => onToggleColumn(col.key)}
-                    className={styles.columnCheckbox}
-                  />
-                  <label htmlFor={`col-${col.key}`} className={styles.columnCheckboxLabel}>
-                    {col.label}
-                  </label>
-                </div>
-              ))}
-            </div>
-            <button
-              type="button"
-              className={styles.columnSettingsResetButton}
-              onClick={onResetToDefaults}
-            >
-              {t('dataTable.columnSettings.resetToDefaults')}
-            </button>
-          </div>
+      <AnchoredPanel
+        open={isOpen}
+        anchorRef={triggerRef}
+        role="dialog"
+        id={panelId}
+        ariaLabel={t('dataTable.columnSettings.title')}
+        trapFocus
+        focusFirstOnOpen
+        placement="bottom-end"
+        onDismiss={(reason) => {
+          setIsOpen(false);
+          if (reason === 'escape') triggerRef.current?.focus();
+        }}
+        testId="data-table-column-settings-panel"
+      >
+        <div className={styles.columnSettingsPopover}>
+          <ColumnSettingsList
+            title={t('dataTable.columnSettings.title')}
+            columns={columns}
+            visibleColumns={visibleColumns}
+            onToggleColumn={onToggleColumn}
+            onMoveColumn={onMoveColumn}
+            onResetToDefaults={onResetToDefaults}
+          />
         </div>
-      )}
+      </AnchoredPanel>
     </>
   );
 }

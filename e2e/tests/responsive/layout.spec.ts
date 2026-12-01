@@ -1,5 +1,12 @@
 /**
- * E2E tests for responsive layout behavior (Story #29)
+ * E2E tests for responsive layout behavior (Story #29, shell rewritten in #2207)
+ *
+ * - >= 1024px: sidebar, no bottom bar, no More sheet.
+ * - < 1024px (phones and tablets): no sidebar; a bottom bar with a
+ *   More button that opens a sheet over a backdrop.
+ *
+ * The phone and tablet shell itself (slots, sheet content, title menu) is covered in
+ * navigation/phone-tablet-shell.spec.ts.
  */
 
 import { test, expect } from '../../fixtures/auth.js';
@@ -7,7 +14,7 @@ import { AppShellPage } from '../../pages/AppShellPage.js';
 import { ROUTES } from '../../fixtures/testData.js';
 
 test.describe('Responsive Layout', { tag: '@responsive' }, () => {
-  test('Desktop: sidebar always visible, no hamburger button', async ({ page }) => {
+  test('Desktop: sidebar always visible, no bottom bar', async ({ page }) => {
     const viewport = page.viewportSize();
 
     // Skip this test on mobile/tablet viewports
@@ -20,18 +27,16 @@ test.describe('Responsive Layout', { tag: '@responsive' }, () => {
 
     // Given: User is on dashboard (desktop viewport >= 1024px)
     await page.goto(ROUTES.home);
-    // Wait for React to render the app shell before checking sidebar state
-    await page.locator('#root').waitFor({ state: 'visible', timeout: 15000 });
 
-    // Then: Sidebar should be visible
+    // Then: the sidebar is visible
     await expect(appShell.sidebar).toBeVisible();
 
-    // And: Hamburger menu button should not be visible
-    const menuButton = await appShell.getMenuButton();
-    await expect(menuButton).not.toBeVisible();
+    // And: neither the bottom bar nor the More sheet exist
+    await expect(appShell.bottomBar).toHaveCount(0);
+    await expect(appShell.moreSheet).toHaveCount(0);
   });
 
-  test('Mobile/tablet: sidebar hidden, hamburger visible', async ({ page }) => {
+  test('Mobile/tablet: no sidebar, the bottom bar is the main navigation', async ({ page }) => {
     const viewport = page.viewportSize();
 
     // Skip this test on desktop viewports
@@ -44,19 +49,17 @@ test.describe('Responsive Layout', { tag: '@responsive' }, () => {
 
     // Given: User is on dashboard (mobile/tablet viewport < 1024px)
     await page.goto(ROUTES.home);
-    // Wait for React to render the app shell before checking sidebar state
-    await page.locator('#root').waitFor({ state: 'visible', timeout: 15000 });
 
-    // Then: Sidebar should be initially hidden
-    const isOpen = await appShell.isSidebarOpen();
-    expect(isOpen).toBe(false);
+    // Then: no sidebar is rendered, and the bottom bar is the main navigation
+    await expect(appShell.bottomBar).toBeVisible();
+    await expect(page.locator('aside')).toHaveCount(0);
+    await expect(appShell.nav).toHaveCount(1);
 
-    // And: Hamburger menu button should be visible
-    const menuButton = await appShell.getMenuButton();
-    await expect(menuButton).toBeVisible();
+    // And: the More sheet is closed
+    await expect(appShell.moreSheet).toHaveAttribute('data-open', 'false');
   });
 
-  test('Hamburger opens/closes sidebar', async ({ page }) => {
+  test('More opens and closes the sheet', async ({ page }) => {
     const viewport = page.viewportSize();
 
     // Skip this test on desktop viewports
@@ -67,31 +70,27 @@ test.describe('Responsive Layout', { tag: '@responsive' }, () => {
 
     const appShell = new AppShellPage(page);
 
-    // Given: User is on dashboard (mobile/tablet viewport)
+    // Given: User is on dashboard (mobile/tablet viewport) and the sheet is closed
     await page.goto(ROUTES.home);
-    // Wait for React to render the app shell before checking sidebar state
-    await page.locator('#root').waitFor({ state: 'visible', timeout: 15000 });
+    await expect(appShell.bottomBar).toBeVisible();
+    await expect(appShell.moreSheet).toHaveAttribute('data-open', 'false');
 
-    // And: Sidebar is initially closed
-    let isOpen = await appShell.isSidebarOpen();
-    expect(isOpen).toBe(false);
+    // When: User taps More
+    await appShell.openMoreSheet();
 
-    // When: User clicks hamburger button to open sidebar
-    await appShell.openSidebar();
+    // Then: the sheet is open and is a dialog while open
+    await expect(appShell.moreSheet).toHaveAttribute('data-open', 'true');
+    await expect(appShell.moreSheet).toHaveAttribute('role', 'dialog');
 
-    // Then: Sidebar should be open
-    isOpen = await appShell.isSidebarOpen();
-    expect(isOpen).toBe(true);
+    // When: User closes the sheet
+    await appShell.closeMoreSheet();
 
-    // When: User closes the sidebar
-    await appShell.closeSidebar();
-
-    // Then: Sidebar should be closed
-    isOpen = await appShell.isSidebarOpen();
-    expect(isOpen).toBe(false);
+    // Then: the sheet is closed again and loses its dialog role
+    await expect(appShell.moreSheet).toHaveAttribute('data-open', 'false');
+    await expect(appShell.moreSheet).not.toHaveAttribute('role', 'dialog');
   });
 
-  test('Overlay appears when sidebar open on mobile', async ({ page }) => {
+  test('Backdrop appears while the More sheet is open', async ({ page }) => {
     const viewport = page.viewportSize();
 
     // Skip this test on desktop viewports
@@ -102,36 +101,22 @@ test.describe('Responsive Layout', { tag: '@responsive' }, () => {
 
     const appShell = new AppShellPage(page);
 
-    // Given: User is on dashboard (mobile/tablet viewport)
+    // Given: User is on dashboard (mobile/tablet viewport) and the backdrop is not visible
     await page.goto(ROUTES.home);
-    // Wait for React to render the app shell before checking sidebar state
-    await page.locator('#root').waitFor({ state: 'visible', timeout: 15000 });
+    await expect(appShell.bottomBar).toBeVisible();
+    await expect(appShell.moreSheetBackdrop).toBeHidden();
 
-    // And: Sidebar is initially closed
-    let isOpen = await appShell.isSidebarOpen();
-    expect(isOpen).toBe(false);
+    // When: User opens the sheet
+    await appShell.openMoreSheet();
 
-    // And: Overlay is not visible
-    let overlayVisible = await appShell.isOverlayVisible();
-    expect(overlayVisible).toBe(false);
+    // Then: the backdrop is visible
+    await expect(appShell.moreSheetBackdrop).toBeVisible();
 
-    // When: User opens the sidebar
-    await appShell.openSidebar();
+    // When: User closes the sheet
+    await appShell.closeMoreSheet();
 
-    // Then: Sidebar should be open
-    isOpen = await appShell.isSidebarOpen();
-    expect(isOpen).toBe(true);
-
-    // And: Overlay should be visible
-    overlayVisible = await appShell.isOverlayVisible();
-    expect(overlayVisible).toBe(true);
-
-    // When: User closes the sidebar
-    await appShell.closeSidebar();
-
-    // Then: Overlay should not be visible
-    overlayVisible = await appShell.isOverlayVisible();
-    expect(overlayVisible).toBe(false);
+    // Then: the backdrop is hidden again
+    await expect(appShell.moreSheetBackdrop).toBeHidden();
   });
 
   test('No horizontal scroll on any viewport', async ({ page }) => {

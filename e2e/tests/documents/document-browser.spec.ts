@@ -1,8 +1,8 @@
 /**
  * E2E tests for the Document Browser (Paperless-ngx integration) — EPIC-08
  *
- * The Document Browser is embedded in the LinkedDocumentsSection on detail
- * pages (work items, invoices, household items). Since the E2E environment
+ * The Document Browser is embedded in the Documents panel (picker view of the
+ * "Link document" sheet) on the detail pages (tasks, invoices, purchases) and rows. Since the E2E environment
  * does NOT have a Paperless-ngx instance, these tests use Playwright's
  * page.route() to mock all /api/paperless/* responses at the network level.
  *
@@ -15,7 +15,9 @@
  * 3.  Paperless configured + reachable: tag filter strip renders tags
  * 4.  Paperless configured + reachable: empty search shows "no documents match"
  * 5.  Paperless configured but unreachable: error state with retry button
- * 6.  Paperless not configured: "Not Configured" info state
+ * 6.  Paperless not connected (status turns off after the section loaded): the browser says
+ *     "Paperless is not connected", names no environment variable and, for an admin, links to
+ *     Settings > Integrations > Paperless
  * 7.  Document detail panel opens when a card is clicked
  * 8.  Responsive: document browser renders without horizontal scroll
  *
@@ -30,10 +32,17 @@
 
 import type { Page, Route } from '@playwright/test';
 import { test, expect } from '../../fixtures/auth.js';
-import { createWorkItemViaApi, deleteWorkItemViaApi } from '../../fixtures/apiHelpers.js';
+import {
+  createVendorViaApi,
+  createWorkItemViaApi,
+  deleteVendorViaApi,
+  deleteWorkItemViaApi,
+} from '../../fixtures/apiHelpers.js';
 import { mockPaginatedPaperless } from '../../fixtures/paperlessPaginatedMock.js';
-import { PaperlessPickerModal } from '../../pages/PaperlessPickerModal.js';
-import { InvoicesPage } from '../../pages/InvoicesPage.js';
+import { DocumentsPanel } from '../../pages/DocumentsPanel.js';
+import { WorkItemDetailPage } from '../../pages/WorkItemDetailPage.js';
+import { InvoiceDetailPage } from '../../pages/InvoiceDetailPage.js';
+import { API, ROUTES } from '../../fixtures/testData.js';
 
 // ─── Mock data ──────────────────────────────────────────────────────────────
 
@@ -154,6 +163,17 @@ async function mockPaperlessConfigured(page: Page, documentCount = 3) {
       body: JSON.stringify({ documentLinks: [] }),
     });
   });
+
+  // System-wide linked ids: the picker hides them and, when it has any, words its empty state
+  // "No additional documents available to link." instead of "No documents found.". The real
+  // endpoint reads the shared server, where parallel linking specs create links, so pin it.
+  await page.route('**/api/document-links/linked-ids', async (route: Route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ paperlessDocumentIds: [] }),
+    });
+  });
 }
 
 async function mockPaperlessUnreachable(page: Page) {
@@ -177,6 +197,7 @@ async function mockPaperlessUnreachable(page: Page) {
 async function cleanupPaperlessMocks(page: Page) {
   await page.unroute('**/api/paperless/**');
   await page.unroute('**/api/document-links?*');
+  await page.unroute('**/api/document-links/linked-ids');
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -190,7 +211,7 @@ test.describe(
     // These tests create API data and set up route mocks — allow extra time.
     test.describe.configure({ timeout: 60_000 });
 
-    test('Document cards render in the "Add Document" picker modal', async ({
+    test('Document cards render in the "Link document" picker view', async ({
       page,
       testPrefix,
     }) => {
@@ -205,13 +226,13 @@ test.describe(
         await page.goto(`/project/work-items/${createdId}`);
         await page.getByRole('heading', { level: 1 }).waitFor({ state: 'visible' });
 
-        // Click "+ Add Document" button (it should be enabled with mocked config)
-        const addDocButton = page.getByRole('button', { name: '+ Add Document', exact: true });
-        await expect(addDocButton).toBeEnabled({ timeout: 10000 });
-        await addDocButton.click();
+        // Open the panel and its Link document picker (enabled with mocked config)
+        const docsPanel = new DocumentsPanel(page);
+        await docsPanel.open();
+        await docsPanel.openPicker();
 
         // Picker modal should open
-        const pickerModal = page.getByRole('dialog', { name: 'Add Document' });
+        const pickerModal = docsPanel.dialog;
         await expect(pickerModal).toBeVisible();
 
         // Document cards should render in the grid
@@ -229,7 +250,10 @@ test.describe(
       }
     });
 
-    test('Search input filters documents in the picker modal', async ({ page, testPrefix }) => {
+    test('Search input filters documents in the Link document picker', async ({
+      page,
+      testPrefix,
+    }) => {
       let createdId: string | null = null;
       try {
         createdId = await createWorkItemViaApi(page, {
@@ -241,11 +265,11 @@ test.describe(
         await page.goto(`/project/work-items/${createdId}`);
         await page.getByRole('heading', { level: 1 }).waitFor({ state: 'visible' });
 
-        const addDocButton = page.getByRole('button', { name: '+ Add Document', exact: true });
-        await expect(addDocButton).toBeEnabled({ timeout: 10000 });
-        await addDocButton.click();
+        const docsPanel = new DocumentsPanel(page);
+        await docsPanel.open();
+        await docsPanel.openPicker();
 
-        const pickerModal = page.getByRole('dialog', { name: 'Add Document' });
+        const pickerModal = docsPanel.dialog;
         await expect(pickerModal).toBeVisible();
 
         // Type a search query
@@ -277,11 +301,11 @@ test.describe(
         await page.goto(`/project/work-items/${createdId}`);
         await page.getByRole('heading', { level: 1 }).waitFor({ state: 'visible' });
 
-        const addDocButton = page.getByRole('button', { name: '+ Add Document', exact: true });
-        await expect(addDocButton).toBeEnabled({ timeout: 10000 });
-        await addDocButton.click();
+        const docsPanel = new DocumentsPanel(page);
+        await docsPanel.open();
+        await docsPanel.openPicker();
 
-        const pickerModal = page.getByRole('dialog', { name: 'Add Document' });
+        const pickerModal = docsPanel.dialog;
         await expect(pickerModal).toBeVisible();
 
         // Tag filter group should contain our mock tags
@@ -312,11 +336,11 @@ test.describe(
         await page.goto(`/project/work-items/${createdId}`);
         await page.getByRole('heading', { level: 1 }).waitFor({ state: 'visible' });
 
-        const addDocButton = page.getByRole('button', { name: '+ Add Document', exact: true });
-        await expect(addDocButton).toBeEnabled({ timeout: 10000 });
-        await addDocButton.click();
+        const docsPanel = new DocumentsPanel(page);
+        await docsPanel.open();
+        await docsPanel.openPicker();
 
-        const pickerModal = page.getByRole('dialog', { name: 'Add Document' });
+        const pickerModal = docsPanel.dialog;
         await expect(pickerModal).toBeVisible();
 
         // Should show empty state text
@@ -351,16 +375,16 @@ test.describe(
         await page.goto(`/project/work-items/${createdId}`);
         await page.getByRole('heading', { level: 1 }).waitFor({ state: 'visible' });
 
-        // The "+ Add Document" button should be disabled when status loads as unreachable
+        // Link document stays available when status loads as unreachable
         // because the hook sets configured=true but reachable=false, and the button
         // depends on configured only. Let's check what actually shows.
         // Actually, the button is disabled when !paperlessStatus?.configured || hook.isLoading
         // Since configured=true, the button should be enabled.
-        const addDocButton = page.getByRole('button', { name: '+ Add Document', exact: true });
-        await expect(addDocButton).toBeEnabled({ timeout: 10000 });
-        await addDocButton.click();
+        const docsPanel = new DocumentsPanel(page);
+        await docsPanel.open();
+        await docsPanel.openPicker();
 
-        const pickerModal = page.getByRole('dialog', { name: 'Add Document' });
+        const pickerModal = docsPanel.dialog;
         await expect(pickerModal).toBeVisible();
 
         // DocumentBrowser shows "Paperless-ngx Unreachable" heading
@@ -378,13 +402,77 @@ test.describe(
 );
 
 // ─────────────────────────────────────────────────────────────────────────────
+// Scenario 6: Paperless not connected — info state without setup instructions (#2217)
+// ─────────────────────────────────────────────────────────────────────────────
+
+test.describe('Document Browser — not connected (Scenario 6)', { tag: '@responsive' }, () => {
+  test.describe.configure({ timeout: 60_000 });
+
+  test('The browser names no environment variable and links admins to Integrations', async ({
+    page,
+    testPrefix,
+  }) => {
+    let createdId: string | null = null;
+    try {
+      createdId = await createWorkItemViaApi(page, {
+        title: `${testPrefix} DocBrowser Not Connected Test`,
+      });
+
+      // The panel sees a configured Paperless (so Link document opens the picker); the browser
+      // then asks again and finds it switched off (flipped by the test; the app shell also calls
+      // this endpoint on mount, so call order is not reliable).
+      let off = false;
+      await page.route('**/api/paperless/status', async (route: Route) => {
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify(
+            !off
+              ? MOCK_STATUS_CONFIGURED
+              : {
+                  configured: false,
+                  reachable: false,
+                  error: null,
+                  paperlessUrl: null,
+                  filterTag: null,
+                },
+          ),
+        });
+      });
+
+      await page.goto(`/project/work-items/${createdId}`);
+      const docsPanel = new DocumentsPanel(page);
+      await docsPanel.open();
+      off = true;
+      await docsPanel.openPicker();
+
+      const pickerModal = docsPanel.dialog;
+      await expect(pickerModal.getByText('Paperless is not connected')).toBeVisible();
+      await expect(
+        pickerModal.getByText('Documents come from Paperless, which is not connected right now.'),
+      ).toBeVisible();
+      await expect(pickerModal.getByText(/PAPERLESS_URL|PAPERLESS_API_TOKEN|restart/i)).toHaveCount(
+        0,
+      );
+      await expect(pickerModal.getByTestId('document-browser-integrations-link')).toHaveAttribute(
+        'href',
+        `${ROUTES.integrations}#paperless`,
+      );
+    } finally {
+      await cleanupPaperlessMocks(page);
+      if (createdId) await deleteWorkItemViaApi(page, createdId);
+    }
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
 // Scenario 8: Responsive — no horizontal scroll
 // ─────────────────────────────────────────────────────────────────────────────
 
 test.describe('Document Browser — responsive (Scenario 8)', { tag: '@responsive' }, () => {
   test.describe.configure({ timeout: 60_000 });
 
-  test('Document browser in picker modal renders without horizontal scroll', async ({
+  test('Document browser in the Link document picker renders without horizontal scroll', async ({
     page,
     testPrefix,
   }) => {
@@ -399,11 +487,11 @@ test.describe('Document Browser — responsive (Scenario 8)', { tag: '@responsiv
       await page.goto(`/project/work-items/${createdId}`);
       await page.getByRole('heading', { level: 1 }).waitFor({ state: 'visible' });
 
-      const addDocButton = page.getByRole('button', { name: '+ Add Document', exact: true });
-      await expect(addDocButton).toBeEnabled({ timeout: 10000 });
-      await addDocButton.click();
+      const docsPanel = new DocumentsPanel(page);
+      await docsPanel.open();
+      await docsPanel.openPicker();
 
-      const pickerModal = page.getByRole('dialog', { name: 'Add Document' });
+      const pickerModal = docsPanel.dialog;
       await expect(pickerModal).toBeVisible();
 
       // Wait for documents to load
@@ -426,16 +514,14 @@ test.describe('Document Browser — responsive (Scenario 8)', { tag: '@responsiv
 // Routes are registered on the per-test `page`, so no unroute cleanup is needed.
 // ─────────────────────────────────────────────────────────────────────────────
 
-/** Navigate to a work item, open the "Add Document" picker, and return its POM. */
+/** Navigate to a work item, open the Documents panel's Link document picker, return its POM. */
 async function openAddDocumentPicker(page: Page, workItemId: string) {
-  await page.goto(`/project/work-items/${workItemId}`);
-  await page.getByRole('heading', { level: 1 }).waitFor({ state: 'visible' });
-  const addDocButton = page.getByRole('button', { name: '+ Add Document', exact: true });
-  await expect(addDocButton).toBeEnabled();
-  await addDocButton.click();
-  const picker = new PaperlessPickerModal(page, 'Add Document');
-  await picker.waitForVisible();
-  return picker;
+  await new WorkItemDetailPage(page).goto(workItemId);
+  const docsPanel = new DocumentsPanel(page);
+  await docsPanel.open();
+  await docsPanel.openPicker();
+  await docsPanel.picker.waitForVisible();
+  return docsPanel.picker;
 }
 
 test.describe('Document Browser — infinite scroll (Scenarios 9–14)', { tag: '@responsive' }, () => {
@@ -508,34 +594,41 @@ test.describe('Document Browser — infinite scroll (Scenarios 9–14)', { tag: 
     }
   });
 
-  test('Scenario 11: invoice picker modal loads the second batch on scroll', async ({ page }) => {
+  test('Scenario 11: the Link document picker on an invoice loads the second batch on scroll', async ({
+    page,
+    testPrefix,
+  }) => {
+    // The New invoice dialog no longer hosts the document browser (#2241: it has an inline
+    // document picker); the browser lives in the Documents panel's "Link document" picker.
     const mock = await mockPaginatedPaperless(page, { total: 30 });
-    // Enable auto-itemize so "New Invoice" opens the Paperless picker; keep the real config fields
-    await page.route('**/api/config', async (route: Route) => {
-      const realResp = await route.fetch();
-      const realBody = (await realResp.json()) as Record<string, unknown>;
-      await route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({ ...realBody, autoItemizeEnabled: true }),
+    let vendorId = '';
+    try {
+      vendorId = await createVendorViaApi(page, { name: `${testPrefix} DocBrowser Invoice Co` });
+      const created = await page.request.post(`${API.vendors}/${vendorId}/invoices`, {
+        data: { invoiceNumber: `${testPrefix}-DB11`, amount: 100, date: '2026-01-15' },
       });
-    });
+      expect(created.ok(), 'POST invoice').toBeTruthy();
+      const invoiceId = ((await created.json()) as { invoice: { id: string } }).invoice.id;
+      const detail = new InvoiceDetailPage(page);
+      await detail.goto(invoiceId);
+      await detail.openDocuments();
+      const docsPanel = detail.documents;
+      await docsPanel.openPicker();
+      await docsPanel.picker.waitForVisible();
+      const picker = docsPanel.picker;
+      await picker.waitForDocumentsLoaded();
 
-    const invoicesPage = new InvoicesPage(page);
-    await invoicesPage.goto();
-    await invoicesPage.waitForLoaded();
-    await invoicesPage.clickNewInvoice();
-    const picker = await invoicesPage.waitForPickerModal();
-    await picker.waitForDocumentsLoaded();
+      await expect(picker.documentItems).toHaveCount(25);
+      expect(mock.requestedPages).toEqual([1]);
 
-    await expect(picker.documentItems).toHaveCount(25);
-    expect(mock.requestedPages).toEqual([1]);
+      await picker.scrollToBottom();
 
-    await picker.scrollToBottom();
-
-    await expect(picker.documentItems).toHaveCount(30);
-    await expect(picker.endOfListMessage).toBeVisible();
-    expect(mock.requestedPages).toEqual([1, 2]);
+      await expect(picker.documentItems).toHaveCount(30);
+      await expect(picker.endOfListMessage).toBeVisible();
+      expect(mock.requestedPages).toEqual([1, 2]);
+    } finally {
+      if (vendorId) await deleteVendorViaApi(page, vendorId);
+    }
   });
 
   test('Scenario 12: Load more keeps keyboard focus while loading and hands it to the end-of-list message', async ({

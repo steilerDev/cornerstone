@@ -1,12 +1,12 @@
 import type { Invoice, InvoiceDeposit } from '@cornerstone/shared';
 
 /**
- * Pure helpers for the "Show only open items" view (Story #2046).
+ * Pure helpers for the Invoices list: due flags, open progress payments and ordinals.
  * No React imports — safe to unit test in isolation.
  */
 
 /**
- * Local calendar date as YYYY-MM-DD. Matches InvoiceDepositsSection.tsx's convention.
+ * Local calendar date as YYYY-MM-DD. Matches the convention of the payment dialogs.
  * Built from local date components, not `toISOString()` (UTC, can be a day off near
  * midnight for CET users).
  */
@@ -21,6 +21,26 @@ export function isOverdue(dueDate: string | null, today: string): boolean {
   return dueDate < today;
 }
 
+/** Days ahead of the due date at which a payable is flagged "due soon". */
+export const DUE_SOON_DAYS = 7;
+
+/** Local YYYY-MM-DD `days` after `today` (local-date arithmetic, no UTC shift). */
+function addDaysIso(today: string, days: number): string {
+  const [y, m, d] = today.split('-').map(Number);
+  const date = new Date(y!, m! - 1, d! + days);
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+}
+
+/**
+ * Due-date flag for a payable: 'overdue' (strictly before today), 'dueSoon' (today up to
+ * DUE_SOON_DAYS ahead) or null. Null/empty dueDate has no flag.
+ */
+export function dueFlag(dueDate: string | null, today: string): 'overdue' | 'dueSoon' | null {
+  if (!dueDate) return null;
+  if (isOverdue(dueDate, today)) return 'overdue';
+  return dueDate <= addDaysIso(today, DUE_SOON_DAYS) ? 'dueSoon' : null;
+}
+
 /** Pending entries only, preserving server order (dueDate, createdAt). */
 export function getOpenDeposits(invoice: Invoice): InvoiceDeposit[] {
   return invoice.deposits.filter((d) => d.status === 'pending');
@@ -29,11 +49,6 @@ export function getOpenDeposits(invoice: Invoice): InvoiceDeposit[] {
 /** Listed only because of a pending deposit — its own status is not 'pending'. */
 export function isContainerOnly(invoice: Invoice): boolean {
   return invoice.status !== 'pending';
-}
-
-/** The invoice itself is overdue. */
-export function isInvoiceOverdue(invoice: Invoice, today: string): boolean {
-  return invoice.status === 'pending' && isOverdue(invoice.dueDate, today);
 }
 
 /** Any pending deposit is overdue (used for the collapsed-parent chip). */

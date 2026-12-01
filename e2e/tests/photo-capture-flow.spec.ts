@@ -1,145 +1,59 @@
 /**
- * E2E tests for mobile photo capture → metadata modal → background upload flow
- * (Story #1674: Mobile photo upload optimization).
+ * E2E tests for the mobile photo capture → upload flow on the capture screen
+ * (Story #1674: Mobile photo upload optimization; Story #2221: the capture screen).
  *
  * What this tests:
- * 1. On mobile viewports: "Take photo" and "Upload Photos" buttons are visible.
- *    Drop zone is NOT shown because PhotoUpload detects `hover: none` (isTouchDevice).
- * 2. On desktop viewports: drop zone IS visible; no "Take photo" button.
- * 3. After selecting a file (via `setInputFiles` on the library input), the
- *    PhotoMetadataModal opens with title "Add photo details".
- * 4. Modal: fill description and select orientation (with secondary text visible in dropdown).
- * 5. "Save & upload" enqueues upload — file appears in the upload queue.
- * 6. "Cancel" discards file — nothing queued.
- * 7. Multiple files: sequential modals — save first → second opens, cancel second → done.
- * 8. Multiple files: cancel first → second modal opens (first file discarded).
- * 9. PhotoMetadataSidepanel orientation field: select → save → reload → persists.
- * 10. Take photo input: has data-testid="photo-camera-input", capture="environment",
+ * 1. On touch viewports: "Take photos" and "Choose from library" buttons are visible.
+ *    The drop-zone hint ("or drop photos here") is not offered to touch users.
+ * 2. On desktop viewports: the drop zone IS visible; no "Take photos" button without a camera.
+ * 3. After selecting a file (via `setInputFiles` on the library input) a tile appears in the
+ *    photo strip and uploads at once: there is no details dialog any more.
+ * 4. A photo's sheet: orientation picker lists name + description (secondary text).
+ * 5. An upload in flight shows an "uploading" tile that ends up "uploaded".
+ * 6. Removing a photo takes its tile away and the photo is gone from the server.
+ * 7. Multiple files: both tiles appear and upload.
+ * 8. Multiple files: removing the first leaves the second.
+ * 9. Details panel Edit tags, orientation field (diary detail page viewer): select → Save tags →
+ *    reload → persists.
+ * 10. Take photos input: has data-testid="capture-camera-input", capture="environment",
  *     accept="image/*" — verifiable without actual camera.
  * 11. Orientation picker with no orientations configured: shows hint text.
+ * 12. Photo preview: the tile shows the picked photo at once (a blob: preview while uploading).
  *
  * Important constraints:
  * - Real camera capture is NOT automatable in headless CI. Scenario 10 only asserts
- *   input attributes; it does NOT attempt to open the camera.
- * - The PhotoUpload component uses `window.matchMedia('(hover: none)')` to detect
- *   touch devices. The tablet and mobile Playwright projects use devices (iPad, iPhone)
- *   that set hasTouch=true and hover:none, so isTouchDevice will be true in those
- *   projects. Desktop (Chrome) has hover:hover, so isTouchDevice will be false.
- *   Tests that assert touch-specific UI are tagged @responsive so they run across
- *   desktop/tablet/mobile, then use viewport-width checks to condition the assertion.
- * - Host entity for the photo uploader: a diary entry (general_note draft).
- *   We navigate to /diary/:id/edit which renders PhotoUpload.
- * - Upload API calls are mocked with a deliberate delay so the queue entry remains
- *   visible during the assertion window before the upload completes.
+ *   input attributes; the live viewfinder is covered in capture-camera*.spec.ts.
+ * - The tablet and mobile Playwright projects use devices (iPad, iPhone) that set
+ *   hasTouch=true and hover:none; desktop (Chrome) has hover:hover. Tests that assert
+ *   touch-specific UI are tagged @responsive so they run across desktop/tablet/mobile, then use
+ *   viewport-width checks to condition the assertion.
+ * - Host entity for the photos: a diary entry (general_note draft) on /diary/:id/edit.
+ * - Uploads are slowed with a route that waits before passing the request on, so the
+ *   "uploading" state stays visible long enough to assert.
  */
 
 import type { Page } from '@playwright/test';
 import { test, expect } from '../fixtures/auth.js';
 import { createDraftDiaryEntryViaApi, deleteDiaryEntryViaApi } from '../fixtures/apiHelpers.js';
-
-// Minimal in-memory JPEG bytes for setInputFiles (avoids disk path dependency on CI)
-const MINIMAL_JPEG = {
-  name: 'test-capture.jpg',
-  mimeType: 'image/jpeg' as const,
-  buffer: Buffer.from(
-    '/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/wAALCAABAAEBAREA/8QAFgABAQEAAAAAAAAAAAAAAAAABgUEA/8QAHxAAAQQCAwEAAAAAAAAAAAAAAQACAxESITFBUf/aAAgBAQAA/wBZkNBrSHb3L2oqXQgqUSRhqX',
-    'base64',
-  ),
-};
-
-const MINIMAL_JPEG_2 = { ...MINIMAL_JPEG, name: 'test-capture-2.jpg' };
-
-/** Create a valid mock photo response matching the Photo type shape expected by uploadPhoto(). */
-function mockPhotoResponse(id: string, entityId: string) {
-  return {
-    photo: {
-      id,
-      entityType: 'diary_entry',
-      entityId,
-      originalFilename: `${id}.jpg`,
-      mimeType: 'image/jpeg',
-      fileSize: 1024,
-      width: null,
-      height: null,
-      takenAt: null,
-      caption: null,
-      areaId: null,
-      orientationId: null,
-      orientation: null,
-      sortOrder: 0,
-      createdBy: null,
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-      annotatedAt: null,
-      fileUrl: `/api/photos/${id}/file`,
-      thumbnailUrl: `/api/photos/${id}/thumbnail`,
-    },
-  };
-}
+import { capturePhotos } from '../fixtures/capturePhotos.js';
+import { listEntryPhotos } from '../fixtures/captureSeed.js';
+import { DiaryCapturePage } from '../pages/DiaryCapturePage.js';
+import { PhotoViewerPage } from '../pages/PhotoViewerPage.js';
 
 /**
- * Mock the photo upload POST endpoint with a deliberate 300ms delay so the queue
- * entry has time to be visible during the assertion window before it disappears.
- * The PhotoUpload component removes entries from the queue immediately after a
- * successful upload, so a delay is needed to keep the entry visible long enough
- * for Playwright to assert it.
+ * Slow every photo upload down by `delayMs` before it goes on to the real server, so the
+ * "uploading" state is on screen long enough to assert. Returns the function that removes it.
  */
-async function mockUploadWithDelay(
-  page: Page,
-  draftId: string,
-  photoIdPrefix: string,
-): Promise<() => Promise<void>> {
-  let uploadCount = 0;
-
+async function slowUploads(page: Page, delayMs: number): Promise<() => Promise<void>> {
   await page.route('**/api/photos', async (route) => {
     if (route.request().method() === 'POST') {
-      uploadCount++;
-      // Delay 400ms so the queue entry stays visible during assertion.
-      // The PhotoUpload component removes queue entries immediately after a
-      // successful upload, so a delay is needed to keep the entry visible.
-      await new Promise((resolve) => setTimeout(resolve, 400));
-      // Wrap in try-catch: if the test's finally block called page.unrouteAll()
-      // while the 400ms delay was pending, Playwright aborts the request and
-      // route.fulfill() throws "Route is already handled!". Suppress it so the
-      // cleanup doesn't produce a test-level error.
-      await route
-        .fulfill({
-          status: 201,
-          contentType: 'application/json',
-          body: JSON.stringify(mockPhotoResponse(`${photoIdPrefix}-${uploadCount}`, draftId)),
-        })
-        .catch(() => {
-          // Route was already handled (e.g., unrouteAll was called during cleanup) — ignore.
-        });
-    } else {
-      await route.continue().catch(() => {});
+      await new Promise((resolve) => setTimeout(resolve, delayMs));
     }
+    // If the test's cleanup removed the routes while the delay was pending, the request was
+    // already handled: ignore the error.
+    await route.continue().catch(() => {});
   });
-
-  // Mock the GET refresh call that fires after upload.
-  // Use a URL predicate function to reliably match query parameters regardless
-  // of parameter ordering (plain glob patterns can't match query strings).
-  await page.route(
-    (url: URL) =>
-      url.pathname.endsWith('/photos') &&
-      url.searchParams.get('entityType') === 'diary_entry' &&
-      url.searchParams.get('entityId') === draftId,
-    async (route) => {
-      if (route.request().method() === 'GET') {
-        await route
-          .fulfill({
-            status: 200,
-            contentType: 'application/json',
-            body: JSON.stringify({ photos: [] }),
-          })
-          .catch(() => {});
-      } else {
-        await route.continue().catch(() => {});
-      }
-    },
-  );
-
-  return async () => page.unrouteAll();
+  return async () => page.unroute('**/api/photos');
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -150,10 +64,10 @@ test.describe(
   'Photo upload layout — mobile vs desktop (Scenarios 1 & 2)',
   { tag: '@responsive' },
   () => {
-    test('Mobile viewport: Take photo + Upload Photos buttons visible, drop zone hidden', async ({
+    test('Mobile viewport: Take photos + Choose from library buttons visible, drop hint hidden', async ({
       page,
     }) => {
-      // This assertion is only meaningful when isTouchDevice is true,
+      // This assertion is only meaningful when the device is a touch device,
       // which occurs on tablet and mobile projects (hover: none).
       // On desktop this test still runs but we condition the strict
       // assertion on the viewport width as a proxy.
@@ -163,47 +77,40 @@ test.describe(
       let draftId: string | null = null;
       try {
         draftId = await createDraftDiaryEntryViaApi(page, { entryType: 'general_note' });
-        await page.goto(`/diary/${draftId}/edit`);
-        await page
-          .getByRole('heading', { level: 1, name: 'Edit Diary Entry' })
-          .waitFor({ state: 'visible' });
+        const capture = new DiaryCapturePage(page);
+        await capture.gotoEdit(draftId);
 
         if (isMobileOrTablet) {
-          // Mobile/tablet: two-button pair must be visible
-          const takePhotoBtn = page.getByRole('button', { name: /Take Photo/i });
-          const uploadBtn = page.getByRole('button', { name: /Upload Photos/i });
-          await expect(takePhotoBtn).toBeVisible();
-          await expect(uploadBtn).toBeVisible();
+          // Mobile/tablet: both buttons must be visible
+          await expect(capture.takePhotosButton).toBeVisible();
+          await expect(capture.chooseButton).toBeVisible();
 
-          // Drop zone must NOT be visible
-          const dropZone = page.getByTestId('photo-upload-zone');
-          await expect(dropZone).not.toBeVisible();
+          // The drop hint is for pointer users only
+          await expect(page.getByText('or drop photos here')).not.toBeVisible();
         } else {
-          // Desktop: drop zone must be visible
-          const dropZone = page.getByTestId('photo-upload-zone');
-          await expect(dropZone).toBeVisible();
+          // Desktop: the drop zone is visible with its hint
+          await expect(capture.dropZone).toBeVisible();
+          await expect(page.getByText('or drop photos here')).toBeVisible();
         }
       } finally {
         if (draftId) await deleteDiaryEntryViaApi(page, draftId);
       }
     });
 
-    test('Desktop viewport: drop zone visible, no Take photo button shown', async ({ page }) => {
+    test('Desktop viewport: drop zone visible, no Take photos button shown', async ({ page }) => {
       const viewportWidth = page.viewportSize()?.width ?? 1920;
       const isDesktop = viewportWidth > 1024;
 
       let draftId: string | null = null;
       try {
         draftId = await createDraftDiaryEntryViaApi(page, { entryType: 'general_note' });
-        await page.goto(`/diary/${draftId}/edit`);
-        await page
-          .getByRole('heading', { level: 1, name: 'Edit Diary Entry' })
-          .waitFor({ state: 'visible' });
+        const capture = new DiaryCapturePage(page);
+        await capture.gotoEdit(draftId);
 
         if (isDesktop) {
-          await expect(page.getByTestId('photo-upload-zone')).toBeVisible();
-          // Desktop: no "Take photo" button because isTouchDevice is false
-          await expect(page.getByRole('button', { name: /Take Photo/i })).not.toBeVisible();
+          await expect(capture.dropZone).toBeVisible();
+          // Desktop: no "Take photos" button because there is no camera for a fine pointer
+          await expect(capture.takePhotosButton).not.toBeVisible();
         }
       } finally {
         if (draftId) await deleteDiaryEntryViaApi(page, draftId);
@@ -213,31 +120,28 @@ test.describe(
 );
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Scenario 3: Selecting a file opens PhotoMetadataModal
+// Scenario 3: Selecting a file starts the upload (no details dialog)
 // ─────────────────────────────────────────────────────────────────────────────
 
-test.describe('PhotoMetadataModal opens after file selection (Scenario 3)', () => {
+test.describe('Selecting a file starts the upload (Scenario 3)', () => {
   test(
-    '[smoke] Selecting a file via photo-library-input opens modal with title "Add photo details"',
+    '[smoke] Selecting a file via the library input adds a tile and uploads it; no dialog opens',
     { tag: '@smoke' },
-    async ({ page }) => {
+    async ({ page, testPrefix }) => {
       let draftId: string | null = null;
       try {
         draftId = await createDraftDiaryEntryViaApi(page, { entryType: 'general_note' });
-        await page.goto(`/diary/${draftId}/edit`);
-        await page
-          .getByRole('heading', { level: 1, name: 'Edit Diary Entry' })
-          .waitFor({ state: 'visible' });
+        const capture = new DiaryCapturePage(page);
+        await capture.gotoEdit(draftId);
 
-        // Trigger the library input (works on both mobile and desktop because the
-        // hidden input is always in the DOM regardless of isTouchDevice)
-        const libraryInput = page.getByTestId('photo-library-input');
-        await libraryInput.setInputFiles([MINIMAL_JPEG]);
+        // The hidden input is always in the DOM regardless of the device
+        await capture.addFiles(capturePhotos(1, `${testPrefix}-s3`));
 
-        // PhotoMetadataModal opens — uses Modal component with title="Add photo details"
-        const modal = page.getByRole('dialog', { name: 'Add photo details' });
-        await modal.waitFor({ state: 'visible' });
-        await expect(modal.getByRole('heading', { name: 'Add photo details' })).toBeVisible();
+        // A tile appears and uploads; the old "Add photo details" dialog is gone
+        await expect(capture.tiles).toHaveCount(1);
+        await capture.waitForUploaded(1);
+        await expect(page.getByRole('dialog', { name: 'Add photo details' })).toHaveCount(0);
+        await expect.poll(async () => (await listEntryPhotos(page, draftId!)).length).toBe(1);
       } finally {
         if (draftId) await deleteDiaryEntryViaApi(page, draftId);
       }
@@ -246,11 +150,11 @@ test.describe('PhotoMetadataModal opens after file selection (Scenario 3)', () =
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Scenario 4: Fill modal fields (description, orientation with secondary text)
+// Scenario 4: The photo sheet's orientation picker (name with secondary text)
 // ─────────────────────────────────────────────────────────────────────────────
 
-test.describe('PhotoMetadataModal — fill fields (Scenario 4)', () => {
-  test('Fill description and select orientation — orientation dropdown shows name + description on second line', async ({
+test.describe('Photo sheet — fill fields (Scenario 4)', () => {
+  test('Select an orientation in the sheet — the dropdown shows name + description on a second line', async ({
     page,
     testPrefix,
   }) => {
@@ -271,24 +175,17 @@ test.describe('PhotoMetadataModal — fill fields (Scenario 4)', () => {
       orientationId = orientBody.orientation.id;
 
       draftId = await createDraftDiaryEntryViaApi(page, { entryType: 'general_note' });
-      await page.goto(`/diary/${draftId}/edit`);
-      await page
-        .getByRole('heading', { level: 1, name: 'Edit Diary Entry' })
-        .waitFor({ state: 'visible' });
+      const capture = new DiaryCapturePage(page);
+      await capture.gotoEdit(draftId);
+      await capture.addFiles(capturePhotos(1, `${testPrefix}-s4`));
+      await capture.waitForUploaded(1);
+      await capture.sheet.open(0);
 
-      const libraryInput = page.getByTestId('photo-library-input');
-      await libraryInput.setInputFiles([MINIMAL_JPEG]);
+      // Fill the caption
+      await capture.sheet.caption.fill('Garden view from east');
 
-      const modal = page.getByRole('dialog', { name: 'Add photo details' });
-      await modal.waitFor({ state: 'visible' });
-
-      // Fill description
-      const descriptionField = modal.locator('#modal-photo-caption');
-      await descriptionField.fill('Garden view from east');
-
-      // Open the orientation picker — SearchPicker input inside the modal
-      // Placeholder is "Select an orientation" (t('aria.selectOrientation'))
-      const orientationInput = modal.locator('input[placeholder="Select an orientation"]');
+      // Open the orientation picker — SearchPicker input inside the sheet
+      const orientationInput = capture.sheet.orientationInput;
       await orientationInput.click();
       await orientationInput.fill(orientationName);
 
@@ -306,8 +203,11 @@ test.describe('PhotoMetadataModal — fill fields (Scenario 4)', () => {
       // Select the option
       await option.click();
 
-      // Dropdown closes
+      // Dropdown closes and the choice is saved on the photo
       await expect(dropdown).not.toBeVisible();
+      await expect
+        .poll(async () => (await listEntryPhotos(page, draftId!))[0]?.orientationId)
+        .toBe(orientationId);
     } finally {
       if (draftId) await deleteDiaryEntryViaApi(page, draftId);
       if (orientationId) {
@@ -318,11 +218,11 @@ test.describe('PhotoMetadataModal — fill fields (Scenario 4)', () => {
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Scenario 5: "Save & upload" enqueues file
+// Scenario 5: An upload in flight shows an uploading tile
 // ─────────────────────────────────────────────────────────────────────────────
 
-test.describe('PhotoMetadataModal — Save & upload (Scenario 5)', () => {
-  test('"Save & upload" closes modal and file appears in upload queue', async ({
+test.describe('Upload in flight (Scenario 5)', () => {
+  test('A picked file shows an uploading tile that ends up uploaded', async ({
     page,
     testPrefix,
   }) => {
@@ -332,34 +232,16 @@ test.describe('PhotoMetadataModal — Save & upload (Scenario 5)', () => {
     try {
       draftId = await createDraftDiaryEntryViaApi(page, { entryType: 'general_note' });
 
-      // Mock the upload with a delay so the queue entry is visible during assertion.
-      // Without the delay the upload completes before the assertion can run since
-      // PhotoUpload removes queue entries immediately after a successful upload.
-      cleanupRoutes = await mockUploadWithDelay(page, draftId, `photo-s5-${testPrefix}`);
+      // Slow the upload so the tile is seen uploading before it settles
+      cleanupRoutes = await slowUploads(page, 1500);
 
-      await page.goto(`/diary/${draftId}/edit`);
-      await page
-        .getByRole('heading', { level: 1, name: 'Edit Diary Entry' })
-        .waitFor({ state: 'visible' });
+      const capture = new DiaryCapturePage(page);
+      await capture.gotoEdit(draftId);
+      await capture.chooseFromLibrary(capturePhotos(1, `${testPrefix}-s5`));
 
-      // Set file on library input to open modal
-      const libraryInput = page.getByTestId('photo-library-input');
-      await libraryInput.setInputFiles([MINIMAL_JPEG]);
-
-      const modal = page.getByRole('dialog', { name: 'Add photo details' });
-      await modal.waitFor({ state: 'visible' });
-
-      // Click "Save & upload"
-      await modal.getByRole('button', { name: 'Save & upload', exact: true }).click();
-
-      // Modal closes
-      await expect(modal).not.toBeVisible();
-
-      // File enters the upload queue while the mocked upload is in-flight (delayed 400ms).
-      // The queue container has aria-label="Photo upload queue" and shows the filename.
-      const queue = page.locator('[aria-label="Photo upload queue"]');
-      await expect(queue).toBeVisible();
-      await expect(queue).toContainText(MINIMAL_JPEG.name);
+      await expect(capture.tiles).toHaveCount(1);
+      await expect(capture.tile(0)).toHaveAttribute('data-state', 'uploading');
+      await capture.waitForUploaded(1);
     } finally {
       if (cleanupRoutes) await cleanupRoutes().catch(() => {});
       if (draftId) await deleteDiaryEntryViaApi(page, draftId);
@@ -368,35 +250,30 @@ test.describe('PhotoMetadataModal — Save & upload (Scenario 5)', () => {
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Scenario 6: "Cancel" discards file (nothing queued)
+// Scenario 6: Removing a photo discards it
 // ─────────────────────────────────────────────────────────────────────────────
 
-test.describe('PhotoMetadataModal — Cancel discards file (Scenario 6)', () => {
-  test('Cancel closes modal; file is NOT enqueued', async ({ page }) => {
+test.describe('Remove discards the photo (Scenario 6)', () => {
+  test('Remove takes the tile away and the photo is gone from the server', async ({
+    page,
+    testPrefix,
+  }) => {
     let draftId: string | null = null;
 
     try {
       draftId = await createDraftDiaryEntryViaApi(page, { entryType: 'general_note' });
-      await page.goto(`/diary/${draftId}/edit`);
-      await page
-        .getByRole('heading', { level: 1, name: 'Edit Diary Entry' })
-        .waitFor({ state: 'visible' });
+      const capture = new DiaryCapturePage(page);
+      await capture.gotoEdit(draftId);
 
-      const libraryInput = page.getByTestId('photo-library-input');
-      await libraryInput.setInputFiles([MINIMAL_JPEG]);
+      await capture.addFiles(capturePhotos(1, `${testPrefix}-s6`));
+      await capture.waitForUploaded(1);
+      await expect.poll(async () => (await listEntryPhotos(page, draftId!)).length).toBe(1);
 
-      const modal = page.getByRole('dialog', { name: 'Add photo details' });
-      await modal.waitFor({ state: 'visible' });
+      await capture.removeTile(0);
 
-      // Click Cancel
-      await modal.getByRole('button', { name: 'Cancel', exact: true }).click();
-
-      // Modal closes
-      await expect(modal).not.toBeVisible();
-
-      // No upload queue appears (the file was discarded)
-      const queue = page.locator('[aria-label="Photo upload queue"]');
-      await expect(queue).not.toBeVisible();
+      // No tile is left, and the server no longer lists the photo
+      await expect(capture.tiles).toHaveCount(0);
+      await expect.poll(async () => (await listEntryPhotos(page, draftId!)).length).toBe(0);
     } finally {
       if (draftId) await deleteDiaryEntryViaApi(page, draftId);
     }
@@ -404,52 +281,29 @@ test.describe('PhotoMetadataModal — Cancel discards file (Scenario 6)', () => 
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Scenario 7: Multiple files — sequential modals (save both)
+// Scenario 7: Multiple files
 // ─────────────────────────────────────────────────────────────────────────────
 
-test.describe('PhotoMetadataModal — multiple files, save all (Scenario 7)', () => {
-  test('Select 2 files: first modal opens → save → second modal opens → save → both queued', async ({
-    page,
-    testPrefix,
-  }) => {
+test.describe('Multiple files upload together (Scenario 7)', () => {
+  test('Select 2 files: both tiles appear and both upload', async ({ page, testPrefix }) => {
     let draftId: string | null = null;
     let cleanupRoutes: (() => Promise<void>) | null = null;
 
     try {
       draftId = await createDraftDiaryEntryViaApi(page, { entryType: 'general_note' });
 
-      // Mock upload with delay — both files need to be in-flight for simultaneous assertion
-      cleanupRoutes = await mockUploadWithDelay(page, draftId, `photo-s7-${testPrefix}`);
+      // Both files need to be in flight for the simultaneous assertion
+      cleanupRoutes = await slowUploads(page, 1500);
 
-      await page.goto(`/diary/${draftId}/edit`);
-      await page
-        .getByRole('heading', { level: 1, name: 'Edit Diary Entry' })
-        .waitFor({ state: 'visible' });
+      const capture = new DiaryCapturePage(page);
+      await capture.gotoEdit(draftId);
+      await capture.addFiles(capturePhotos(2, `${testPrefix}-s7`));
 
-      // Set 2 files at once on the library input
-      const libraryInput = page.getByTestId('photo-library-input');
-      await libraryInput.setInputFiles([MINIMAL_JPEG, MINIMAL_JPEG_2]);
-
-      const modal = page.getByRole('dialog', { name: 'Add photo details' });
-
-      // First modal — save.
-      // After saving file 1, the modal immediately re-renders showing file 2 (does NOT close
-      // between sequential files). Only assert not-visible AFTER the LAST file is processed.
-      await modal.waitFor({ state: 'visible' });
-      await modal.getByRole('button', { name: 'Save & upload', exact: true }).click();
-
-      // Second modal — save (modal was still visible, now showing file 2)
-      await modal.waitFor({ state: 'visible' });
-      await modal.getByRole('button', { name: 'Save & upload', exact: true }).click();
-      // Modal closes only after the last file is processed
-      await expect(modal).not.toBeVisible();
-
-      // Both files should appear in the queue while the uploads are in-flight (delayed 400ms).
-      // Both entries are added before the delayed upload completes.
-      const queue = page.locator('[aria-label="Photo upload queue"]');
-      await expect(queue).toBeVisible();
-      await expect(queue).toContainText(MINIMAL_JPEG.name);
-      await expect(queue).toContainText(MINIMAL_JPEG_2.name);
+      await expect(capture.tiles).toHaveCount(2);
+      await expect(capture.tile(0)).toHaveAttribute('data-state', /uploading|waiting/);
+      await expect(capture.tile(1)).toHaveAttribute('data-state', /uploading|waiting/);
+      await capture.waitForUploaded(2);
+      await expect.poll(async () => (await listEntryPhotos(page, draftId!)).length).toBe(2);
     } finally {
       if (cleanupRoutes) await cleanupRoutes().catch(() => {});
       if (draftId) await deleteDiaryEntryViaApi(page, draftId);
@@ -458,63 +312,39 @@ test.describe('PhotoMetadataModal — multiple files, save all (Scenario 7)', ()
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Scenario 8: Multiple files — cancel first, second modal opens
+// Scenario 8: Multiple files — remove the first, the second stays
 // ─────────────────────────────────────────────────────────────────────────────
 
-test.describe('PhotoMetadataModal — multiple files, cancel first (Scenario 8)', () => {
-  test('Select 2 files: cancel first modal → second modal opens → first file discarded', async ({
-    page,
-    testPrefix,
-  }) => {
+test.describe('Multiple files — remove the first (Scenario 8)', () => {
+  test('Select 2 files: removing the first leaves the second', async ({ page, testPrefix }) => {
     let draftId: string | null = null;
-    let cleanupRoutes: (() => Promise<void>) | null = null;
 
     try {
       draftId = await createDraftDiaryEntryViaApi(page, { entryType: 'general_note' });
 
-      // Mock upload with delay for the second file (first was cancelled so no upload fires)
-      cleanupRoutes = await mockUploadWithDelay(page, draftId, `photo-s8-${testPrefix}`);
+      const capture = new DiaryCapturePage(page);
+      await capture.gotoEdit(draftId);
+      await capture.addFiles(capturePhotos(2, `${testPrefix}-s8`));
+      await capture.waitForUploaded(2);
 
-      await page.goto(`/diary/${draftId}/edit`);
-      await page
-        .getByRole('heading', { level: 1, name: 'Edit Diary Entry' })
-        .waitFor({ state: 'visible' });
+      await capture.removeTile(0);
 
-      const libraryInput = page.getByTestId('photo-library-input');
-      await libraryInput.setInputFiles([MINIMAL_JPEG, MINIMAL_JPEG_2]);
-
-      const modal = page.getByRole('dialog', { name: 'Add photo details' });
-
-      // First modal — cancel (discard first file).
-      // After cancelling file 1, the modal immediately re-renders showing file 2 (does NOT close
-      // between sequential files). Only assert not-visible AFTER the LAST file is processed.
-      await modal.waitFor({ state: 'visible' });
-      await modal.getByRole('button', { name: 'Cancel', exact: true }).click();
-
-      // Second modal — save (modal was still visible, now showing file 2)
-      await modal.waitFor({ state: 'visible' });
-      await modal.getByRole('button', { name: 'Save & upload', exact: true }).click();
-      // Modal closes only after the last file is processed
-      await expect(modal).not.toBeVisible();
-
-      // Queue shows only the second file (first was cancelled) while upload is in-flight
-      const queue = page.locator('[aria-label="Photo upload queue"]');
-      await expect(queue).toBeVisible();
-      await expect(queue).toContainText(MINIMAL_JPEG_2.name);
-      await expect(queue).not.toContainText(MINIMAL_JPEG.name);
+      // One tile is left ("Photo 1 of 1") and the server keeps exactly one photo
+      await expect(capture.tiles).toHaveCount(1);
+      await expect(capture.tileOpen(0)).toHaveAttribute('aria-label', /^Photo 1 of 1/);
+      await expect.poll(async () => (await listEntryPhotos(page, draftId!)).length).toBe(1);
     } finally {
-      if (cleanupRoutes) await cleanupRoutes().catch(() => {});
       if (draftId) await deleteDiaryEntryViaApi(page, draftId);
     }
   });
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Scenario 9: PhotoMetadataSidepanel orientation field persists
+// Scenario 9: Details panel orientation field persists
 // ─────────────────────────────────────────────────────────────────────────────
 
-test.describe('PhotoMetadataSidepanel — orientation persists across reload (Scenario 9)', () => {
-  test('Select orientation in sidepanel, save, reload — orientation persists', async ({
+test.describe('Photo details panel — orientation persists across reload (Scenario 9)', () => {
+  test('Edit tags: select orientation, save, reload — orientation persists', async ({
     page,
     testPrefix,
   }) => {
@@ -546,7 +376,7 @@ test.describe('PhotoMetadataSidepanel — orientation persists across reload (Sc
           entityType: 'diary_entry',
           entityId: draftId,
           file: {
-            name: `sidepanel-${testPrefix}.png`,
+            name: `details-${testPrefix}.png`,
             mimeType: 'image/png',
             buffer: photoBuffer,
           },
@@ -579,23 +409,12 @@ test.describe('PhotoMetadataSidepanel — orientation persists across reload (Sc
       const viewer = page.getByTestId('photo-viewer');
       await viewer.waitFor({ state: 'visible' });
 
-      // Locate the sidepanel — it's inside the viewer container
-      const sidepanel = page.locator('#photo-metadata-sidepanel');
-      await sidepanel.waitFor({ state: 'attached' });
+      // Open the tag editor (phone: Details sheet first, then Edit tags)
+      const viewerPom = new PhotoViewerPage(page);
+      await viewerPom.openTagsEditor();
 
-      // On narrow viewports (≤768px) toggle the sidepanel open first
-      const viewportWidth = page.viewportSize()?.width ?? 1920;
-      if (viewportWidth <= 768) {
-        await page.getByTestId('photo-metadata-toggle').click();
-        // Wait for the sidepanel to be open
-        await expect(page.getByTestId('photo-metadata-toggle')).toHaveAttribute(
-          'aria-expanded',
-          'true',
-        );
-      }
-
-      // Locate the Orientation picker input — SearchPicker with placeholder "Select an orientation"
-      const orientationInput = sidepanel.locator('input[placeholder="Select an orientation"]');
+      // Orientation picker input in the editor
+      const orientationInput = viewerPom.orientationPickerInput;
       await orientationInput.click();
       await orientationInput.fill(orientationName);
 
@@ -605,21 +424,20 @@ test.describe('PhotoMetadataSidepanel — orientation persists across reload (Sc
       await dropdown.getByRole('option', { name: new RegExp(orientationName, 'i') }).click();
       await expect(dropdown).not.toBeVisible();
 
-      // "Save" button should appear (hasChanges=true)
-      const saveButton = sidepanel.getByRole('button', { name: 'Save', exact: true });
-      await expect(saveButton).toBeVisible();
-
-      // Register PATCH response listener BEFORE clicking save
+      // Register PATCH response listener BEFORE clicking Save tags
       const patchResponse = page.waitForResponse(
         (resp) =>
           resp.url().includes(`/api/photos/${photoId}`) &&
           resp.request().method() === 'PATCH' &&
           resp.status() === 200,
       );
-      await saveButton.click();
+      await viewerPom.saveTagsButton.click();
       const savedResp = await patchResponse;
       const savedBody = (await savedResp.json()) as { photo: { orientationId: string | null } };
       expect(savedBody.photo.orientationId).toBe(orientationId);
+
+      // Back in read mode with the confirmation line
+      await expect(viewerPom.tagsSavedNote).toHaveText('Tags saved');
 
       // Close the PhotoViewer
       await page.getByTestId('photo-viewer-close').click();
@@ -633,26 +451,12 @@ test.describe('PhotoMetadataSidepanel — orientation persists across reload (Sc
       await photoCard.waitFor({ state: 'visible' });
       await photoCard.getByRole('button', { name: /View photo/i }).click();
 
-      const viewerAfter = page.getByTestId('photo-viewer');
-      await viewerAfter.waitFor({ state: 'visible' });
+      const viewerAfter = new PhotoViewerPage(page);
+      await viewerAfter.modal.waitFor({ state: 'visible' });
 
-      // After reload, the sidepanel OrientationPicker receives `initialOrientationName`
-      // from `photo.orientation?.name` (the saved value). SearchPicker with initialTitle
-      // set shows the selected value in a `selectedDisplay` span (not an input).
-      const sidepanelAfter = page.locator('#photo-metadata-sidepanel');
-      await sidepanelAfter.waitFor({ state: 'attached' });
-
-      if (viewportWidth <= 768) {
-        await page.getByTestId('photo-metadata-toggle').click();
-        await expect(page.getByTestId('photo-metadata-toggle')).toHaveAttribute(
-          'aria-expanded',
-          'true',
-        );
-      }
-
-      // The picker shows the selected orientation name — either as a selected display
-      // chip (class*="selectedDisplay") or as the input value if initial title is wired via value
-      await expect(sidepanelAfter.locator('[class*="selectedDisplay"]').first()).toContainText(
+      // After reload the panel names the saved orientation in read mode
+      await viewerAfter.openDetails();
+      await expect(viewerAfter.detailsPanel.getByTestId('photo-details-orientation')).toHaveText(
         orientationName,
       );
     } finally {
@@ -666,30 +470,27 @@ test.describe('PhotoMetadataSidepanel — orientation persists across reload (Sc
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Scenario 10: Take photo input attributes
+// Scenario 10: Take photos input attributes
 // ─────────────────────────────────────────────────────────────────────────────
 
 test.describe(
-  'Take photo input — capture attribute verification (Scenario 10)',
+  'Take photos input — capture attribute verification (Scenario 10)',
   { tag: '@responsive' },
   () => {
-    test('data-testid="photo-camera-input" has capture="environment" and accept="image/*"', async ({
+    test('data-testid="capture-camera-input" has capture="environment" and accept="image/*"', async ({
       page,
     }) => {
       let draftId: string | null = null;
       try {
         draftId = await createDraftDiaryEntryViaApi(page, { entryType: 'general_note' });
-        await page.goto(`/diary/${draftId}/edit`);
-        await page
-          .getByRole('heading', { level: 1, name: 'Edit Diary Entry' })
-          .waitFor({ state: 'visible' });
+        const capture = new DiaryCapturePage(page);
+        await capture.gotoEdit(draftId);
 
         // The camera input is always in the DOM (even on desktop) but aria-hidden.
         // We check it's attached (not necessarily visible).
-        const cameraInput = page.getByTestId('photo-camera-input');
-        await expect(cameraInput).toBeAttached();
-        await expect(cameraInput).toHaveAttribute('capture', 'environment');
-        await expect(cameraInput).toHaveAttribute('accept', 'image/*');
+        await expect(capture.cameraInput).toBeAttached();
+        await expect(capture.cameraInput).toHaveAttribute('capture', 'environment');
+        await expect(capture.cameraInput).toHaveAttribute('accept', 'image/*');
       } finally {
         if (draftId) await deleteDiaryEntryViaApi(page, draftId);
       }
@@ -700,20 +501,14 @@ test.describe(
 // ─────────────────────────────────────────────────────────────────────────────
 // Scenario 11: Orientation picker when no orientations configured
 //
-// Bug #1675 is now fixed:
-//   - PhotoMetadataModal.tsx passes emptyHint={t('photoMetadataModal.noOrientationsHint')}
-//     to OrientationPicker.
-//   - SearchPicker renders an explicitly-provided emptyHint even when specialOptions
-//     (the nullable "No orientation" option) is present — the emptyHint branch at
-//     line 409 does not gate on specialOptions.
-//
 // English copy: "No orientations configured. Add them in Settings → Orientations."
 // Rendered as: [data-search-picker-dropdown] div[class*="stateMessage"]
 // ─────────────────────────────────────────────────────────────────────────────
 
-test.describe('OrientationPicker in modal — no orientations (Scenario 11)', () => {
+test.describe('OrientationPicker in the photo sheet — no orientations (Scenario 11)', () => {
   test('When no orientations are configured, picker dropdown shows "No orientations configured" hint', async ({
     page,
+    testPrefix,
   }) => {
     let draftId: string | null = null;
 
@@ -733,20 +528,14 @@ test.describe('OrientationPicker in modal — no orientations (Scenario 11)', ()
       });
 
       draftId = await createDraftDiaryEntryViaApi(page, { entryType: 'general_note' });
-      await page.goto(`/diary/${draftId}/edit`);
-      await page
-        .getByRole('heading', { level: 1, name: 'Edit Diary Entry' })
-        .waitFor({ state: 'visible' });
-
-      const libraryInput = page.getByTestId('photo-library-input');
-      await libraryInput.setInputFiles([MINIMAL_JPEG]);
-
-      const modal = page.getByRole('dialog', { name: 'Add photo details' });
-      await modal.waitFor({ state: 'visible' });
+      const capture = new DiaryCapturePage(page);
+      await capture.gotoEdit(draftId);
+      await capture.addFiles(capturePhotos(1, `${testPrefix}-s11`));
+      await capture.waitForUploaded(1);
+      await capture.sheet.open(0);
 
       // Click the orientation picker input to open the dropdown
-      const orientationInput = modal.locator('input[placeholder="Select an orientation"]');
-      await orientationInput.click();
+      await capture.sheet.orientationInput.click();
 
       const dropdown = page.locator('[data-search-picker-dropdown]');
       await dropdown.waitFor({ state: 'visible' });
@@ -761,29 +550,19 @@ test.describe('OrientationPicker in modal — no orientations (Scenario 11)', ()
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Scenarios 12–16 (Fix #1706): Mobile metadata toggle repositioning
+// Scenarios 12–16 (Fix #1706, reworked by #2226): the photo details panel on phones
 //
-// Before the fix (issue #1706), the toggle button stayed fixed at the
-// bottom-right corner regardless of whether the sidepanel was open, causing it
-// to overlap the panel's form inputs on mobile.
+// The #1706 metadata toggle (a floating launcher that moved into the panel header) is retired.
+// Below 768px the info bar carries a "Details" text button that opens a bottom sheet holding
+// the details panel (Edit tags, facts, diary date); from 768px the panel is a side column and
+// there is no Details button.
 //
-// After the fix:
-//   Panel CLOSED on mobile: toggle is a floating bottom-right launcher,
-//     rendered OUTSIDE #photo-metadata-sidepanel.
-//   Panel OPEN on mobile:   toggle renders INSIDE the panel header
-//     (#photo-metadata-sidepanel > .header), so it no longer overlaps inputs.
-//   Desktop/tablet (≥768px): toggle is hidden (display:none),
-//     sidepanel is always inline-visible.
-//
-// These tests use a fixed 375×667 mobile viewport for mobile scenarios (AC1-4)
-// and a fixed 1280×800 viewport for the desktop check (AC6).  Both are forced
-// via `page.setViewportSize()` inside the test rather than relying on the
-// Playwright project's configured viewport, so the scenarios work correctly
-// when run across desktop/tablet/mobile projects.
+// Mobile scenarios force a fixed 375×667 viewport, the desktop check 1280×800, via
+// `page.setViewportSize()` so they work in every Playwright project.
 // ─────────────────────────────────────────────────────────────────────────────
 
 test.describe(
-  'PhotoViewer metadata toggle repositioning on mobile (Fix #1706)',
+  'PhotoViewer details panel — Details button on phones (#1706, #2226)',
   { tag: '@responsive' },
   () => {
     /** Shared photo buffer — 1×1 px PNG, minimal overhead */
@@ -853,9 +632,33 @@ test.describe(
       await page.getByTestId('photo-viewer').waitFor({ state: 'visible' });
     }
 
-    // ─── AC1: Mobile, panel closed → toggle visible, aria-expanded="false", panel NOT visible ───
+    // ─── AC1: Phone, sheet closed → Details button visible, panel not in the DOM ───────────────
 
-    test('AC1: Mobile panel closed — toggle visible outside panel, aria-expanded false, sidepanel hidden', async ({
+    test('AC1: Phone — Details button visible, panel closed', async ({ page, testPrefix }) => {
+      await page.setViewportSize({ width: 375, height: 667 });
+
+      const setup = await setupDiaryWithPhoto(page, testPrefix);
+      if (!setup) {
+        test.skip();
+        return;
+      }
+      const { draftId, photoId, cleanup } = setup;
+
+      try {
+        await openPhotoViewer(page, draftId, photoId);
+        const viewer = new PhotoViewerPage(page);
+
+        await expect(viewer.detailsButton).toBeVisible();
+        await expect(viewer.detailsButton).toHaveText('Details');
+        await expect(viewer.detailsPanel).toHaveCount(0);
+      } finally {
+        await cleanup();
+      }
+    });
+
+    // ─── AC2: Tap Details → the sheet shows the panel; Escape closes it, focus back ────────────
+
+    test('AC2: Phone — Details opens the sheet with the panel; Escape closes it and returns focus', async ({
       page,
       testPrefix,
     }) => {
@@ -870,32 +673,26 @@ test.describe(
 
       try {
         await openPhotoViewer(page, draftId, photoId);
+        const viewer = new PhotoViewerPage(page);
 
-        const toggle = page.getByTestId('photo-metadata-toggle');
-        const sidepanel = page.locator('#photo-metadata-sidepanel');
+        await viewer.detailsButton.click();
+        await expect(viewer.detailsPanel).toBeVisible();
+        await expect(page.getByTestId('photo-viewer-details-sheet')).toBeVisible();
+        await expect(viewer.editTagsButton).toBeVisible();
 
-        // Toggle should be visible (mobile CSS shows it)
-        await expect(toggle).toBeVisible();
-
-        // aria-expanded must be "false" (panel is closed)
-        await expect(toggle).toHaveAttribute('aria-expanded', 'false');
-
-        // Toggle must NOT be inside the panel header (it is the floating launcher)
-        const toggleInHeader = page
-          .locator('#photo-metadata-sidepanel [class*="header"]')
-          .getByTestId('photo-metadata-toggle');
-        await expect(toggleInHeader).not.toBeAttached();
-
-        // Sidepanel is not visible (display: none on mobile when closed)
-        await expect(sidepanel).not.toBeVisible();
+        // Escape closes the sheet only (the sheet owns the keyboard), the viewer stays open
+        await page.keyboard.press('Escape');
+        await expect(viewer.detailsPanel).toHaveCount(0);
+        await expect(viewer.modal).toBeVisible();
+        await expect(viewer.detailsButton).toBeFocused();
       } finally {
         await cleanup();
       }
     });
 
-    // ─── AC2: Tap toggle → aria-expanded="true", panel visible, toggle now in panel header ──────
+    // ─── AC3: Edit tags in the sheet → caption textarea visible, inside the viewport ──────────
 
-    test('AC2: Mobile — tapping toggle opens panel, aria-expanded becomes true, toggle moves into header', async ({
+    test('AC3: Phone — Edit tags shows the caption textarea inside the viewport', async ({
       page,
       testPrefix,
     }) => {
@@ -910,124 +707,29 @@ test.describe(
 
       try {
         await openPhotoViewer(page, draftId, photoId);
+        const viewer = new PhotoViewerPage(page);
 
-        const toggle = page.getByTestId('photo-metadata-toggle');
-        await toggle.click();
+        await viewer.openTagsEditor();
+        await expect(viewer.captionField).toBeVisible();
+        await viewer.captionField.scrollIntoViewIfNeeded();
 
-        // aria-expanded must now be "true"
-        await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+        const box = await viewer.captionField.boundingBox();
+        expect(box).not.toBeNull();
+        expect(box!.x).toBeGreaterThanOrEqual(0);
+        expect(box!.x + box!.width).toBeLessThanOrEqual(375);
 
-        // Sidepanel is now visible
-        const sidepanel = page.locator('#photo-metadata-sidepanel');
-        await expect(sidepanel).toBeVisible();
-
-        // Toggle must now be a descendant of the panel header
-        const toggleInHeader = page
-          .locator('#photo-metadata-sidepanel [class*="header"]')
-          .getByTestId('photo-metadata-toggle');
-        await expect(toggleInHeader).toBeVisible();
+        // Cancel leaves the editor and returns focus to Edit tags
+        await viewer.cancelTagsButton.click();
+        await expect(viewer.detailsForm).toHaveCount(0);
+        await expect(viewer.editTagsButton).toBeFocused();
       } finally {
         await cleanup();
       }
     });
 
-    // ─── AC3: Panel open → form inputs visible / not overlapped ──────────────────────────────────
+    // ─── AC6: Desktop → no Details button, the panel is a side column ──────────────────────────
 
-    test('AC3: Mobile panel open — caption textarea is visible and its bounding box does not overlap the toggle', async ({
-      page,
-      testPrefix,
-    }) => {
-      await page.setViewportSize({ width: 375, height: 667 });
-
-      const setup = await setupDiaryWithPhoto(page, testPrefix);
-      if (!setup) {
-        test.skip();
-        return;
-      }
-      const { draftId, photoId, cleanup } = setup;
-
-      try {
-        await openPhotoViewer(page, draftId, photoId);
-
-        // Open panel
-        const toggle = page.getByTestId('photo-metadata-toggle');
-        await toggle.click();
-        await expect(toggle).toHaveAttribute('aria-expanded', 'true');
-
-        // Caption textarea must be visible and interactable
-        const captionTextarea = page.locator('#photo-caption');
-        await expect(captionTextarea).toBeVisible();
-
-        // The in-header toggle must not overlap the textarea (regression check).
-        // We verify that the toggle's bounding box does NOT intersect the textarea's.
-        const toggleBox = await toggle.boundingBox();
-        const textareaBox = await captionTextarea.boundingBox();
-        expect(toggleBox).not.toBeNull();
-        expect(textareaBox).not.toBeNull();
-
-        // Intersection check: two boxes overlap when they share area on both axes.
-        const overlapsX =
-          toggleBox!.x < textareaBox!.x + textareaBox!.width &&
-          toggleBox!.x + toggleBox!.width > textareaBox!.x;
-        const overlapsY =
-          toggleBox!.y < textareaBox!.y + textareaBox!.height &&
-          toggleBox!.y + toggleBox!.height > textareaBox!.y;
-        expect(
-          overlapsX && overlapsY,
-          'Toggle button must not overlap the caption textarea when panel is open',
-        ).toBe(false);
-      } finally {
-        await cleanup();
-      }
-    });
-
-    // ─── AC4: Tap in-header toggle → panel closes, toggle back to floating launcher ─────────────
-
-    test('AC4: Mobile — tapping in-header toggle closes panel, aria-expanded becomes false, toggle back to floating launcher', async ({
-      page,
-      testPrefix,
-    }) => {
-      await page.setViewportSize({ width: 375, height: 667 });
-
-      const setup = await setupDiaryWithPhoto(page, testPrefix);
-      if (!setup) {
-        test.skip();
-        return;
-      }
-      const { draftId, photoId, cleanup } = setup;
-
-      try {
-        await openPhotoViewer(page, draftId, photoId);
-
-        // Open panel first
-        const toggle = page.getByTestId('photo-metadata-toggle');
-        await toggle.click();
-        await expect(toggle).toHaveAttribute('aria-expanded', 'true');
-
-        // Tap the in-header toggle to close
-        const toggleInHeader = page
-          .locator('#photo-metadata-sidepanel [class*="header"]')
-          .getByTestId('photo-metadata-toggle');
-        await expect(toggleInHeader).toBeVisible();
-        await toggleInHeader.click();
-
-        // aria-expanded must be "false" again
-        await expect(toggle).toHaveAttribute('aria-expanded', 'false');
-
-        // Sidepanel no longer visible
-        const sidepanel = page.locator('#photo-metadata-sidepanel');
-        await expect(sidepanel).not.toBeVisible();
-
-        // Toggle is back to being the floating launcher (not in header)
-        await expect(toggleInHeader).not.toBeAttached();
-      } finally {
-        await cleanup();
-      }
-    });
-
-    // ─── AC6: Desktop viewport → toggle NOT visible, sidepanel always visible ────────────────────
-
-    test('AC6: Desktop — toggle hidden (display:none), sidepanel always visible', async ({
+    test('AC6: Desktop — no Details button, details panel always visible', async ({
       page,
       testPrefix,
     }) => {
@@ -1042,14 +744,11 @@ test.describe(
 
       try {
         await openPhotoViewer(page, draftId, photoId);
+        const viewer = new PhotoViewerPage(page);
 
-        // On desktop the toggle button has CSS display:none — not visible
-        const toggle = page.getByTestId('photo-metadata-toggle');
-        await expect(toggle).not.toBeVisible();
-
-        // Sidepanel is always visible on desktop (no hide/show mechanism)
-        const sidepanel = page.locator('#photo-metadata-sidepanel');
-        await expect(sidepanel).toBeVisible();
+        await expect(viewer.detailsButton).toHaveCount(0);
+        await expect(viewer.detailsPanel).toBeVisible();
+        await expect(viewer.editTagsButton).toBeVisible();
       } finally {
         await cleanup();
       }
@@ -1058,47 +757,37 @@ test.describe(
 );
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Scenario 12: PhotoMetadataModal — photo preview (Story #1722)
+// Scenario 12: Photo preview (Story #1722)
 //
-// The modal now renders a preview <img> of the selected file before upload.
-// The img's src is a blob: object URL created from the File object, and its alt
-// is set to the selected file's name.
+// The strip tile shows the picked photo at once: while the upload runs the img's src is a
+// blob: object URL created from the File object.
 //
-// Scenario 12 (@smoke): default viewport — preview img is visible, alt equals
-//   the filename, src starts with "blob:".
-// Scenario 12b (@responsive): mobile viewport (375×667) — same assertions,
-//   confirming the mobile CSS (max-height: 10rem) does not hide the element.
+// Scenario 12 (@smoke): default viewport — the tile image is visible and a blob: preview.
+// Scenario 12b (@responsive): mobile viewport (375×667) — same assertions.
 // ─────────────────────────────────────────────────────────────────────────────
 
-test.describe('PhotoMetadataModal — photo preview (Scenario 12)', () => {
+test.describe('Photo preview in the strip (Scenario 12)', () => {
   test(
-    'Photo preview visible in modal after file selection (Scenario 12)',
+    'Photo preview visible on the tile after file selection (Scenario 12)',
     { tag: '@smoke' },
-    async ({ page }) => {
+    async ({ page, testPrefix }) => {
       let draftId: string | null = null;
+      let cleanupRoutes: (() => Promise<void>) | null = null;
       try {
         draftId = await createDraftDiaryEntryViaApi(page, { entryType: 'general_note' });
-        await page.goto(`/diary/${draftId}/edit`);
-        await page
-          .getByRole('heading', { level: 1, name: 'Edit Diary Entry' })
-          .waitFor({ state: 'visible' });
+        cleanupRoutes = await slowUploads(page, 1500);
+        const capture = new DiaryCapturePage(page);
+        await capture.gotoEdit(draftId);
 
-        const libraryInput = page.getByTestId('photo-library-input');
-        await libraryInput.setInputFiles([MINIMAL_JPEG]);
+        await capture.addFiles(capturePhotos(1, `${testPrefix}-s12`));
 
-        const modal = page.getByRole('dialog', { name: 'Add photo details' });
-        await modal.waitFor({ state: 'visible' });
-
-        // The modal should contain a preview image of the selected file.
-        const previewImg = modal.getByRole('img');
+        // The tile holds a preview image of the selected file while it uploads
+        const previewImg = capture.tile(0).locator('img');
         await expect(previewImg).toBeVisible();
-
-        // alt equals the selected file's name
-        await expect(previewImg).toHaveAttribute('alt', MINIMAL_JPEG.name);
-
-        // src is a blob: object URL (created from the File object pre-upload)
         await expect(previewImg).toHaveAttribute('src', /^blob:/);
+        await capture.waitForUploaded(1);
       } finally {
+        if (cleanupRoutes) await cleanupRoutes().catch(() => {});
         if (draftId) await deleteDiaryEntryViaApi(page, draftId);
       }
     },
@@ -1107,33 +796,26 @@ test.describe('PhotoMetadataModal — photo preview (Scenario 12)', () => {
   test(
     'Preview present on mobile viewport (Scenario 12b)',
     { tag: '@responsive' },
-    async ({ page }) => {
-      // Force mobile viewport to verify the preview is not hidden by
-      // max-height: 10rem CSS applied at small screen sizes.
+    async ({ page, testPrefix }) => {
+      // Force mobile viewport to verify the preview is not hidden at small screen sizes.
       await page.setViewportSize({ width: 375, height: 667 });
 
       let draftId: string | null = null;
+      let cleanupRoutes: (() => Promise<void>) | null = null;
       try {
         draftId = await createDraftDiaryEntryViaApi(page, { entryType: 'general_note' });
-        await page.goto(`/diary/${draftId}/edit`);
-        await page
-          .getByRole('heading', { level: 1, name: 'Edit Diary Entry' })
-          .waitFor({ state: 'visible' });
+        cleanupRoutes = await slowUploads(page, 1500);
+        const capture = new DiaryCapturePage(page);
+        await capture.gotoEdit(draftId);
 
-        const libraryInput = page.getByTestId('photo-library-input');
-        await libraryInput.setInputFiles([MINIMAL_JPEG]);
+        await capture.addFiles(capturePhotos(1, `${testPrefix}-s12b`));
 
-        const modal = page.getByRole('dialog', { name: 'Add photo details' });
-        await modal.waitFor({ state: 'visible' });
-
-        // Preview must remain visible even at 375px where max-height: 10rem is applied.
-        const previewImg = modal.getByRole('img');
+        const previewImg = capture.tile(0).locator('img');
         await expect(previewImg).toBeVisible();
-
-        // alt and src sanity-check on mobile too
-        await expect(previewImg).toHaveAttribute('alt', MINIMAL_JPEG.name);
         await expect(previewImg).toHaveAttribute('src', /^blob:/);
+        await capture.waitForUploaded(1);
       } finally {
+        if (cleanupRoutes) await cleanupRoutes().catch(() => {});
         if (draftId) await deleteDiaryEntryViaApi(page, draftId);
       }
     },

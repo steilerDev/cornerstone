@@ -19,8 +19,15 @@ import { drizzle } from 'drizzle-orm/better-sqlite3';
 import type { BetterSQLite3Database } from 'drizzle-orm/better-sqlite3';
 import { runMigrations } from '../db/migrate.js';
 import * as schema from '../db/schema.js';
-import { getSourceReport, markInvoicesClaimed } from './sourceReportService.js';
+import {
+  getSourceReport,
+  markInvoicesClaimed,
+  REPORT_TYPE_STATUSES,
+  combineSourceContributions,
+  getDrawDownSet,
+} from './sourceReportService.js';
 import { NotFoundError, ValidationError, InvoicesNotClaimableError } from '../errors/AppError.js';
+import { _resetFilterTagCache } from './paperlessService.js';
 
 // ─── Paperless mocking (mirrors documentLinkService.test.ts / paperlessService.test.ts) ──
 
@@ -217,6 +224,25 @@ describe('sourceReportService', () => {
 
   function diaryEntryCount(): number {
     return db.select().from(schema.diaryEntries).all().length;
+  }
+
+  /** Insert a user (the acting user of a bank-report submission), returns its id. */
+  function insertUser(): string {
+    const id = `user-${++counter}`;
+    const now = ts();
+    db.insert(schema.users)
+      .values({
+        id,
+        email: `${id}@example.test`,
+        displayName: 'Test User',
+        role: 'member',
+        authProvider: 'local',
+        passwordHash: 'x',
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+    return id;
   }
 
   /** Insert an area (Story #1923 AC5), returns its id. Migration seeds no default areas. */
@@ -1127,6 +1153,82 @@ describe('sourceReportService', () => {
       expect(doc.title).toBeNull();
     });
 
+    describe('with a configured filter tag', () => {
+      beforeEach(() => _resetFilterTagCache());
+      const CONFIG_TAGGED = { ...PAPERLESS_CONFIG_ENABLED, paperlessFilterTag: 'house' };
+      const TAGS_HOUSE = {
+        count: 1,
+        results: [{ id: 5, name: 'house', color: '#112233', document_count: 1 }],
+      };
+      const rawDoc = (tags: number[]) => ({
+        id: 42,
+        title: 'Synthetic scan',
+        content: null,
+        tags,
+        created: '2026-01-15',
+        added: '2026-01-16T08:30:00Z',
+        modified: '2026-01-16T08:30:00Z',
+        correspondent: null,
+        document_type: null,
+        archive_serial_number: 77,
+        original_file_name: 'scan.pdf',
+        page_count: 1,
+      });
+
+      function seedLinkedInvoice(): string {
+        const sourceId = insertSource();
+        const vendorId = insertVendor();
+        const budgetId = insertWorkItemBudget(sourceId);
+        const invId = insertInvoice(vendorId, { status: 'paid', amount: 500 });
+        insertInvoiceBudgetLine(invId, budgetId, 500);
+        insertDocumentLink(invId, 42, null);
+        return sourceId;
+      }
+
+      it('fills ASN and title for a document carrying the tag', async () => {
+        const sourceId = seedLinkedInvoice();
+        mockFetch
+          .mockResolvedValueOnce(mockJsonResponse(TAGS_HOUSE)) // filter tag lookup
+          .mockResolvedValueOnce(mockJsonResponse(TAGS_HOUSE)) // tags map
+          .mockResolvedValueOnce(mockJsonResponse({ count: 1, results: [rawDoc([5])] }));
+
+        const result = await getSourceReport(db, 'claim', sourceId, CONFIG_TAGGED);
+
+        const doc = result.invoices[0]!.documents[0]!;
+        expect(doc.archiveSerialNumber).toBe(77);
+        expect(doc.title).toBe('Synthetic scan');
+      });
+
+      it('leaves ASN and title null for a document without the tag', async () => {
+        const sourceId = seedLinkedInvoice();
+        mockFetch
+          .mockResolvedValueOnce(mockJsonResponse(TAGS_HOUSE))
+          .mockResolvedValueOnce(mockJsonResponse(TAGS_HOUSE))
+          .mockResolvedValueOnce(mockJsonResponse({ count: 1, results: [rawDoc([9])] }));
+
+        const result = await getSourceReport(db, 'claim', sourceId, CONFIG_TAGGED);
+
+        const doc = result.invoices[0]!.documents[0]!;
+        expect(doc.documentId).toBe(42);
+        expect(doc.archiveSerialNumber).toBeNull();
+        expect(doc.title).toBeNull();
+      });
+
+      it('leaves ASN and title null, with no documents request, when the tag cannot be resolved', async () => {
+        const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+        const sourceId = seedLinkedInvoice();
+        mockFetch.mockResolvedValueOnce(mockJsonResponse({ count: 0, results: [] }));
+
+        const result = await getSourceReport(db, 'claim', sourceId, CONFIG_TAGGED);
+
+        const doc = result.invoices[0]!.documents[0]!;
+        expect(doc.archiveSerialNumber).toBeNull();
+        expect(doc.title).toBeNull();
+        expect(mockFetch).toHaveBeenCalledTimes(1);
+        warn.mockRestore();
+      });
+    });
+
     it('scenario 19: Paperless unconfigured → degrades without calling fetch at all', async () => {
       const sourceId = insertSource();
       const vendorId = insertVendor();
@@ -1882,8 +1984,8 @@ describe('sourceReportService', () => {
   describe('markInvoicesClaimed', () => {
     it('scenario 22: both invoiceIds and depositIds empty throws ValidationError', () => {
       const sourceId = insertSource();
-      expect(() => markInvoicesClaimed(db, sourceId, [], [], true)).toThrow(ValidationError);
-      expect(() => markInvoicesClaimed(db, sourceId, [], [], true)).toThrow(
+      expect(() => markInvoicesClaimed(db, sourceId, [], [])).toThrow(ValidationError);
+      expect(() => markInvoicesClaimed(db, sourceId, [], [])).toThrow(
         'At least one invoice or deposit ID must be provided',
       );
     });
@@ -1894,7 +1996,7 @@ describe('sourceReportService', () => {
       const invId = insertInvoice(vendorId, { status: 'pending' });
       const depId = insertDeposit(invId, { status: 'pending', amount: 100 });
 
-      const result = markInvoicesClaimed(db, sourceId, [], [depId], true);
+      const result = markInvoicesClaimed(db, sourceId, [], [depId]);
 
       expect(result.claimedInvoiceIds).toEqual([]);
       expect(result.claimedDepositIds).toEqual([depId]);
@@ -1918,10 +2020,10 @@ describe('sourceReportService', () => {
     it('nonexistent sourceId throws NotFoundError', () => {
       const vendorId = insertVendor();
       const invId = insertInvoice(vendorId, { status: 'pending' });
-      expect(() => markInvoicesClaimed(db, 'does-not-exist-source', [invId], [], true)).toThrow(
+      expect(() => markInvoicesClaimed(db, 'does-not-exist-source', [invId], [])).toThrow(
         NotFoundError,
       );
-      expect(() => markInvoicesClaimed(db, 'does-not-exist-source', [invId], [], true)).toThrow(
+      expect(() => markInvoicesClaimed(db, 'does-not-exist-source', [invId], [])).toThrow(
         'Budget source not found',
       );
     });
@@ -1933,7 +2035,7 @@ describe('sourceReportService', () => {
       const inv2 = insertInvoice(vendorId, { status: 'pending', invoiceNumber: 'INV-2' });
       const before = diaryEntryCount();
 
-      const result = markInvoicesClaimed(db, sourceId, [inv1, inv2], [], true);
+      const result = markInvoicesClaimed(db, sourceId, [inv1, inv2], []);
 
       expect(result.claimedInvoiceIds.sort()).toEqual([inv1, inv2].sort());
       expect(result.claimedDepositIds).toEqual([]);
@@ -1954,7 +2056,7 @@ describe('sourceReportService', () => {
       const dep2 = insertDeposit(invId, { status: 'pending', amount: 200 });
       const today = new Date().toLocaleDateString('en-CA');
 
-      const result = markInvoicesClaimed(db, sourceId, [invId], [dep1, dep2], true);
+      const result = markInvoicesClaimed(db, sourceId, [invId], [dep1, dep2]);
 
       expect(result.claimedInvoiceIds).toEqual([invId]);
       expect(result.claimedDepositIds.sort()).toEqual([dep1, dep2].sort());
@@ -1975,7 +2077,7 @@ describe('sourceReportService', () => {
       const invId = insertInvoice(vendorId, { status: 'paid' });
       const depId = insertDeposit(invId, { status: 'paid', amount: 100, paidDate: '2026-01-10' });
 
-      const result = markInvoicesClaimed(db, sourceId, [invId], [depId], true);
+      const result = markInvoicesClaimed(db, sourceId, [invId], [depId]);
 
       expect(result.claimedInvoiceIds).toEqual([invId]);
       expect(result.claimedDepositIds).toEqual([depId]);
@@ -2006,7 +2108,7 @@ describe('sourceReportService', () => {
       const refundId = insertDeposit(invId, { status: 'pending', entryType: 'refund', amount: 50 });
       const before = diaryEntryCount();
 
-      const result = markInvoicesClaimed(db, sourceId, [invId], [refundId], true);
+      const result = markInvoicesClaimed(db, sourceId, [invId], [refundId]);
 
       expect(result.claimedInvoiceIds).toEqual([]); // invoice already claimed — not re-flipped
       expect(result.claimedDepositIds).toEqual([refundId]);
@@ -2027,12 +2129,12 @@ describe('sourceReportService', () => {
       const validInv = insertInvoice(vendorId, { status: 'pending' });
       const badInv = insertInvoice(vendorId, { status: 'quotation' }); // no deposit at all
 
-      expect(() => markInvoicesClaimed(db, sourceId, [validInv, badInv], [], true)).toThrow(
+      expect(() => markInvoicesClaimed(db, sourceId, [validInv, badInv], [])).toThrow(
         InvoicesNotClaimableError,
       );
 
       try {
-        markInvoicesClaimed(db, sourceId, [validInv, badInv], [], true);
+        markInvoicesClaimed(db, sourceId, [validInv, badInv], []);
       } catch (e) {
         const err = e as InvoicesNotClaimableError;
         expect(err.details).toMatchObject({ invoiceIds: [badInv] });
@@ -2051,9 +2153,9 @@ describe('sourceReportService', () => {
       const vendorId = insertVendor();
       const validInv = insertInvoice(vendorId, { status: 'pending' });
 
-      expect(() =>
-        markInvoicesClaimed(db, sourceId, [validInv, 'does-not-exist'], [], true),
-      ).toThrow(InvoicesNotClaimableError);
+      expect(() => markInvoicesClaimed(db, sourceId, [validInv, 'does-not-exist'], [])).toThrow(
+        InvoicesNotClaimableError,
+      );
 
       const reQueriedValid = db
         .select()
@@ -2068,7 +2170,7 @@ describe('sourceReportService', () => {
       const vendorId = insertVendor();
       const invId = insertInvoice(vendorId, { status: 'claimed' }); // no deposits at all
 
-      expect(() => markInvoicesClaimed(db, sourceId, [invId], [], true)).toThrow(
+      expect(() => markInvoicesClaimed(db, sourceId, [invId], [])).toThrow(
         InvoicesNotClaimableError,
       );
     });
@@ -2079,21 +2181,42 @@ describe('sourceReportService', () => {
       const invId = insertInvoice(vendorId, { status: 'claimed' });
       const depId = insertDeposit(invId, { status: 'claimed', amount: 100 }); // ALLOWED_TRANSITIONS.claimed = ['paid'], no 'claimed' target
 
-      expect(() => markInvoicesClaimed(db, sourceId, [invId], [depId], true)).toThrow(
+      expect(() => markInvoicesClaimed(db, sourceId, [invId], [depId])).toThrow(
         InvoicesNotClaimableError,
       );
     });
 
-    it('scenario 30: diaryAutoEvents=false suppresses diary entries but writes still happen', () => {
+    it('scenario 30: events are always written, one per flipped invoice, with creator, amount and batchId', () => {
       const sourceId = insertSource();
       const vendorId = insertVendor();
-      const invId = insertInvoice(vendorId, { status: 'pending' });
+      const invId = insertInvoice(vendorId, {
+        status: 'pending',
+        invoiceNumber: 'INV-T-001',
+        amount: 1200,
+      });
+      const userId = insertUser();
       const before = diaryEntryCount();
 
-      const result = markInvoicesClaimed(db, sourceId, [invId], [], false);
+      const result = markInvoicesClaimed(db, sourceId, [invId], [], userId);
 
       expect(result.claimedInvoiceIds).toEqual([invId]);
-      expect(diaryEntryCount()).toBe(before);
+      expect(diaryEntryCount()).toBe(before + 1);
+      const event = db.select().from(schema.diaryEntries).all().at(-1)!;
+      expect(event.createdBy).toBe(userId);
+      expect(event.title).toBeNull();
+      expect(event.body).toBe('');
+      const meta = JSON.parse(event.metadata!) as Record<string, unknown>;
+      expect(meta).toMatchObject({
+        v: 1,
+        event: 'status_changed',
+        from: 'pending',
+        to: 'claimed',
+        subjectLabel: 'INV-T-001',
+        amount: 1200,
+      });
+      expect(meta.batchId).toMatch(
+        /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/,
+      );
 
       const updatedInv = db
         .select()
@@ -2103,19 +2226,91 @@ describe('sourceReportService', () => {
       expect(updatedInv.status).toBe('claimed');
     });
 
-    it('scenario 31: invoice with a null invoiceNumber falls back to N/A in diary events', () => {
+    it('W5: every event of one call carries the same batchId; two calls get different ones', () => {
+      const sourceId = insertSource();
+      const vendorId = insertVendor();
+      const userId = insertUser();
+      const inv1 = insertInvoice(vendorId, { status: 'pending', invoiceNumber: 'INV-T-001' });
+      const inv2 = insertInvoice(vendorId, { status: 'pending', invoiceNumber: 'INV-T-002' });
+      const inv3 = insertInvoice(vendorId, { status: 'pending', invoiceNumber: 'INV-T-003' });
+      const dep = insertDeposit(inv3, { status: 'pending', amount: 100 });
+
+      markInvoicesClaimed(db, sourceId, [inv1, inv2], [dep], userId);
+      const firstBatch = db.select().from(schema.diaryEntries).all();
+      markInvoicesClaimed(db, sourceId, [inv3], [], userId);
+      const all = db.select().from(schema.diaryEntries).all();
+
+      const batchOf = (e: (typeof all)[number]) =>
+        (JSON.parse(e.metadata!) as { batchId: string }).batchId;
+      expect(firstBatch).toHaveLength(3);
+      const first = new Set(firstBatch.map(batchOf));
+      expect(first.size).toBe(1);
+      const second = all.filter((e) => !firstBatch.some((f) => f.id === e.id));
+      expect(second).toHaveLength(1);
+      expect(batchOf(second[0]!)).not.toBe([...first][0]);
+      expect(all.every((e) => e.createdBy === userId)).toBe(true);
+    });
+
+    it('W5: a deposit event carries amount, entry type, depositId and the invoice as source (D-16)', () => {
+      const sourceId = insertSource();
+      const vendorId = insertVendor();
+      const invId = insertInvoice(vendorId, { status: 'claimed', invoiceNumber: 'INV-T-004' });
+      const refundId = insertDeposit(invId, { status: 'pending', entryType: 'refund', amount: 50 });
+
+      markInvoicesClaimed(db, sourceId, [invId], [refundId]);
+
+      const event = db.select().from(schema.diaryEntries).all()[0]!;
+      expect(event.sourceEntityType).toBe('invoice');
+      expect(event.sourceEntityId).toBe(invId);
+      expect(event.createdBy).toBeNull();
+      const meta = JSON.parse(event.metadata!) as Record<string, unknown>;
+      expect(meta).toMatchObject({
+        from: 'pending',
+        to: 'claimed',
+        subjectLabel: 'INV-T-004',
+        amount: 50,
+        depositEntryType: 'refund',
+        depositId: refundId,
+      });
+      expect(typeof meta.batchId).toBe('string');
+    });
+
+    it('#2224: invoice and deposit events of one claim carry batchId and the funding source id', () => {
+      const sourceId = insertSource();
+      const vendorId = insertVendor();
+      const invId = insertInvoice(vendorId, { status: 'pending', invoiceNumber: 'INV-T-005' });
+      const depId = insertDeposit(invId, { status: 'pending', amount: 75 });
+
+      markInvoicesClaimed(db, sourceId, [invId], [depId]);
+
+      const events = db.select().from(schema.diaryEntries).all();
+      expect(events).toHaveLength(2);
+      const metas = events.map((e) => JSON.parse(e.metadata!) as Record<string, unknown>);
+      expect(metas.every((m) => m.budgetSourceId === sourceId)).toBe(true);
+      expect(new Set(metas.map((m) => m.batchId)).size).toBe(1);
+      // canonical key order: ... batchId, budgetSourceId
+      for (const e of events) {
+        const keys = Object.keys(JSON.parse(e.metadata!) as Record<string, unknown>);
+        expect(keys.slice(-2)).toEqual(['batchId', 'budgetSourceId']);
+      }
+    });
+
+    it('scenario 31: an invoice with a null invoiceNumber is stored without a label', () => {
       const sourceId = insertSource();
       const vendorId = insertVendor();
       const invId = insertInvoice(vendorId, { status: 'pending', invoiceNumber: null });
       const depId = insertDeposit(invId, { status: 'pending', amount: 100 });
 
-      const result = markInvoicesClaimed(db, sourceId, [invId], [depId], true);
+      const result = markInvoicesClaimed(db, sourceId, [invId], [depId]);
 
       expect(result.claimedInvoiceIds).toEqual([invId]);
       expect(result.claimedDepositIds).toEqual([depId]);
-      // No assertion on diary event content here — onInvoiceStatusChanged/onDepositStatusChanged
-      // are exercised elsewhere; this scenario's purpose is exercising the `|| 'N/A'` fallback
-      // for a null invoiceNumber without throwing.
+      const labels = db
+        .select()
+        .from(schema.diaryEntries)
+        .all()
+        .map((e) => (JSON.parse(e.metadata!) as { subjectLabel: string | null }).subjectLabel);
+      expect(labels).toEqual([null, null]);
     });
 
     it('scenario 32: directly-claimable invoice with an already-claimed (non-transitionable) deposit → deposit left untouched', () => {
@@ -2124,7 +2319,7 @@ describe('sourceReportService', () => {
       const invId = insertInvoice(vendorId, { status: 'pending' });
       const depId = insertDeposit(invId, { status: 'claimed', amount: 100 }); // ALLOWED_TRANSITIONS.claimed = ['paid'] only
 
-      const result = markInvoicesClaimed(db, sourceId, [invId], [depId], true);
+      const result = markInvoicesClaimed(db, sourceId, [invId], [depId]);
 
       expect(result.claimedInvoiceIds).toEqual([invId]);
       expect(result.claimedDepositIds).toEqual([]); // already-claimed deposit is not re-claimed
@@ -2154,7 +2349,7 @@ describe('sourceReportService', () => {
         budgetSourceId: sourceA,
       });
 
-      const result = markInvoicesClaimed(db, sourceA, [invId], [depAId], true);
+      const result = markInvoicesClaimed(db, sourceA, [invId], [depAId]);
 
       expect(result.claimedInvoiceIds).toEqual([]);
       expect(result.claimedDepositIds).toEqual([depAId]);
@@ -2178,7 +2373,7 @@ describe('sourceReportService', () => {
         budgetSourceId: sourceA,
       });
 
-      const result = markInvoicesClaimed(db, sourceA, [invId], [depId], true);
+      const result = markInvoicesClaimed(db, sourceA, [invId], [depId]);
 
       expect(result.claimedInvoiceIds).toEqual([invId]);
       expect(result.claimedDepositIds).toEqual([depId]);
@@ -2200,7 +2395,7 @@ describe('sourceReportService', () => {
         budgetSourceId: sourceId,
       });
 
-      const result = markInvoicesClaimed(db, sourceId, [invId], [depId], true);
+      const result = markInvoicesClaimed(db, sourceId, [invId], [depId]);
 
       expect(result.claimedInvoiceIds).toEqual([]);
       expect(result.claimedDepositIds).toEqual([depId]);
@@ -2223,7 +2418,7 @@ describe('sourceReportService', () => {
         budgetSourceId: sourceId,
       });
 
-      const result = markInvoicesClaimed(db, sourceId, [validInv, quotationInv], [depId], true);
+      const result = markInvoicesClaimed(db, sourceId, [validInv, quotationInv], [depId]);
 
       expect(result.claimedInvoiceIds).toEqual([validInv]);
       expect(result.claimedDepositIds).toEqual([depId]);
@@ -2242,7 +2437,7 @@ describe('sourceReportService', () => {
       const invId2 = insertInvoice(vendorId, { status: 'pending' });
       const dep2 = insertDeposit(invId2, { status: 'pending', amount: 100 }); // untagged, sweep-eligible
 
-      const result = markInvoicesClaimed(db, sourceId, [invId1], [dep2], true);
+      const result = markInvoicesClaimed(db, sourceId, [invId1], [dep2]);
 
       expect(result.claimedInvoiceIds).toEqual([invId1]);
       expect(result.claimedDepositIds).toEqual([dep2]);
@@ -2253,6 +2448,130 @@ describe('sourceReportService', () => {
         .all()
         .find((i) => i.id === invId2)!;
       expect(updatedInv2.status).toBe('pending');
+    });
+  });
+  // ─── ADR-039 / #2228: the draw-down set shared with the money service ──────
+
+  describe('REPORT_TYPE_STATUSES', () => {
+    it('maps each report type to its invoice/deposit status slice', () => {
+      expect([...REPORT_TYPE_STATUSES['budget-overview']].sort()).toEqual(
+        ['claimed', 'paid', 'pending', 'quotation'].sort(),
+      );
+      expect([...REPORT_TYPE_STATUSES['claim']].sort()).toEqual(['paid', 'pending']);
+      expect([...REPORT_TYPE_STATUSES['proof-of-funds']]).toEqual(['claimed']);
+    });
+  });
+
+  describe('combineSourceContributions', () => {
+    type RailA = Parameters<typeof combineSourceContributions>[0][number];
+
+    function railA(over: Partial<RailA> & { ibl_id: string; invoice_id: string }): RailA {
+      return {
+        itemized_amount: 100,
+        invoice_amount: 100,
+        invoice_status: 'pending',
+        deposit_id: null,
+        deposit_amount: null,
+        deposit_status: null,
+        deposit_entry_type: null,
+        deposit_budget_source_id: null,
+        ...over,
+      };
+    }
+
+    it('merges Rail A and Rail B per invoice within the status slice', () => {
+      const combined = combineSourceContributions(
+        [railA({ ibl_id: 'a1', invoice_id: 'inv-1', itemized_amount: 600, invoice_amount: 1000 })],
+        [{ invoiceId: 'inv-1', amount: 400, status: 'paid', entryType: 'deposit' }],
+        REPORT_TYPE_STATUSES.claim,
+      );
+      expect(combined.get('inv-1')).toBe(1000);
+    });
+
+    it('rounds each invoice to whole cents (no float noise) and drops claimed rows outside the slice', () => {
+      const combined = combineSourceContributions(
+        [
+          railA({ ibl_id: 'a1', invoice_id: 'inv-1', itemized_amount: 0.1, invoice_amount: 0.3 }),
+          railA({ ibl_id: 'a2', invoice_id: 'inv-1', itemized_amount: 0.2, invoice_amount: 0.3 }),
+          railA({ ibl_id: 'a3', invoice_id: 'inv-2', invoice_status: 'claimed' }),
+        ],
+        [],
+        REPORT_TYPE_STATUSES.claim,
+      );
+      expect(combined.get('inv-1')).toBe(0.3);
+      expect(combined.has('inv-2')).toBe(false);
+    });
+
+    it('drops an invoice whose contributions net to zero and keeps a negative refund adjustment', () => {
+      const combined = combineSourceContributions(
+        [railA({ ibl_id: 'a1', invoice_id: 'inv-1', itemized_amount: 100, invoice_amount: 100 })],
+        [
+          { invoiceId: 'inv-1', amount: 100, status: 'paid', entryType: 'refund' },
+          { invoiceId: 'inv-3', amount: 50, status: 'paid', entryType: 'refund' },
+        ],
+        REPORT_TYPE_STATUSES.claim,
+      );
+      expect(combined.has('inv-1')).toBe(false);
+      expect(combined.get('inv-3')).toBe(-50);
+    });
+
+    it('does not mutate the status slice it is given', () => {
+      const statuses = new Set(['pending']);
+      combineSourceContributions([], [], statuses);
+      expect([...statuses]).toEqual(['pending']);
+    });
+  });
+
+  describe('getDrawDownSet', () => {
+    it('is empty for a source without funded invoices', () => {
+      const sourceId = insertSource();
+      expect(getDrawDownSet(db, sourceId)).toEqual({ invoices: [], totalAmount: 0 });
+    });
+
+    it('lists exactly what the claim report lists, with the same total', async () => {
+      const sourceId = insertSource();
+      const otherSource = insertSource();
+      const vendorId = insertVendor();
+      const pending = insertInvoice(vendorId, { amount: 1000, status: 'pending' });
+      insertInvoiceBudgetLine(pending, insertWorkItemBudget(sourceId), 1000);
+      const paid = insertInvoice(vendorId, { amount: 250.25, status: 'paid' });
+      insertInvoiceBudgetLine(paid, insertWorkItemBudget(sourceId), 250.25);
+      const claimed = insertInvoice(vendorId, { amount: 500, status: 'claimed' });
+      insertInvoiceBudgetLine(claimed, insertWorkItemBudget(sourceId), 500);
+      const foreign = insertInvoice(vendorId, { amount: 700, status: 'pending' });
+      insertInvoiceBudgetLine(foreign, insertWorkItemBudget(otherSource), 700);
+
+      const set = getDrawDownSet(db, sourceId);
+      const report = await getSourceReport(db, 'claim', sourceId, PAPERLESS_DISABLED);
+
+      expect(set.totalAmount).toBe(report.totalAmount);
+      expect(set.totalAmount).toBe(1250.25);
+      expect(set.invoices.map((i) => i.invoiceId).sort()).toEqual([pending, paid].sort());
+      expect(set.invoices.length).toBe(
+        report.invoices.filter((i) => i.lineKind === 'invoice').length,
+      );
+    });
+
+    it('includes a deposit tagged to the source and a negative refund adjustment', async () => {
+      const sourceId = insertSource();
+      const vendorId = insertVendor();
+      const hostInvoice = insertInvoice(vendorId, { amount: 2000, status: 'pending' });
+      insertDeposit(hostInvoice, { amount: 500, status: 'paid', budgetSourceId: sourceId });
+      const refundHost = insertInvoice(vendorId, { amount: 300, status: 'paid' });
+      insertDeposit(refundHost, {
+        amount: 100,
+        status: 'paid',
+        entryType: 'refund',
+        budgetSourceId: sourceId,
+      });
+
+      const set = getDrawDownSet(db, sourceId);
+      const report = await getSourceReport(db, 'claim', sourceId, PAPERLESS_DISABLED);
+
+      expect(set.invoices.find((i) => i.invoiceId === hostInvoice)!.amount).toBe(500);
+      expect(set.invoices.find((i) => i.invoiceId === refundHost)!.amount).toBe(-100);
+      expect(set.totalAmount).toBe(400);
+      expect(set.totalAmount).toBe(report.totalAmount);
     });
   });
 });

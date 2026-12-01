@@ -1,5 +1,6 @@
 import { get, post, del } from './apiClient.js';
-import type { SubsidyProgram, HouseholdItemSubsidyPaybackResponse } from '@cornerstone/shared';
+import type { UndoableDeleteResponse } from '@cornerstone/shared';
+import type { SubsidyProgram } from '@cornerstone/shared';
 
 /**
  * Fetches all subsidies linked to a household item.
@@ -28,17 +29,8 @@ export function linkHouseholdItemSubsidy(
 export function unlinkHouseholdItemSubsidy(
   householdItemId: string,
   subsidyProgramId: string,
-): Promise<void> {
-  return del<void>(`/household-items/${householdItemId}/subsidies/${subsidyProgramId}`);
-}
-
-/**
- * Fetches subsidy payback information for a household item.
- */
-export function fetchHouseholdItemSubsidyPayback(
-  householdItemId: string,
-): Promise<HouseholdItemSubsidyPaybackResponse> {
-  return get<HouseholdItemSubsidyPaybackResponse>(
-    `/household-items/${householdItemId}/subsidy-payback`,
+): Promise<UndoableDeleteResponse> {
+  return del<UndoableDeleteResponse>(
+    `/household-items/${householdItemId}/subsidies/${subsidyProgramId}`,
   );
 }

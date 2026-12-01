@@ -28,33 +28,35 @@ test.describe('Keyboard Accessibility', { tag: '@responsive' }, () => {
     expect(focusedElement).toBeTruthy();
 
     // Continue tabbing through nav items
+    // (#2205: the primary entries of the sidebar built from NavConfig)
     const expectedLinks = [
-      'Dashboard',
-      'Work Items',
-      'Budget',
-      'Schedule',
-      'Household Items',
-      'Documents',
-      'Profile',
-      'User Management',
+      'Home',
+      'Tasks',
+      'Purchases',
+      'Site diary',
+      'Photos',
+      'Money',
+      'Companies',
     ];
 
-    let foundLinks = 0;
-    for (let i = 0; i < 20; i++) {
-      // Tab up to 20 times to traverse the nav
+    const foundLinks = new Set<string>();
+    for (let i = 0; i < 25; i++) {
+      // Tab up to 25 times to traverse the nav (the first stop is the skip link, #2261)
       await page.keyboard.press('Tab');
       focusedElement = await page.evaluate(() => document.activeElement?.textContent?.trim());
 
       if (focusedElement && expectedLinks.includes(focusedElement)) {
-        foundLinks++;
+        foundLinks.add(focusedElement);
       }
     }
 
-    // Verify we encountered several nav links during tabbing
-    expect(foundLinks).toBeGreaterThan(0);
+    // Verify every primary entry was reached by keyboard
+    expect([...foundLinks].sort()).toEqual([...expectedLinks].sort());
   });
 
-  test('Escape key closes sidebar (mobile/tablet)', async ({ page }) => {
+  test('Escape closes the More sheet and returns focus to More (mobile/tablet)', async ({
+    page,
+  }) => {
     const viewport = page.viewportSize();
 
     // Skip this test on desktop viewports
@@ -65,25 +67,23 @@ test.describe('Keyboard Accessibility', { tag: '@responsive' }, () => {
 
     const appShell = new AppShellPage(page);
 
-    // Given: User is on dashboard (mobile/tablet viewport)
+    // Given: User is on the dashboard (mobile/tablet viewport) and the sheet is closed
     await page.goto(ROUTES.home);
+    await expect(appShell.bottomBar).toBeVisible();
+    await expect(appShell.moreSheet).toHaveAttribute('data-open', 'false');
+    await expect(appShell.moreButton).toHaveAttribute('aria-expanded', 'false');
 
-    // And: Sidebar is closed initially
-    let isOpen = await appShell.isSidebarOpen();
-    expect(isOpen).toBe(false);
+    // When: User opens the More sheet
+    await appShell.openMoreSheet();
+    await expect(appShell.moreButton).toHaveAttribute('aria-expanded', 'true');
 
-    // When: User opens the sidebar
-    await appShell.openSidebar();
-    isOpen = await appShell.isSidebarOpen();
-    expect(isOpen).toBe(true);
-
-    // And: User presses Escape key
+    // And: User presses Escape
     await page.keyboard.press('Escape');
 
-    // Then: Sidebar should close
-    await expect(async () => {
-      const closed = !(await appShell.isSidebarOpen());
-      expect(closed).toBe(true);
-    }).toPass({ timeout: 3000 });
+    // Then: the sheet closes and focus returns to the More button
+    await expect(appShell.moreSheet).toHaveAttribute('data-open', 'false');
+    await expect(appShell.moreSheet).toBeHidden();
+    await expect(appShell.moreButton).toBeFocused();
+    await expect(appShell.moreButton).toHaveAttribute('aria-expanded', 'false');
   });
 });

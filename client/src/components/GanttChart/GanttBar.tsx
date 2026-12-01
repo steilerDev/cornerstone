@@ -1,10 +1,9 @@
 import { memo } from 'react';
-import type {
-  MouseEvent as ReactMouseEvent,
-  KeyboardEvent as ReactKeyboardEvent,
-  FocusEvent as ReactFocusEvent,
-} from 'react';
+import type { MouseEvent as ReactMouseEvent, FocusEvent as ReactFocusEvent } from 'react';
+import { useTranslation } from 'react-i18next';
 import type { WorkItemStatus } from '@cornerstone/shared';
+import { useFormatters } from '../../lib/formatters.js';
+import { I18N_UNION_KEYS } from '../../i18n/unionKeys.js';
 import { BAR_HEIGHT, BAR_OFFSET_Y, ROW_HEIGHT } from './ganttUtils.js';
 import styles from './GanttBar.module.css';
 
@@ -37,6 +36,12 @@ export interface GanttBarProps {
    * - 'default': no arrow hover active
    */
   interactionState?: BarInteractionState;
+  /** Late or held up (D7): draws the hatch overlay and the danger outline. */
+  isLate?: boolean;
+  /** Id of the SVG `<pattern>` the hatch overlay fills with. */
+  hatchPatternId?: string;
+  /** Resolved danger color for the late outline. */
+  lateOutlineColor?: string;
 
   // ---- Tooltip support (optional) ----
 
@@ -57,12 +62,6 @@ export interface GanttBarProps {
   onBlur?: () => void;
 }
 
-const STATUS_LABELS: Record<WorkItemStatus, string> = {
-  not_started: 'Not started',
-  in_progress: 'In progress',
-  completed: 'Completed',
-};
-
 /**
  * GanttBar renders a single work item as an SVG bar in the chart canvas.
  *
@@ -70,6 +69,10 @@ const STATUS_LABELS: Record<WorkItemStatus, string> = {
  * - Click-to-navigate
  * - Hover tooltip
  * - Critical path accent stripe
+ * - Late hatch overlay and outline
+ *
+ * The bar sits inside the aria-hidden chart SVG, so it is a pointer target only
+ * (tabIndex -1); the sidebar row buttons are the keyboard and screen-reader route.
  *
  * Uses React.memo to avoid unnecessary re-renders when scrolling.
  */
@@ -93,6 +96,9 @@ export const GanttBar = memo(function GanttBar({
   isCritical = false,
   criticalBorderColor,
   interactionState = 'default',
+  isLate = false,
+  hatchPatternId,
+  lateOutlineColor,
   tooltipId,
   onMouseEnter,
   onMouseLeave,
@@ -102,13 +108,20 @@ export const GanttBar = memo(function GanttBar({
 }: GanttBarProps) {
   const rowY = rowIndex * ROW_HEIGHT;
   const barY = rowY + BAR_OFFSET_Y;
-  const statusLabel = STATUS_LABELS[status];
+  const { t } = useTranslation('schedule');
+  const { t: tCommon } = useTranslation('common');
+  const { formatDate } = useFormatters();
+  const statusLabel = tCommon(I18N_UNION_KEYS.statusVocabularyTask.key(status));
 
-  // Build a descriptive aria-label including dates when available
-  const dateRange =
-    startDate && endDate ? `, ${startDate} to ${endDate}` : startDate ? `, from ${startDate}` : '';
-  const criticalSuffix = isCritical ? ', critical path' : '';
-  const ariaLabel = `Work item: ${title}, ${statusLabel}${dateRange}${criticalSuffix}`;
+  // Build a descriptive aria-label (full translated sentence) including dates when available
+  const dateContext = startDate && endDate ? 'range' : startDate ? 'from' : undefined;
+  const ariaLabel = t(isCritical ? 'gantt.aria.workItemCritical' : 'gantt.aria.workItem', {
+    title,
+    status: statusLabel,
+    start: startDate ? formatDate(startDate) : '',
+    end: endDate ? formatDate(endDate) : '',
+    context: dateContext,
+  });
 
   const interactionClass = INTERACTION_STATE_CLASSES[interactionState];
 
@@ -116,25 +129,17 @@ export const GanttBar = memo(function GanttBar({
     onClick?.(id);
   }
 
-  function handleKeyDown(e: ReactKeyboardEvent<SVGGElement>) {
-    if (e.key === 'Enter' || e.key === ' ') {
-      e.preventDefault();
-      onClick?.(id);
-    }
-  }
-
   return (
     <g
       className={`${styles.bar} ${interactionClass}`}
       onClick={handleClick}
-      onKeyDown={handleKeyDown}
       onMouseEnter={onMouseEnter}
       onMouseLeave={onMouseLeave}
       onMouseMove={onMouseMove}
       onFocus={onFocus}
       onBlur={onBlur}
       role="graphics-symbol"
-      tabIndex={0}
+      tabIndex={-1}
       aria-label={ariaLabel}
       aria-describedby={tooltipId}
       data-testid={`gantt-bar-${id}`}
@@ -152,6 +157,21 @@ export const GanttBar = memo(function GanttBar({
         strokeWidth={isCritical && criticalBorderColor ? 2 : undefined}
         className={styles.rect}
       />
+      {/* Late: hatch overlay with a danger outline (D7) */}
+      {isLate && hatchPatternId && (
+        <rect
+          x={x}
+          y={barY}
+          width={width}
+          height={BAR_HEIGHT}
+          rx={4}
+          fill={`url(#${hatchPatternId})`}
+          stroke={lateOutlineColor}
+          strokeWidth={2}
+          pointerEvents="none"
+          data-testid={`gantt-bar-late-${id}`}
+        />
+      )}
     </g>
   );
 });

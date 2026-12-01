@@ -9,6 +9,7 @@ import { test, expect } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { readFile } from 'fs/promises';
 import { TEST_ADMIN, API } from '../../fixtures/testData.js';
+import { AppShellPage } from '../../pages/AppShellPage.js';
 
 // Read the proxy base URL from container state
 let proxyBaseUrl: string;
@@ -50,7 +51,7 @@ async function loginThroughProxy(page: Page, baseUrl: string) {
     page.waitForResponse(
       (resp) => resp.url().includes('/api/auth/login') && resp.request().method() === 'POST',
     ),
-    page.getByRole('button', { name: /sign in/i }).click(),
+    page.getByRole('button', { name: 'Sign In', exact: true }).click(),
   ]);
 
   if (!loginResponse.ok()) {
@@ -83,7 +84,7 @@ test.describe('Reverse Proxy Setup', { tag: '@responsive' }, () => {
 
     // Then: The application should load correctly
     // Authenticated user is redirected to the default page
-    await expect(page).toHaveURL(/\/project\/overview/);
+    await expect(page.getByRole('heading', { level: 1, name: 'Home', exact: true })).toBeVisible();
   });
 
   test('should enforce auth guard through proxy', async ({ browser }) => {
@@ -116,7 +117,7 @@ test.describe('Reverse Proxy Setup', { tag: '@responsive' }, () => {
     // When: Logging in with valid credentials through the proxy
     await loginThroughProxy(page, proxyBaseUrl);
 
-    // Then: Should have redirected away from login page (to dashboard or home)
+    // Then: Should have redirected away from login page (to Home)
     expect(page.url()).not.toMatch(/\/login/);
 
     await context.close();
@@ -138,7 +139,9 @@ test.describe('Reverse Proxy Setup', { tag: '@responsive' }, () => {
     await page.goto(`${proxyBaseUrl}/settings/profile`);
 
     // Then: The session should persist and the page should load
-    await expect(page.getByRole('heading', { name: 'Profile', level: 1 })).toBeVisible();
+    await expect(
+      page.getByRole('heading', { name: 'Account', exact: true, level: 1 }),
+    ).toBeVisible();
 
     await context.close();
   });
@@ -158,20 +161,8 @@ test.describe('Reverse Proxy Setup', { tag: '@responsive' }, () => {
     // When: Logging out through the proxy
     await page.goto(`${proxyBaseUrl}/settings/profile`);
 
-    // Open sidebar on mobile/tablet viewports where it's hidden
-    const viewport = page.viewportSize();
-    if (viewport && viewport.width < 1024) {
-      // Scope to header to avoid strict mode violation (sidebar also has a Close menu button)
-      const menuButton = page
-        .locator('header')
-        .getByRole('button', { name: /Open menu|Close menu/ });
-      await menuButton.click();
-      // Wait for sidebar to open (CSS transform-based, not display-based)
-      await page.locator('aside[data-open="true"]').waitFor();
-    }
-
-    const logoutButton = page.getByRole('button', { name: /logout/i });
-    await logoutButton.click();
+    // Real UI log-out: user menu on desktop, More sheet below 1024px (#2207)
+    await new AppShellPage(page).logout();
 
     // Then: Should redirect to login page
     await expect(page).toHaveURL(/\/login/);

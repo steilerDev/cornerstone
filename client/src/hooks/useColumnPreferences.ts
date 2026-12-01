@@ -1,8 +1,22 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
-import type { ColumnDef } from '../components/DataTable/DataTable.js';
 import { useToast } from '../components/Toast/ToastContext.js';
 import { usePreferences } from './usePreferences.js';
+
+/** The part of a column definition the preferences need (DataTable and ObjectList columns both fit). */
+export interface ColumnPreferenceColumn {
+  readonly key: string;
+  readonly defaultVisible?: boolean;
+}
+
+export interface UseColumnPreferencesOptions {
+  /**
+   * Stored column keys of the list this one replaced → the new key (null drops it). Applied to the
+   * stored value before it is read: keys are mapped, de-duplicated (first occurrence wins), and a
+   * new key is visible when any old key mapped to it was.
+   */
+  readonly legacyKeys?: Readonly<Record<string, string | null>>;
+}
 
 export interface UseColumnPreferencesResult {
   visibleColumns: Set<string>;
@@ -12,26 +26,52 @@ export interface UseColumnPreferencesResult {
   resetToDefaults: () => void;
 }
 
+function mapLegacyKeys(keys: string[], legacy: Readonly<Record<string, string | null>>): string[] {
+  const mapped: string[] = [];
+  for (const key of keys) {
+    const next = Object.hasOwn(legacy, key) ? legacy[key] : key;
+    if (typeof next === 'string' && !mapped.includes(next)) mapped.push(next);
+  }
+  return mapped;
+}
+
+/** Maps a stored value (plain visible array or `{ visible, order }`) through the legacy key map. */
+function applyLegacyKeys(saved: unknown, legacy: Readonly<Record<string, string | null>>): unknown {
+  if (Array.isArray(saved)) return mapLegacyKeys(saved, legacy);
+  if (saved && typeof saved === 'object') {
+    const stored = saved as { visible?: unknown; order?: unknown };
+    return {
+      visible: Array.isArray(stored.visible) ? mapLegacyKeys(stored.visible, legacy) : undefined,
+      order: Array.isArray(stored.order) ? mapLegacyKeys(stored.order, legacy) : undefined,
+    };
+  }
+  return saved;
+}
+
 /**
  * Hook managing column visibility and ordering preferences
  *
  * Persists column preferences to user preferences under key `table.${pageKey}.columns`.
  * Value is JSON-encoded object: { visible: string[], order: string[] }
  * For backwards compatibility, if stored value is a plain array, it's treated as visible list.
+ * Columns missing from a stored order (added later) follow their defaultVisible and are appended.
  *
  * @param pageKey Unique key for this table (e.g. "work-items", "invoices")
  * @param columns Column definitions
+ * @param options `legacyKeys`: stored keys of a replaced list, mapped on read
  * @returns Visible columns, column order, and control functions
  */
-export function useColumnPreferences<T>(
+export function useColumnPreferences(
   pageKey: string,
-  columns: ColumnDef<T>[],
+  columns: readonly ColumnPreferenceColumn[],
+  options?: UseColumnPreferencesOptions,
 ): UseColumnPreferencesResult {
   const preferenceKey = `table.${pageKey}.columns`;
   const { preferences, upsert } = usePreferences();
   const { t } = useTranslation('common');
   const { showToast } = useToast();
 
+  const legacyKeys = options?.legacyKeys;
   const defaultColumnOrder = columns.map((col) => col.key);
   const defaultVisibleColumns = new Set(
     columns.filter((col) => col.defaultVisible !== false).map((col) => col.key),
@@ -76,32 +116,46 @@ export function useColumnPreferences<T>(
     const pref = preferences.find((p) => p.key === preferenceKey);
     if (pref) {
       try {
-        const saved = JSON.parse(pref.value);
+        const parsed = JSON.parse(pref.value);
+        const saved = legacyKeys ? applyLegacyKeys(parsed, legacyKeys) : parsed;
 
         // Handle backwards compatibility: if saved value is an array, treat as visible list
         if (Array.isArray(saved)) {
-          /* eslint-disable @eslint-react/set-state-in-effect -- loading and initializing column state from stored preferences */
           setVisibleColumns(new Set(saved));
           setColumnOrder(defaultColumnOrder);
-          /* eslint-enable @eslint-react/set-state-in-effect */
         } else if (saved && typeof saved === 'object') {
           // New format: { visible: string[], order: string[] }
+          // A column absent from the stored order was added after the user saved: it follows
+          // its defaultVisible and is appended to the order, in columns order. (The legacy plain
+          // array above, and an empty stored order, have no order to compare against, so a new
+          // key cannot be told from a hidden one: the visible list stays authoritative.)
+          const storedOrder: string[] | null =
+            Array.isArray(saved.order) && saved.order.length > 0 ? saved.order : null;
+          const added = storedOrder ? columns.filter((col) => !storedOrder.includes(col.key)) : [];
           if (Array.isArray(saved.visible)) {
-            /* eslint-disable @eslint-react/set-state-in-effect -- loading and initializing column state from stored preferences */
-            setVisibleColumns(new Set(saved.visible));
-            /* eslint-enable @eslint-react/set-state-in-effect */
+            const visible = new Set<string>(saved.visible);
+            for (const col of added) {
+              if (col.defaultVisible !== false) visible.add(col.key);
+            }
+            setVisibleColumns(visible);
+          } else if (added.length > 0) {
+            setVisibleColumns((prev) => {
+              const visible = new Set(prev);
+              for (const col of added) {
+                if (col.defaultVisible !== false) visible.add(col.key);
+              }
+              return visible;
+            });
           }
-          if (Array.isArray(saved.order)) {
-            /* eslint-disable @eslint-react/set-state-in-effect -- loading and initializing column state from stored preferences */
-            setColumnOrder(saved.order);
-            /* eslint-enable @eslint-react/set-state-in-effect */
+          if (storedOrder) {
+            setColumnOrder([...storedOrder, ...added.map((col) => col.key)]);
           }
         }
       } catch {
         // If JSON parse fails, use defaults
       }
     }
-    // eslint-disable-next-line @eslint-react/exhaustive-deps -- defaultColumnOrder is derived from columns each render; the load effect runs on preferences change only
+    // eslint-disable-next-line @eslint-react/exhaustive-deps -- defaultColumnOrder and columns are derived each render; the load effect runs on preferences change only
   }, [preferences, preferenceKey]);
 
   // Drains the pending payload, keeping at most ONE write in flight for this key.
