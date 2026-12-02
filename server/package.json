@@ -27,7 +27,7 @@
     "node-cron": "4.6.0",
     "openid-client": "6.8.8",
     "sharp": "0.35.5",
-    "tar": "^7.5.17",
+    "tar": "^8.0.2",
     "vcard-creator": "1.0.0"
   },
   "devDependencies": {
