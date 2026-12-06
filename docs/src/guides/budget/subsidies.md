@@ -119,7 +119,7 @@ The strip shows the **Rate** (or the fixed reduction for legacy grants), **Eligi
 Under the strip, a short note says whether the grant counts towards **Left to spend** yet. It appears on every tab:
 
 - **Eligible** and **Applied**: the grant does not count yet. Only Approved and Received grants count.
-- **Rejected**: the grant counts 0.
+- **Rejected**: the grant does not count.
 - **Approved** and **Received**: no note is shown, because the grant counts.
 
 ### Overview tab

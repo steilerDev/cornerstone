@@ -1104,7 +1104,7 @@
       "payoutCap": "Zahlt höchstens",
       "countNote": {
         "notYet": "Dieses Förderprogramm zählt noch nicht zu „Noch verfügbar“. Nur genehmigte und erhaltene Förderprogramme zählen.",
-        "rejected": "Dieses Förderprogramm wurde abgelehnt. Es zählt mit 0 zu „Noch verfügbar“."
+        "rejected": "Dieses Förderprogramm wurde abgelehnt. Es zählt nicht zu „Noch verfügbar“."
       },
       "noCap": "Ohne Obergrenze",
       "expected": "Erwartet",

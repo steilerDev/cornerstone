@@ -119,7 +119,7 @@ export function FinancingGrantCard({ grant, originState }: FinancingGrantCardPro
       </dl>
 
       {countNoteKey !== null && (
-        <p className={styles.countNote} data-testid={`financing-grant-note-${id}`}>
+        <p className={sharedStyles.countNote} data-testid={`financing-grant-note-${id}`}>
           {t(countNoteKey)}
         </p>
       )}

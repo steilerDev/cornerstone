@@ -1104,7 +1104,7 @@
       "payoutCap": "Pays at most",
       "countNote": {
         "notYet": "This grant does not count towards Left to spend yet. Only Approved and Received grants count.",
-        "rejected": "This grant was rejected. It counts 0 towards Left to spend."
+        "rejected": "This grant was rejected. It does not count towards Left to spend."
       },
       "noCap": "No cap",
       "expected": "Expected",

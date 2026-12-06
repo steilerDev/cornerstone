@@ -61,7 +61,7 @@ Each grant card shows the name, status, and rate (or the stored fixed reduction 
 - **Covered items** -- how many tasks and purchases the grant is linked to
 - **Deadline** -- with the word **Overdue** when the deadline has passed and the grant is not yet received or rejected
 
-Under the figures, a short note says why a grant does not count towards **Left to spend** yet. Eligible and applied grants say they do not count yet, and rejected grants say they count 0. Approved and received grants show no note. See [Grants](subsidies) for the statuses.
+Under the figures, a short note says why a grant does not count towards **Left to spend** yet. Eligible and applied grants say they do not count yet, and rejected grants say they do not count. Approved and received grants show no note. See [Grants](subsidies) for the statuses.
 
 ## Adding a Funding Source
 

@@ -421,7 +421,7 @@
     "to": "Task / Purchase page > Cost tab > Grants",
     "change": "same",
     "gate": "none",
-    "note": "Kept as it works today, inside Tasks/Purchases; only the shared page template, the words and the navigation around it change (monthly use). Owner 7 Oct: fixed-amount grants are dropped for now (none used); the Grants list shows the rate. #2248: Task page › Cost tab › Grants (RelatedList: rate as a fact, application status badge; Add via EntityPicker kind 'grant', Remove with Undo). The strip's Expected cost fact names the grant(s). #2395: the Tasks and Purchases row chips list the same grants as the Cost tab, rejected ones last and marked Rejected."
+    "note": "Kept as it works today, inside Tasks/Purchases; only the shared page template, the words and the navigation around it change (monthly use). Owner 7 Oct: fixed-amount grants are dropped for now (none used); the Grants list shows the rate. #2248: Task page › Cost tab › Grants (RelatedList: rate as a fact, application status badge; Add via EntityPicker kind 'grant', Remove with Undo). The strip's Expected cost fact names the grant(s). #2395: the Tasks and Purchases row chips list the same grants as the Cost tab, rejected ones last and marked Rejected; the Expected cost remark on the task and purchase strips leaves out rejected grants."
   },
   "WRK-067": {
     "name": "See who created a work item and when it was last updated",

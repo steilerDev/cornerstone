@@ -104,7 +104,6 @@
 }
 
 .countNote {
-  margin: 0;
-  font-size: var(--font-size-sm);
-  color: var(--color-text-secondary);
+  composes: countNote from '../../styles/shared.module.css';
+  margin-bottom: var(--spacing-4);
 }

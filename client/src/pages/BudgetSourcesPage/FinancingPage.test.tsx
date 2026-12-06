@@ -627,7 +627,7 @@ describe('FinancingPage', () => {
         'applied',
         'This grant does not count towards Left to spend yet. Only Approved and Received grants count.',
       ],
-      ['rejected', 'This grant was rejected. It counts 0 towards Left to spend.'],
+      ['rejected', 'This grant was rejected. It does not count towards Left to spend.'],
     ] as const)('a %s grant carries the count note (#2395, D6)', async (status, note) => {
       mockFetchFinancing.mockResolvedValue(response({ grants: [grant({ status })] }));
       renderPage();

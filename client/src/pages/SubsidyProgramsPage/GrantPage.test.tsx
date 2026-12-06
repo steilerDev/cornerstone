@@ -471,7 +471,7 @@ describe('GrantPage', () => {
   describe('count note (#2395, D6)', () => {
     const NOT_YET =
       'This grant does not count towards Left to spend yet. Only Approved and Received grants count.';
-    const REJECTED = 'This grant was rejected. It counts 0 towards Left to spend.';
+    const REJECTED = 'This grant was rejected. It does not count towards Left to spend.';
 
     it.each([
       ['eligible', NOT_YET],

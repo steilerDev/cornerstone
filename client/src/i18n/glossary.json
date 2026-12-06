@@ -1975,9 +1975,9 @@
       },
       "de": {
         "singular": "Zahlt höchstens",
-        "note": "Proposed in #2395; pending product-owner approval. Label of a fixed-amount grant: the most the grant pays out."
+        "note": "Approved by the product owner on #2395 (2026-12-06). Label of a fixed-amount grant: the most the grant pays out."
       },
-      "deSource": "shipped",
+      "deSource": "approved",
       "definition": "The most a fixed-amount grant pays out.",
       "doNotUse": [],
       "formerly": []

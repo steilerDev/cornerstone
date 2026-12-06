@@ -16,7 +16,7 @@
  *                             reads "Only costs without a category"; with it a grant covers only the
  *                             uncategorised lines (Expected 20.00 of 1200.00 of lines at 10%)
  * F12 (#2395 D6)              the "does not count" note on the card and the page: Eligible and Applied
- *                             "not yet", Rejected "counts 0", none for Approved and Received
+ *                             "not yet", Rejected "does not count", none for Approved and Received
  * E5  (#2255 AC4, AC3b)       the Details card carries the New grant dialog's fields, labels and hints
  *                             (no type control, no Status); the Eligibility card reaches Cost categories
  *                             by label; an existing fixed-amount grant shows "Fixed reduction" and
@@ -722,7 +722,7 @@ test.describe('Grant page: cost categories and the count note (#2395)', () => {
     }
   });
 
-  test('F12: a Rejected grant says it counts 0; a Received grant shows no note', async ({
+  test('F12: a Rejected grant says it does not count; a Received grant shows no note', async ({
     page,
     testPrefix,
   }) => {
@@ -740,7 +740,7 @@ test.describe('Grant page: cost categories and the count note (#2395)', () => {
         reductionValue: 10,
         applicationStatus: 'received',
       });
-      const rejectedNote = 'This grant was rejected. It counts 0 towards Left to spend.';
+      const rejectedNote = 'This grant was rejected. It does not count towards Left to spend.';
 
       await financing.goto();
       await expect(financing.grantNote(rejectedId)).toHaveText(rejectedNote);
