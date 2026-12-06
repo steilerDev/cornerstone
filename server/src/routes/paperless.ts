@@ -63,6 +63,7 @@ const listDocumentsSchema = {
       },
       sortOrder: { type: 'string', enum: ['asc', 'desc'] },
       excludeLinked: { type: 'boolean' },
+      onlyLinked: { type: 'boolean' },
     },
     additionalProperties: false,
   },
@@ -154,7 +155,21 @@ export default async function paperlessRoutes(fastify: FastifyInstance) {
         throw new UnauthorizedError();
       }
 
+      if (request.query.excludeLinked && request.query.onlyLinked) {
+        throw new ValidationError('excludeLinked and onlyLinked cannot be combined');
+      }
+
       const { baseUrl, token } = requirePaperless(fastify);
+      if (request.query.onlyLinked) {
+        const linkedResult = await paperlessService.listLinkedDocuments(
+          baseUrl,
+          token,
+          request.query,
+          fastify.config.paperlessFilterTag,
+          documentLinkService.getAllLinkedDocumentIds(fastify.db),
+        );
+        return reply.status(200).send(linkedResult);
+      }
       const excludeIds = request.query.excludeLinked
         ? documentLinkService.getAllLinkedDocumentIds(fastify.db)
         : [];

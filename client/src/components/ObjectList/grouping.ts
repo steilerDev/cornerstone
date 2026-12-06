@@ -1,5 +1,5 @@
 import { OBJECT_LIST_PAGE_SIZE } from './objectListUrl.js';
-import type { ObjectListGroupMeta, ObjectListGroupOption } from './types.js';
+import type { ObjectListGroupMeta, ObjectListGroupOption, ObjectListGrouping } from './types.js';
 
 export interface ObjectListGroupData<T> {
   readonly meta: ObjectListGroupMeta;
@@ -12,7 +12,7 @@ export interface ObjectListGroupData<T> {
 /** Groups the loaded rows; `option.order` first, then the rest A–Z by label, then `option.last`. */
 export function buildGroups<T>(
   items: readonly T[],
-  option: ObjectListGroupOption<T>,
+  option: ObjectListGrouping<T>,
   groupCounts: Readonly<Record<string, number>> | null,
 ): ObjectListGroupData<T>[] {
   const byKey = new Map<string, { meta: ObjectListGroupMeta; items: T[] }>();

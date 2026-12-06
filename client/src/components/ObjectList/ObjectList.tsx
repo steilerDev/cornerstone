@@ -40,7 +40,8 @@ import type {
   ObjectListColumn,
   ObjectListConfig,
   ObjectListExpandable,
-  ObjectListFact,
+  ObjectListFacts,
+  ObjectListGrouping,
   ObjectListLabels,
   ObjectListSearchingAll,
   ObjectListSurface,
@@ -74,8 +75,8 @@ export interface ObjectListProps<T, M = undefined, C = never> {
   readonly renderCommand?: (item: T) => ReactNode;
   /** Row ⋯ entries; on 'card' the host puts the row command first. */
   readonly rowMenu?: (item: T, surface: ObjectListSurface) => readonly OverflowMenuEntry[];
-  /** Exactly three facts for the two-line row. */
-  readonly facts: (item: T) => readonly [ObjectListFact, ObjectListFact, ObjectListFact];
+  /** Two or three facts for the two-line row. */
+  readonly facts: (item: T) => ObjectListFacts;
   readonly expandable?: ObjectListExpandable<T, C>;
   /** Children of SelectionActionBar (at most 3, never primary). Omitted: no checkboxes at all. */
   readonly bulkActions?: (ctx: {
@@ -328,8 +329,14 @@ export function ObjectList<T, M = undefined, C = never>({
   };
 
   // --- Grouping ---
-  const groupOption = config.groupBy?.options.find((option) => option.value === list.group);
-  const groupAvailable = groupOption ? groupingAvailable(groupOption, list.totalItems) : false;
+  const fixedGroup = config.fixedGroup;
+  const optionalGroup = config.groupBy?.options.find((option) => option.value === list.group);
+  const groupOption: ObjectListGrouping<T> | undefined = fixedGroup ?? optionalGroup;
+  const groupAvailable = fixedGroup
+    ? true
+    : optionalGroup
+      ? groupingAvailable(optionalGroup, list.totalItems)
+      : false;
   const groupCounts = list.groupCounts;
   const groups = useMemo<ObjectListGroupData<T>[] | null>(
     () => (groupOption && groupAvailable ? buildGroups(items, groupOption, groupCounts) : null),
@@ -337,18 +344,22 @@ export function ObjectList<T, M = undefined, C = never>({
   );
   const groupingUnavailableText =
     groupOption && !groupAvailable ? t('objectList.groupBy.unavailable') : null;
+  // A fixed grouping opens every group while a search is typed (kept in component state only).
+  const searching = fixedGroup !== undefined && list.query.q !== '';
+  const openScope = searching ? `search:${list.query.q}` : list.group;
+  const readOpenMap = (scope: string) => (searching ? {} : readGroupOpen(config.listKey, scope));
   const [openState, setOpenState] = useState(() => ({
-    group: list.group,
-    map: readGroupOpen(config.listKey, list.group),
+    group: openScope,
+    map: readOpenMap(openScope),
   }));
-  if (openState.group !== list.group) {
-    setOpenState({ group: list.group, map: readGroupOpen(config.listKey, list.group) });
+  if (openState.group !== openScope) {
+    setOpenState({ group: openScope, map: readOpenMap(openScope) });
   }
-  const openMap = openState.group === list.group ? openState.map : {};
+  const openMap = openState.group === openScope ? openState.map : {};
   const toggleGroup = (group: ObjectListGroupData<T>, open: boolean) => {
     const nextMap = { ...openMap, [group.meta.key]: !open };
-    setOpenState({ group: list.group, map: nextMap });
-    writeGroupOpen(config.listKey, list.group, nextMap);
+    setOpenState({ group: openScope, map: nextMap });
+    if (!searching) writeGroupOpen(config.listKey, list.group, nextMap);
     announce(
       t(open ? 'objectList.group.collapsed' : 'objectList.group.expanded', {
         group: group.meta.label,
@@ -511,7 +522,8 @@ export function ObjectList<T, M = undefined, C = never>({
 
   const allState = selectState(allKeys);
   const selectAllLabel = labels.selectAll ?? t('objectList.selection.selectAllShort');
-  const showFooter = list.totalItems !== null && list.totalItems > OBJECT_LIST_PAGE_SIZE;
+  const showFooter =
+    !fixedGroup && list.totalItems !== null && list.totalItems > OBJECT_LIST_PAGE_SIZE;
   const selectionCountLabel =
     list.hasMore && list.totalItems !== null
       ? t('objectList.selection.countNotLoaded', {

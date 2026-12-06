@@ -12,7 +12,7 @@ import type { OverflowMenuEntry } from '../../components/OverflowMenu/index.js';
 import { useFormatters } from '../../lib/formatters.js';
 import { useOriginState } from '../../navigation/useOriginState.js';
 import shared from '../../styles/shared.module.css';
-import type { CompanyListMeta, TradeDisplayName } from './useCompaniesList.js';
+import type { CompanyListMeta } from './useCompaniesList.js';
 import styles from './VendorsPage.module.css';
 
 type RowProps = Pick<
@@ -58,16 +58,15 @@ function phoneOf(vendor: VendorListItem): string | null {
 }
 
 export interface UseCompanyRowsOptions {
-  readonly displayName: TradeDisplayName;
   readonly onDelete: (vendor: VendorListItem) => void;
 }
 
 /**
- * How the Companies list draws a row: the name link, the Trade, Phone (with Call), Still to pay,
+ * How the Companies list draws a row: the name link, Phone (with Call), Still to pay,
  * Offers, Contact persons and Last on site columns, the optional detail columns, the ⋯ menu and
- * the card's three facts.
+ * the card's two facts.
  */
-export function useCompanyRows({ displayName, onDelete }: UseCompanyRowsOptions): RowProps {
+export function useCompanyRows({ onDelete }: UseCompanyRowsOptions): RowProps {
   const { t } = useTranslation('budget');
   const { t: tCommon } = useTranslation('common');
   const { formatCurrency, formatDate } = useFormatters();
@@ -76,12 +75,6 @@ export function useCompanyRows({ displayName, onDelete }: UseCompanyRowsOptions)
 
   const columns = useMemo(
     (): ObjectListColumn<VendorListItem>[] => [
-      {
-        key: 'trade',
-        label: t('companies.list.columns.trade'),
-        sortValue: 'trade',
-        render: (v) => (v.trade ? displayName(v.trade) : <NotSet />),
-      },
       {
         key: 'phone',
         label: t('companies.list.columns.phone'),
@@ -196,7 +189,7 @@ export function useCompanyRows({ displayName, onDelete }: UseCompanyRowsOptions)
         render: (v) => formatDate(v.updatedAt ?? v.createdAt),
       },
     ],
-    [t, displayName, formatDate, formatCurrency],
+    [t, formatDate, formatCurrency],
   );
 
   return {
@@ -220,11 +213,6 @@ export function useCompanyRows({ displayName, onDelete }: UseCompanyRowsOptions)
     facts: (v) => {
       const phone = phoneOf(v);
       return [
-        {
-          key: 'trade',
-          keep: true,
-          content: v.trade ? displayName(v.trade) : <NotSet />,
-        },
         { key: 'stillToPay', content: <StillToPay vendor={v} surface="card" /> },
         {
           key: 'call',

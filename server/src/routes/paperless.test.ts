@@ -1271,6 +1271,191 @@ describe('Paperless Routes', () => {
     });
   });
 
+  // ─── GET /api/paperless/documents?onlyLinked= (#2393) ────────────────────────
+
+  describe('GET /api/paperless/documents with onlyLinked', () => {
+    const CORPUS_IDS = Array.from({ length: 30 }, (_, i) => i + 1);
+
+    function linkDocuments(paperlessIds: number[]) {
+      paperlessIds.forEach((paperlessDocumentId, index) => {
+        app.db
+          .insert(schema.documentLinks)
+          .values({
+            id: `only-link-${paperlessDocumentId}-${index}`,
+            entityType: 'work_item',
+            entityId: `record-${index}`,
+            paperlessDocumentId,
+            createdBy: null,
+            createdAt: new Date().toISOString(),
+          })
+          .run();
+      });
+    }
+
+    function fakeCorpus() {
+      mockFetch.mockImplementation(async (input) => {
+        const url = new URL(String(input));
+        if (url.pathname === '/api/tags/') return mockJsonResponse(RAW_TAGS_RESPONSE);
+        const q = url.searchParams;
+        let ids = CORPUS_IDS;
+        const idIn = q.get('id__in');
+        if (idIn) {
+          const wanted = new Set(idIn.split(',').map(Number));
+          ids = ids.filter((id) => wanted.has(id));
+        }
+        const page = Number(q.get('page') ?? '1');
+        const pageSize = Number(q.get('page_size') ?? '25');
+        return mockJsonResponse({
+          count: ids.length,
+          all: ids,
+          results: ids
+            .slice((page - 1) * pageSize, page * pageSize)
+            .map((id) => ({ ...RAW_DOCUMENT, id, title: `Document ${id}`, tags: [5] })),
+        });
+      });
+    }
+
+    function documentCalls() {
+      return mockFetch.mock.calls.filter(
+        (c) => new URL(String(c[0])).pathname === '/api/documents/',
+      );
+    }
+
+    it('returns 503 PAPERLESS_NOT_CONFIGURED when Paperless is not configured', async () => {
+      const { cookie } = await createUserWithSession();
+
+      const response = await app.inject({
+        method: 'GET',
+        url: '/api/paperless/documents?onlyLinked=true',
+        headers: { cookie },
+      });
+
+      expect(response.statusCode).toBe(503);
+      expect(response.json<ApiErrorResponse>().error.code).toBe('PAPERLESS_NOT_CONFIGURED');
+    });
+
+    it('returns 400 VALIDATION_ERROR for a non-boolean value, even when Paperless is not configured', async () => {
+      const { cookie } = await createUserWithSession();
+
+      const response = await app.inject({
+        method: 'GET',
+        url: '/api/paperless/documents?onlyLinked=abc',
+        headers: { cookie },
+      });
+
+      expect(response.statusCode).toBe(400);
+      expect(response.json<ApiErrorResponse>().error.code).toBe('VALIDATION_ERROR');
+    });
+
+    it('returns 400 VALIDATION_ERROR when combined with excludeLinked and Paperless is not configured', async () => {
+      const { cookie } = await createUserWithSession();
+
+      const response = await app.inject({
+        method: 'GET',
+        url: '/api/paperless/documents?onlyLinked=true&excludeLinked=true',
+        headers: { cookie },
+      });
+
+      expect(response.statusCode).toBe(400);
+      expect(response.json<ApiErrorResponse>().error.code).toBe('VALIDATION_ERROR');
+    });
+
+    it('returns 400 VALIDATION_ERROR when combined with excludeLinked and Paperless is configured', async () => {
+      await rebuildAppWithPaperless();
+      const { cookie } = await createUserWithSession();
+      fakeCorpus();
+
+      const response = await app.inject({
+        method: 'GET',
+        url: '/api/paperless/documents?onlyLinked=true&excludeLinked=true',
+        headers: { cookie },
+      });
+
+      expect(response.statusCode).toBe(400);
+      expect(response.json<ApiErrorResponse>().error.code).toBe('VALIDATION_ERROR');
+      expect(documentCalls()).toHaveLength(0);
+    });
+
+    it('returns only the documents linked to a record and reports the exact total', async () => {
+      await rebuildAppWithPaperless();
+      const { cookie } = await createUserWithSession();
+      linkDocuments([2, 4, 6, 6]);
+      fakeCorpus();
+
+      const response = await app.inject({
+        method: 'GET',
+        url: '/api/paperless/documents?onlyLinked=true&sortBy=title&sortOrder=asc&pageSize=2',
+        headers: { cookie },
+      });
+
+      expect(response.statusCode).toBe(200);
+      const body = response.json<PaperlessDocumentListResponse>();
+      expect(body.documents.map((d) => d.id)).toEqual([2, 4]);
+      expect(body.pagination).toEqual({ page: 1, pageSize: 2, totalItems: 3, totalPages: 2 });
+    });
+
+    it('returns an empty list and does not fall through to the plain listing when nothing is linked', async () => {
+      await rebuildAppWithPaperless();
+      const { cookie } = await createUserWithSession();
+      fakeCorpus();
+
+      const response = await app.inject({
+        method: 'GET',
+        url: '/api/paperless/documents?onlyLinked=true',
+        headers: { cookie },
+      });
+
+      expect(response.statusCode).toBe(200);
+      const body = response.json<PaperlessDocumentListResponse>();
+      expect(body.documents).toEqual([]);
+      expect(body.pagination.totalItems).toBe(0);
+      expect(documentCalls()).toHaveLength(0);
+    });
+
+    it('equals the plain listing for onlyLinked=false and when absent', async () => {
+      await rebuildAppWithPaperless();
+      const { cookie } = await createUserWithSession();
+      linkDocuments([2]);
+      fakeCorpus();
+
+      const plain = await app.inject({
+        method: 'GET',
+        url: '/api/paperless/documents?pageSize=5',
+        headers: { cookie },
+      });
+      const off = await app.inject({
+        method: 'GET',
+        url: '/api/paperless/documents?pageSize=5&onlyLinked=false',
+        headers: { cookie },
+      });
+
+      expect(off.json<PaperlessDocumentListResponse>()).toEqual(
+        plain.json<PaperlessDocumentListResponse>(),
+      );
+      expect(off.json<PaperlessDocumentListResponse>().documents.map((d) => d.id)).toEqual([
+        1, 2, 3, 4, 5,
+      ]);
+    });
+
+    it('accepts onlyLinked=false together with excludeLinked=true', async () => {
+      await rebuildAppWithPaperless();
+      const { cookie } = await createUserWithSession();
+      linkDocuments([1]);
+      fakeCorpus();
+
+      const response = await app.inject({
+        method: 'GET',
+        url: '/api/paperless/documents?onlyLinked=false&excludeLinked=true&pageSize=3',
+        headers: { cookie },
+      });
+
+      expect(response.statusCode).toBe(200);
+      expect(response.json<PaperlessDocumentListResponse>().documents.map((d) => d.id)).toEqual([
+        2, 3, 4,
+      ]);
+    });
+  });
+
   // ─── POST /api/paperless/documents ─────────────────────────────────────────
 
   describe('POST /api/paperless/documents', () => {

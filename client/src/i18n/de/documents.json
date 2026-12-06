@@ -120,9 +120,10 @@
     "filters": {
       "type": "Dokumenttyp",
       "anyType": "Alle Typen",
-      "tags": "Etiketten",
       "linkedLegend": "Verknüpft",
-      "hideLinked": "Bereits verknüpfte Dokumente ausblenden",
+      "linkedAll": "Alle",
+      "alreadyLinked": "Bereits verknüpft",
+      "notYetLinked": "Noch nicht verknüpft",
       "optionsFailed": "Die Auswahl konnte nicht geladen werden."
     },
     "sort": {

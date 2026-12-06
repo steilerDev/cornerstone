@@ -508,18 +508,21 @@ describe('Purchases, Milestones and Companies list routes (#2246)', () => {
     noPaging(entry?.carries);
   });
 
-  it('Companies carry the list search, trade chip, grouping, sort, create and trades params, and no paging', () => {
+  it('Companies carry the list search, sort, create and trades params, no trade chip or grouping param, and no paging (#2393)', () => {
     const entry = ENTRIES.find((e) => e.id === 'companies');
     expect(entry?.stage).toBe('done');
-    expect(entry?.carries).toEqual([
-      'q',
-      'tradeId',
-      'group',
-      'sortBy',
-      'sortOrder',
-      'create',
-      'trades',
-    ]);
+    expect(entry?.carries).toEqual(['q', 'sortBy', 'sortOrder', 'create', 'trades']);
+    expect(entry?.carries).not.toContain('tradeId');
+    expect(entry?.carries).not.toContain('group');
+    noPaging(entry?.carries);
+  });
+
+  it('Documents carry the list search, type, Linked, sort and panel params, and no tags, unlinked or paging (#2393)', () => {
+    const entry = ENTRIES.find((e) => e.id === 'documents');
+    expect(entry?.stage).toBe('done');
+    expect(entry?.carries).toEqual(['q', 'type', 'linked', 'sortBy', 'sortOrder', 'doc']);
+    expect(entry?.carries).not.toContain('tags');
+    expect(entry?.carries).not.toContain('unlinked');
     noPaging(entry?.carries);
   });
 });

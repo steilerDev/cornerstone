@@ -1879,20 +1879,20 @@
   "MNY-134": {
     "name": "Browse vendors with trade and contact details",
     "from": "/settings/vendors > table (Name, Trade, Contact; hidden Address, Notes, Date Added, Last Updated)",
-    "to": "Companies > Companies list (/companies; flat A–Z; columns Name, Trade, Phone with Call, Contact persons, Last on site, Still to pay, Offers; hidden by default: Address, E-mail, Notes, Date added, Last updated)",
+    "to": "Companies > Companies list (/companies; always grouped by trade, A–Z with No trade last; columns Name, Phone with Call, Contact persons, Last on site, Still to pay, Offers; hidden by default: Address, E-mail, Notes, Date added, Last updated)",
     "change": "moved",
     "gate": "none",
     "acceptance": "Same control and behaviour on its new home (Companies > Companies list); every old URL redirects there in one hop.",
-    "note": "Flat A–Z stays the default; grouping by trade gave 18 headers for 40 companies on real data (R-M9). #2197: the Contact column falls back to the first contact person's phone number (D-34). #2213: served at /companies; group by Trade dropped (the Trade chips filter instead). #2244: the columns Still to pay (right-aligned, marked as a Still to pay figure) and Offers (amount, with what is paid on them) are on the list; Still to pay is the ADR-039 figure of GET /api/vendors. #2246: Group by Trade is an option again (flat A–Z stays the default); columns Trade, Phone with Call, Contact persons, Last on site, Still to pay, Offers; hidden E-mail, Address, Notes, Date added, Last updated; Trade column hidden while grouped by Trade."
+    "note": "Flat A–Z stays the default; grouping by trade gave 18 headers for 40 companies on real data (R-M9). #2197: the Contact column falls back to the first contact person's phone number (D-34). #2213: served at /companies; group by Trade dropped (the Trade chips filter instead). #2244: the columns Still to pay (right-aligned, marked as a Still to pay figure) and Offers (amount, with what is paid on them) are on the list; Still to pay is the ADR-039 figure of GET /api/vendors. #2246: Group by Trade is an option again (flat A–Z stays the default); columns Trade, Phone with Call, Contact persons, Last on site, Still to pay, Offers; hidden E-mail, Address, Notes, Date added, Last updated; Trade column hidden while grouped by Trade. #2393: the Group by control, the flat A–Z default and the Trade column removed by owner decision (2026-12-06, promotion PR #2388 review), which overrides the never-removed rule. The list is always grouped by trade and the group heading names it. Placement: Companies › Companies list › groups."
   },
   "MNY-135": {
     "name": "Search, filter, sort and paginate vendors",
     "from": "/settings/vendors > search box (name or trade), 'Trade' header filter, sortable Name / Trade / Date Added / Last Updated, pagination, column settings",
-    "to": "Companies > Companies list (/companies) > list search (name, trade incl. translated trade names, contact persons, phone, e-mail; German-aware), Trade chips (top 4 by company count) + More trades menu, sort incl. Last on site and Still to pay, infinite scroll",
+    "to": "Companies > Companies list (/companies) > list search (name, trade incl. translated trade names, contact persons, phone, e-mail; German-aware), Sort (Name, Still to pay, Last on site, Date added, Last updated), which orders the companies inside each trade group",
     "change": "moved",
     "gate": "none",
     "acceptance": "Same control and behaviour on its new home (Companies > Companies list); every old URL redirects there in one hop.",
-    "note": "Moves to Companies, the one home of its object (principle 2); the old URL keeps working (monthly use). #2197: the list search box stays mounted and focused while results reload and no keystroke is lost (local draft, 300 ms debounce). #2211: the list search ends with \"Search everywhere for …\", which opens the command search with the text. #2213: GET /api/vendors q uses the /api/search vendor matcher; translated trade names via tradeIds; the Trade header filter became chips. #2244: the list sorts by Still to pay (sortBy=still_to_pay, server-side, ties by name); Offers is not sortable. #2246: built on the ObjectList template — the 4 trades with the most companies as chips plus a More trades menu (every trade with companies, A–Z); infinite scroll replaces paging."
+    "note": "Moves to Companies, the one home of its object (principle 2); the old URL keeps working (monthly use). #2197: the list search box stays mounted and focused while results reload and no keystroke is lost (local draft, 300 ms debounce). #2211: the list search ends with \"Search everywhere for …\", which opens the command search with the text. #2213: GET /api/vendors q uses the /api/search vendor matcher; translated trade names via tradeIds; the Trade header filter became chips. #2244: the list sorts by Still to pay (sortBy=still_to_pay, server-side, ties by name); Offers is not sortable. #2246: built on the ObjectList template — the 4 trades with the most companies as chips plus a More trades menu (every trade with companies, A–Z); infinite scroll replaces paging. #2393: the Trade chips and the More trades menu removed by owner decision (2026-12-06, promotion PR #2388 review), which overrides the never-removed rule. Sort by trade goes with them, because the groups already follow the trade. All companies load at once, and a search opens every group. The company page's Trade fact opens the list searched by the trade name. Placement: Companies › Companies list › toolbar."
   },
   "MNY-136": {
     "name": "Call or e-mail a vendor or vendor contact",
@@ -3176,7 +3176,7 @@
     "to": "Documents page (Paperless only) (/documents; Global > Sidebar secondary group 'Documents'; phone More sheet; 'Browse all' in the Documents panel; Global search)",
     "change": "promoted",
     "gate": "paperless",
-    "note": "Unreachable today; restored only when Paperless is configured. Also reached from the More sheet on phones and from search; the docs already promise this page (D5 §6.3 #3-5). #2233: 'Browse all' is rendered in the panel once route `documents` is served (P5.8). #2252: built — /documents (route `documents` served, Paperless gate: with Paperless off it redirects to Home) on the object-list template without a primary; reached from Sidebar > Documents, the phone More sheet, 'Browse all' in the Documents panel (now always shown) and command-search document results (/documents?doc=<id>, which open the details panel). Rows open a details panel (?doc=<id>; docked from 1440 px, a side sheet below) with Linked to (Unlink with Undo, Link to… a task or purchase); Filters add Hide already linked."
+    "note": "Unreachable today; restored only when Paperless is configured. Also reached from the More sheet on phones and from search; the docs already promise this page (D5 §6.3 #3-5). #2233: 'Browse all' is rendered in the panel once route `documents` is served (P5.8). #2252: built — /documents (route `documents` served, Paperless gate: with Paperless off it redirects to Home) on the object-list template without a primary; reached from Sidebar > Documents, the phone More sheet, 'Browse all' in the Documents panel (now always shown) and command-search document results (/documents?doc=<id>, which open the details panel). Rows open a details panel (?doc=<id>; docked from 1440 px, a side sheet below) with Linked to (Unlink with Undo, Link to… a task or purchase); Filters add Hide already linked. #2393: the Linked filter (JRN-102) replaces the Hide already linked checkbox (owner decision 2026-12-06, promotion PR #2388 review); its choice Not yet linked shows the same documents."
   },
   "JRN-090": {
     "name": "Sort Paperless documents or filter them by document type (API only)",
@@ -3184,7 +3184,7 @@
     "to": "Documents page (Paperless only) > Sort and Type filter",
     "change": "promoted",
     "gate": "paperless",
-    "note": "API-only today. #2252: built — Documents page > Sort (Added, Created, Modified, Title, Archive no.) and Filters > Type (from GET /api/paperless/document-types) and Tags; both kept in the URL."
+    "note": "API-only today. #2252: built — Documents page > Sort (Added, Created, Modified, Title, Archive no.) and Filters > Type (from GET /api/paperless/document-types) and Tags; both kept in the URL. #2393: the Tags filter on the Documents list removed by owner decision (2026-12-06, promotion PR #2388 review), which overrides the never-removed rule. Type and Sort stay; the tag chips of the Link document picker (JRN-077) are not affected. Placement: Documents › Documents list › toolbar."
   },
   "JRN-099": {
     "name": "Let calendar and contacts apps detect changes efficiently (ETags; client edits ignored)",
@@ -3209,6 +3209,14 @@
     "change": "same",
     "gate": "none",
     "note": "No user interface today and none needed; the behaviour is unchanged and its status is visible to admins where relevant (Settings > Integrations)."
+  },
+  "JRN-102": {
+    "name": "Show only documents that are already linked, or not yet linked, on the Documents page",
+    "from": "/documents > Filters > 'Hide already linked' checkbox",
+    "to": "Documents page (Paperless only) (/documents) > Filters > Linked (All, Already linked, Not yet linked)",
+    "change": "promoted",
+    "gate": "paperless",
+    "note": "#2393: new by owner decision (2026-12-06, promotion PR #2388 review). Replaces the Hide already linked checkbox; the choice is kept in the URL (linked=yes or linked=no, absent = All). Placement: Documents › Documents list › Filters › Linked."
   },
   "PLT-001": {
     "name": "Navigate between the five main sections (Project, Budget, Schedule, Diary, Photos) from the sidebar",

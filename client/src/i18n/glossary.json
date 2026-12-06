@@ -2711,6 +2711,33 @@
       "definition": "A cost line amount from a tradesperson's or expert's estimate, before an offer.",
       "doNotUse": [],
       "formerly": ["Pro estimate"]
+    },
+    "Already linked": {
+      "groups": ["general"],
+      "en": { "singular": "Already linked" },
+      "de": { "singular": "Bereits verknüpft" },
+      "deSource": "approved",
+      "definition": "A Paperless document linked to at least one record.",
+      "doNotUse": [],
+      "formerly": []
+    },
+    "Not yet linked": {
+      "groups": ["general"],
+      "en": { "singular": "Not yet linked" },
+      "de": { "singular": "Noch nicht verknüpft" },
+      "deSource": "approved",
+      "definition": "A Paperless document linked to no record.",
+      "doNotUse": [],
+      "formerly": []
+    },
+    "No trade": {
+      "groups": ["general"],
+      "en": { "singular": "No trade" },
+      "de": { "singular": "Kein Gewerk" },
+      "deSource": "shipped",
+      "definition": "The group of companies without a trade.",
+      "doNotUse": [],
+      "formerly": []
     }
   }
 }

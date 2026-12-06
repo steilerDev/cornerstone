@@ -921,12 +921,11 @@ test.describe('List shows key info (Scenario 14)', { tag: '@responsive' }, () =>
       await vendorsPage.goto();
       await vendorsPage.waitForVendorsLoaded();
 
-      // Default columns: Name, Trade, Phone, Still to pay, Offers, Contact persons, Last on site
+      // Default columns: Name, Phone, Still to pay, Offers, Contact persons, Last on site
       // (E-mail, Address, Notes, Date added and Last updated are hidden by default), then the
       // row-actions column (its header is visually hidden text).
       await expect(vendorsPage.tableHeaders).toHaveText([
         /^Company/,
-        /^Trade/,
         /^Phone/,
         /^Still to pay/,
         /^Offers/,

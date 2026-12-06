@@ -5654,6 +5654,18 @@
     "mergedFrom": []
   },
   {
+    "id": "JRN-102",
+    "domain": "journal",
+    "name": "Show only documents that are already linked, or not yet linked, on the Documents page",
+    "currentLocations": ["/documents > Filters > 'Hide already linked' checkbox"],
+    "frequency": "monthly",
+    "roles": "all users",
+    "dependsOn": "Paperless-ngx (PAPERLESS_URL + PAPERLESS_API_TOKEN; optional PAPERLESS_FILTER_TAG, PAPERLESS_EXTERNAL_URL)",
+    "entities": ["PaperlessDocument", "DocumentLink"],
+    "endpoints": ["GET /api/paperless/documents"],
+    "mergedFrom": []
+  },
+  {
     "id": "PLT-001",
     "domain": "platform",
     "name": "Navigate between the five main sections (Project, Budget, Schedule, Diary, Photos) from the sidebar",

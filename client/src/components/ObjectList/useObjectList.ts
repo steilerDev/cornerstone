@@ -131,8 +131,30 @@ export function useObjectList<T, M = undefined>(
   const [groupCounts, setGroupCounts] = useState<Readonly<Record<string, number>> | null>(null);
   const [meta, setMeta] = useState<M | undefined>(undefined);
 
+  // A fixed grouping needs every row: groups and their counts are wrong on a partial list.
+  async function fetchAll(
+    batchQuery: ObjectListQuery,
+  ): Promise<{ items: T[]; hasMore: boolean; meta: ObjectListPage<T, M> }> {
+    const byKey = new Map<string, T>();
+    let page = 1;
+    let result = await fetchPageRef.current(batchQuery, page, OBJECT_LIST_PAGE_SIZE);
+    const first = result;
+    for (;;) {
+      for (const item of result.items) {
+        const key = getKey(item);
+        if (!byKey.has(key)) byKey.set(key, item);
+      }
+      if (result.items.length === 0 || page * OBJECT_LIST_PAGE_SIZE >= result.totalItems) break;
+      page += 1;
+      result = await fetchPageRef.current(batchQuery, page, OBJECT_LIST_PAGE_SIZE);
+    }
+    const items = [...byKey.values()];
+    return { items, hasMore: false, meta: { ...first, items, totalItems: items.length } };
+  }
+
   const scroll = useInfiniteScroll<T, ObjectListPage<T, M>>({
     fetchPage: async (page) => {
+      if (configRef.current.fixedGroup) return fetchAll(queryRef.current);
       const result = await fetchPageRef.current(queryRef.current, page, OBJECT_LIST_PAGE_SIZE);
       return {
         items: [...result.items],

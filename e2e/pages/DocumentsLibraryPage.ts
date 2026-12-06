@@ -9,10 +9,11 @@
  *   `title` (an anchor that pushes `?doc=`). Table columns: Title, Type, Tags, Document date,
  *   Linked (Added, Last modified and Archive no. are offered by Columns...); the Linked badge says
  *   "Linked". Cards (below 768 px list width) carry Type, date and tags as facts.
- * - Filters: Type select `documents-library-filter-type`, Tags checkboxes
- *   `documents-library-filter-tag-<tag id>`, Hide already linked `documents-library-filter-unlinked-1`.
- *   URL params: `q`, `type`, `tags` (comma-joined ids), `unlinked=1`, `sortBy`, `sortOrder`, `doc`.
- *   The list's API query uses `query`, `documentType`, `tags`, `excludeLinked=true`.
+ * - Filters (#2393): Type select `documents-library-filter-type` and Linked select
+ *   `documents-library-filter-linked` ('' All, `yes` Already linked, `no` Not yet linked). No Tags
+ *   filter. URL params: `q`, `type`, `linked` (`yes` | `no`), `sortBy`, `sortOrder`, `doc`; the
+ *   former `tags` and `unlinked` are dropped. The list's API query uses `query`, `documentType`,
+ *   and `onlyLinked=true` (yes) or `excludeLinked=true` (no).
  * - Details panel `documents-library-sheet`: a docked `<aside>` from 1440 px (no focus trap), a
  *   side sheet from 768 px and a bottom sheet below (role dialog) - always located by test id.
  *   Body `documents-library-sheet-body`: metadata `dl`, "Content Preview" (h3), the "Open in
@@ -47,7 +48,7 @@ export class DocumentsLibraryPage {
   readonly integrationsLink: Locator;
 
   readonly typeSelect: Locator;
-  readonly hideLinkedCheckbox: Locator;
+  readonly linkedSelect: Locator;
 
   readonly sheet: Locator;
   readonly sheetHeading: Locator;
@@ -86,7 +87,7 @@ export class DocumentsLibraryPage {
     this.integrationsLink = page.getByTestId(`${PREFIX}-integrations-link`);
 
     this.typeSelect = page.getByTestId(`${PREFIX}-filter-type`);
-    this.hideLinkedCheckbox = page.getByTestId(`${PREFIX}-filter-unlinked-1`);
+    this.linkedSelect = page.getByTestId(`${PREFIX}-filter-linked`);
 
     this.sheet = page.getByTestId(`${PREFIX}-sheet`);
     this.sheetHeading = this.sheet.getByRole('heading', { level: 2 });
@@ -188,10 +189,6 @@ export class DocumentsLibraryPage {
   // Filters
   // ───────────────────────────────────────────────────────────────────────────
 
-  tagCheckbox(tagId: number): Locator {
-    return this.page.getByTestId(`${PREFIX}-filter-tag-${tagId}`);
-  }
-
   /** Open the Filters surface, run `change`, and wait for the list's next answer. */
   private async changeFilter(change: () => Promise<void>): Promise<void> {
     await this.olist.openFilters();
@@ -211,15 +208,10 @@ export class DocumentsLibraryPage {
     });
   }
 
-  async toggleTag(tagId: number): Promise<void> {
+  /** Choose the Linked filter: '' (All), 'yes' (Already linked) or 'no' (Not yet linked). */
+  async selectLinked(value: '' | 'yes' | 'no'): Promise<void> {
     await this.changeFilter(async () => {
-      await this.tagCheckbox(tagId).click();
-    });
-  }
-
-  async toggleHideLinked(): Promise<void> {
-    await this.changeFilter(async () => {
-      await this.hideLinkedCheckbox.click();
+      await this.linkedSelect.selectOption(value);
     });
   }
 

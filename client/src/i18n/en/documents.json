@@ -120,9 +120,10 @@
     "filters": {
       "type": "Type",
       "anyType": "Any type",
-      "tags": "Tags",
       "linkedLegend": "Linked",
-      "hideLinked": "Hide already linked",
+      "linkedAll": "All",
+      "alreadyLinked": "Already linked",
+      "notYetLinked": "Not yet linked",
       "optionsFailed": "Couldn't load the choices."
     },
     "sort": {

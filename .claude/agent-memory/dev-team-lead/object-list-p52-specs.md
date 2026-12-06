@@ -16,3 +16,9 @@ Found while speccing #2246 (P5.2), the last DataTable list pages.
 7. **UX column trims can drop capmap/defect-pinned capabilities** (Companies Phone + Call is D-34 and MNY-136; Purchases ranges HHI-019..024; milestone linked-tasks filter WRK-074). Diff capmap ids and `defects.json` pins before accepting a UX column/filter list.
 
 Related: [[object-list-adopter-specs]], [[tasks-list-specs]], [[object-list-specs]], [[consistency-test-specs]]
+
+## Removing list controls by owner decision (#2393)
+
+- `plan:check` rejects `change: "removed"`: keep the capability id and record the owner decision (date, source) in its capmap note.
+- Grep every `routeUrl('<list>', …, { <param> })` before retiring a list param: a summary-strip fact on another page may be its only deep link.
+- Client grouping stops above 100 rows; "always grouped" needs `fixedGroup` (loads every batch). UX comments may claim ObjectList behaviour that does not exist (search opening groups): check the code.

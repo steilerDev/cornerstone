@@ -47,7 +47,7 @@ function LocationProbe() {
 }
 
 function Probe() {
-  out = useCompanyRows({ displayName: (t) => `T:${t.name}`, onDelete });
+  out = useCompanyRows({ onDelete });
   return null;
 }
 
@@ -73,23 +73,16 @@ const cell = (key: string, row = company()) =>
   show(<div data-testid="cell">{column(key).render(row)}</div>);
 
 describe('columns', () => {
-  it('shows Trade, Phone, Still to pay, Offers, Contact persons and Last on site by default; the rest is hidden', () => {
+  it('shows Phone, Still to pay, Offers, Contact persons and Last on site by default and has no Trade column; the rest is hidden', () => {
     const visible = out.columns!.filter((c) => c.defaultVisible !== false).map((c) => c.key);
     const hidden = out.columns!.filter((c) => c.defaultVisible === false).map((c) => c.key);
 
-    expect(visible).toEqual([
-      'trade',
-      'phone',
-      'stillToPay',
-      'offers',
-      'contactCount',
-      'lastOnSite',
-    ]);
+    expect(visible).toEqual(['phone', 'stillToPay', 'offers', 'contactCount', 'lastOnSite']);
     expect(hidden).toEqual(['email', 'address', 'notes', 'createdAt', 'updatedAt']);
+    expect(out.columns!.map((c) => c.key)).not.toContain('trade');
   });
 
-  it('Trade, Still to pay, Last on site, Date added and Last updated are sortable', () => {
-    expect(column('trade').sortValue).toBe('trade');
+  it('Still to pay, Last on site, Date added and Last updated are sortable', () => {
     expect(column('stillToPay').sortValue).toBe('still_to_pay');
     expect(column('lastOnSite').sortValue).toBe('last_on_site');
     expect(column('createdAt').sortValue).toBe('created_at');
@@ -103,14 +96,6 @@ describe('columns', () => {
       to: '/companies/c9',
       isUserText: true,
     });
-  });
-
-  it('Trade shows the translated trade, "Not set" without one', () => {
-    cell('trade', company({ trade: { id: 't-1', name: 'Roofing' } as never }));
-    expect(screen.getByTestId('cell')).toHaveTextContent('T:Roofing');
-    document.body.innerHTML = '';
-    cell('trade');
-    expect(screen.getByTestId('cell')).toHaveTextContent('Not set');
   });
 
   it('Phone shows the number with a Call button; the first contact phone is the fallback', () => {
@@ -255,7 +240,7 @@ describe('card facts', () => {
       </div>,
     );
 
-  it('shows the trade (kept), Still to pay and a Call button with the number', () => {
+  it('shows exactly two facts, Still to pay and a Call button with the number, and no trade', () => {
     facts(
       company({
         trade: { id: 't-1', name: 'Roofing' } as never,
@@ -267,17 +252,16 @@ describe('card facts', () => {
     const keys = Array.from(screen.getByTestId('facts').children).map((c) =>
       c.getAttribute('data-key'),
     );
-    expect(keys).toEqual(['trade', 'stillToPay', 'call']);
-    expect(screen.getByTestId('facts').children[0]).toHaveAttribute('data-keep', 'true');
-    expect(screen.getByTestId('facts')).toHaveTextContent('T:Roofing');
+    expect(keys).toEqual(['stillToPay', 'call']);
+    expect(screen.getByTestId('facts')).not.toHaveTextContent('Roofing');
     expect(screen.getByTestId('company-still-to-pay-mobile-c1')).toHaveTextContent('€90.00');
     expect(screen.getByTestId('company-call-mobile-c1')).toHaveTextContent('Call 555-0142');
   });
 
-  it('shows "Not set" for a missing trade and a missing phone', () => {
+  it('shows "Not set" for a missing phone and nothing for a missing trade', () => {
     facts();
 
-    expect(screen.getByTestId('facts').textContent!.match(/Not set/g)).toHaveLength(2);
+    expect(screen.getByTestId('facts').textContent!.match(/Not set/g)).toHaveLength(1);
     expect(screen.queryByTestId('company-call-mobile-c1')).toBeNull();
   });
 

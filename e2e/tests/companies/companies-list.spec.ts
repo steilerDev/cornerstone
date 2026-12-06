@@ -4,13 +4,13 @@
  * L1  Columns in order, "Last on site" from the latest saved daily log, exactly one current entry
  * L2  Search: umlaut folding ("Oeko"), contact person, phone digit run, English trade name; fast
  *     typing keeps focus and every keystroke
- * L3  German UI: the German name of a built-in trade finds a company of that trade; chip labels
- * L4  Trade chips (#2246: top four + More trades): pressed state, URL `tradeId`, history entry
- *     replaced (Back leaves the page), chip + search combine, "All" resets
+ * L3  German UI: the German name of a built-in trade finds a company of that trade; no chips
+ * L4  Retired `tradeId`/`group` params (#2393): dropped with one replace (Back leaves the page),
+ *     also through /settings/vendors; the list stays grouped by trade
  * L5  Call: `tel:` link, accessible names, exact sizes (32px fine pointer, 44px coarse, full-width
  *     phone card), the phone-card path through the More sheet
  * L6  Sort by "Last on site" puts companies without a value last in both directions
- * L7  Touch sizes of chips and the row menu trigger at 1023px and below
+ * L7  Touch size of the row menu trigger at 1023px and below
  * L8  Dark mode and 320px reflow
  *
  * All names, numbers and e-mails are synthetic. The E2E database is shared by parallel workers, so
@@ -105,12 +105,11 @@ test.describe('Companies list - columns (AC1)', { tag: '@responsive' }, () => {
         await expect(list.row(name)).toBeVisible();
 
         if (await list.isTableSurface()) {
-          // Table: Company, Trade, Phone, Still to pay, Offers, Contact persons, Last on site
-          // (#2244), then the row-actions column (its header is visually hidden text). E-mail,
+          // Table: Company, Phone, Still to pay, Offers, Contact persons, Last on site (#2244,
+          // no Trade column since #2393: the trade is the group), then the row-actions column (its header is visually hidden text). E-mail,
           // Address, Notes, Date added and Last updated are hidden by default (#2246 D10).
           await expect(list.tableHeaders).toHaveText([
             /^Company/,
-            /^Trade/,
             /^Phone/,
             /^Still to pay/,
             /^Offers/,
@@ -121,9 +120,9 @@ test.describe('Companies list - columns (AC1)', { tag: '@responsive' }, () => {
         }
 
         // The later of the two saved daily logs wins; the company without a log shows a dash
-        // (Last on site and Contact persons are table columns; the card shows Trade, Still to pay
-        // and Call)
-        await expect(list.row(name)).toContainText('Tiling');
+        // (Last on site and Contact persons are table columns; the card shows Still to pay and
+        // Call). The trade is the group the row sits in.
+        await expect(list.groupToggle('trade-tiling')).toContainText('Tiling');
         if (await list.isTableSurface()) {
           await expect(list.row(name)).toContainText('Apr 2, 2026');
           await expect(list.row(name)).not.toContainText('Mar 14, 2026');
@@ -245,18 +244,15 @@ test.describe('Companies list - German UI (AC3)', () => {
       const list = new VendorsPage(de);
       await expect(de.getByRole('heading', { level: 1, name: /^Firmen(\s|$)/ })).toBeVisible();
 
-      // The chip group and its "All" chip are German (a trade has a chip only among the four
-      // most used, so the trade name itself is checked on the row below)
-      await expect(de.getByRole('group', { name: 'Gewerk', exact: true })).toBeVisible();
-      await expect(
-        de.getByRole('group', { name: 'Gewerk' }).getByRole('button', { name: 'Alle' }),
-      ).toHaveAttribute('aria-pressed', 'true');
+      // No trade chips any more: the trade is a group heading
+      await expect(de.getByRole('group', { name: 'Gewerk', exact: true })).toHaveCount(0);
 
       // The German name finds the company (the stored name is English)
       await de.getByRole('searchbox').fill('Fliesenarbeiten');
       await expect(list.row(name)).toBeVisible();
       await expect(list.row(`${testPrefix} Ohne Gewerk 2213`)).toHaveCount(0);
-      await expect(list.row(name)).toContainText('Fliesenarbeiten');
+      await expect(list.groupToggle('trade-tiling')).toContainText('Fliesenarbeiten');
+      await expect(list.groupToggle('__none__')).toHaveCount(0);
       // The command search sends the same trade ids: the German name finds the company there too
       const palette = new CommandSearchPanel(de);
       await palette.openWithShortcut();
@@ -275,17 +271,17 @@ test.describe('Companies list - German UI (AC3)', () => {
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
-// L4 - trade chips
+// L4 - retired tradeId / group params
 // ─────────────────────────────────────────────────────────────────────────────
 
-test.describe('Companies list - Trade chips (AC3)', { tag: '@responsive' }, () => {
-  test('L4: a chip filters, lives in the URL, replaces history, and combines with the search', async ({
+test.describe('Companies list - retired URL params (#2393)', { tag: '@responsive' }, () => {
+  test('L4: tradeId and group are dropped with one replace; the list stays grouped by trade', async ({
     page,
     testPrefix,
   }) => {
     const list = new VendorsPage(page);
-    const tiled = `${testPrefix} Chip Tiler 2213`;
-    const bare = `${testPrefix} Chip Bare 2213`;
+    const tiled = `${testPrefix} Retired Tiler`;
+    const bare = `${testPrefix} Retired Bare`;
     const ids: string[] = [];
     try {
       ids.push(await createCompany(page, { name: tiled, tradeId: 'trade-tiling' }));
@@ -294,41 +290,33 @@ test.describe('Companies list - Trade chips (AC3)', { tag: '@responsive' }, () =
       // Another page first, so "Back" has somewhere to go
       await page.goto(routeUrl('home'));
       await expect(page.getByRole('main')).toBeVisible();
-      await list.goto({ q: `${testPrefix} Chip` });
-      await expect(list.row(tiled)).toBeVisible();
-      await expect(list.row(bare)).toBeVisible();
-      await expect(list.chip('all')).toHaveAttribute('aria-pressed', 'true');
-
-      // Pressing a chip filters and writes tradeId (the search stays)
-      await list.selectTrade('trade-tiling');
-      await expect(list.chip('all')).toHaveAttribute('aria-pressed', 'false');
-      await expect(list.row(tiled)).toBeVisible();
-      await expect(list.row(bare)).toHaveCount(0);
+      await list.goto({ tradeId: 'trade-tiling', group: 'trade', q: `${testPrefix} Retired` });
       await expect(page).toHaveURL(
         (url) =>
-          url.searchParams.get('tradeId') === 'trade-tiling' &&
-          url.searchParams.get('q') === `${testPrefix} Chip`,
+          url.pathname === routeUrl('companies') &&
+          url.searchParams.get('q') === `${testPrefix} Retired` &&
+          !url.searchParams.has('tradeId') &&
+          !url.searchParams.has('group'),
       );
 
-      // Chip + search combine: a search that matches only the other company empties the list
-      await list.search(`${testPrefix} Chip Bare`);
-      await expect(list.row(bare)).toHaveCount(0);
-      await expect(list.emptyState).toBeVisible();
-      await expect(list.chip('trade-tiling')).toHaveAttribute('aria-pressed', 'true');
-      await list.search(`${testPrefix} Chip`);
+      // The old chip filter is not applied: both companies show, each in its group
+      await list.waitForVendorsLoaded();
       await expect(list.row(tiled)).toBeVisible();
-
-      // "All" resets the chip and removes the parameter
-      await list.selectChip('all');
       await expect(list.row(bare)).toBeVisible();
-      // (the template writes an explicit `tradeId=all` for the All chip)
-      await expect(page).toHaveURL((url) => (url.searchParams.get('tradeId') ?? 'all') === 'all');
+      await expect(list.groupToggle('trade-tiling')).toBeVisible();
+      await expect(list.groupToggle('__none__')).toBeVisible();
 
-      // The chip press replaced its history entry: Back leaves the page, it does not un-press
-      await list.selectTrade('trade-tiling');
-      await expect(list.row(bare)).toHaveCount(0);
+      // The clean-up replaced its history entry: Back leaves the page in one step
       await page.goBack();
       await expect(page).toHaveURL((url) => url.pathname === routeUrl('home'));
+
+      // The same through the old /settings/vendors address
+      await page.goto(`/settings/vendors?tradeId=trade-tiling&q=${encodeURIComponent(testPrefix)}`);
+      await expect(page).toHaveURL(
+        (url) => url.pathname === routeUrl('companies') && !url.searchParams.has('tradeId'),
+      );
+      await list.waitForVendorsLoaded();
+      await expect(page.locator('[data-testid^="companies-chip-"]')).toHaveCount(0);
     } finally {
       await deleteCompanies(page, ids);
     }
@@ -455,23 +443,17 @@ test.describe('Companies list - sort (AC1)', { tag: '@responsive' }, () => {
 // ─────────────────────────────────────────────────────────────────────────────
 
 test.describe('Companies list - touch targets', { tag: '@responsive' }, () => {
-  test('L7: chips and the row ⋯ trigger are at least 44px at 1023px and below', async ({
-    page,
-    testPrefix,
-  }) => {
+  test('L7: the row ⋯ trigger is 44px at 1023px and below', async ({ page, testPrefix }) => {
     const list = new VendorsPage(page);
     const name = `${testPrefix} Touch Co 2213`;
     const id = await createCompany(page, { name, tradeId: 'trade-tiling' });
     try {
-      // The selected trade always has a chip (it need not be among the four most used)
-      await list.goto({ q: name, tradeId: 'trade-tiling' });
+      await list.goto({ q: name });
       await list.waitForVendorsLoaded();
       await expect(list.row(name)).toBeVisible();
       const width = (await page.viewportSize())!.width;
       test.skip(width >= 1024, 'the 44px floor applies at 1023px and below');
 
-      const chip = (await list.chip('trade-tiling').boundingBox())!;
-      expect(chip.height).toBeGreaterThanOrEqual(44);
       const trigger = (await list.rowActions(name).boundingBox())!;
       expect(Math.round(trigger.width)).toBe(44);
       expect(Math.round(trigger.height)).toBe(44);

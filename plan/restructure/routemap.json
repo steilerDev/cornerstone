@@ -476,8 +476,8 @@
     "guard": "member",
     "gate": "none",
     "permanent": false,
-    "carries": ["q", "tradeId", "group", "sortBy", "sortOrder", "create", "trades"],
-    "note": "Companies list (moved from /settings/vendors), flat A–Z. #2246: built on the ObjectList template; page/pageSize retired (ignored and dropped from the URL); tradeId is the trade chip (top-4 trades + More trades), group=trade optional; a tradeId naming no trade with companies is dropped. ?trades=1 opens the Trades sheet (Back closes it). ?create=1 is replaced by the New company dialog (/companies/new). #2213."
+    "carries": ["q", "sortBy", "sortOrder", "create", "trades"],
+    "note": "Companies list (moved from /settings/vendors), always grouped by trade (A–Z, No trade last). Built on the ObjectList template (#2246); page/pageSize are dropped from the URL, and since #2393 so are tradeId and group (no trade chips, no Group by). ?trades=1 opens the Trades sheet (Back closes it). ?create=1 is replaced by the New company dialog (/companies/new). #2213."
   },
   {
     "from": "/companies/new",
@@ -548,8 +548,8 @@
     "guard": "member",
     "gate": "paperless",
     "permanent": false,
-    "carries": ["q", "type", "tags", "unlinked", "sortBy", "sortOrder", "doc"],
-    "note": "Documents page (#2252): the Paperless library on the ObjectList template (search, Type and Tags filters, 'Hide already linked', sort; no primary); ?doc=<id> opens the details side panel (metadata, content preview, Open in Paperless, 'Linked to' with Unlink/Undo and 'Link to…' for tasks and purchases). Only when Paperless is configured, else the conditional redirect below. Reached from the sidebar secondary group, the More sheet, the Documents panel's 'Browse all' and command-search document results."
+    "carries": ["q", "type", "linked", "sortBy", "sortOrder", "doc"],
+    "note": "Documents page (#2252): the Paperless library on the ObjectList template (search, Type and Linked filters, sort; no primary); linked=yes is Already linked, linked=no is Not yet linked, absent is All; since #2393 tags and unlinked are dropped from the URL; ?doc=<id> opens the details side panel (metadata, content preview, Open in Paperless, 'Linked to' with Unlink/Undo and 'Link to…' for tasks and purchases). Only when Paperless is configured, else the conditional redirect below. Reached from the sidebar secondary group, the More sheet, the Documents panel's 'Browse all' and command-search document results."
   },
   {
     "from": "/settings/integrations",

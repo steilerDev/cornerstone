@@ -16,11 +16,13 @@
  * B2  Rows: Type, tags with "+n", dates; default order "Date added, newest first"
  * B3  Search (request carries `query`), no-match state with Clear filters
  * B4  Type filter: options come from document-types (a type on no loaded row, AC1.1)
- * B5  Tags filter: URL `tags`, request `tags`
- * B6  Linked badge (real links) and Hide already linked: exact count, `excludeLinked=true`,
- *     `unlinked=1`, survives a reload (AC1, AC1.2)
+ * B5  Filters panel (#2393): Type and Linked only, no Tags control, the tag list is never fetched
+ * B6  Linked badge (real links) and the Linked filter: Already linked (`onlyLinked=true`) and
+ *     Not yet linked (`excludeLinked=true`) with an exact count, `linked` in the URL, survives a
+ *     reload, combines with search and Type (AC1, AC1.2)
  * B7  Sort by each of the five options and by a column header
  * B8  URL params survive a reload
+ * B9  Old `tags`/`unlinked` params and an invalid `linked` are dropped; unfiltered list
  * C1  Row title opens the panel (`?doc=` pushed): metadata, content preview, Open in Paperless
  * C2  Back closes the panel; Close returns focus to the row title; deep link reopens it
  * C3  404 id / invalid id: "That document is not available"
@@ -246,34 +248,31 @@ test.describe('Documents page: list (AC1)', { tag: '@responsive' }, () => {
     await expect(page).toHaveURL((url) => url.searchParams.get('type') === String(TYPE.Manual));
   });
 
-  test('B5: the Tags filter writes `tags` to the URL and the request', async ({ page }) => {
-    const { docs, mock } = await openLibrary(page);
+  test('B5: the Filters panel holds Type and Linked only; no tag control, no tag request', async ({
+    page,
+  }) => {
+    const tagRequests: string[] = [];
+    page.on('request', (req) => {
+      if (new URL(req.url()).pathname === '/api/paperless/tags') tagRequests.push(req.url());
+    });
+    const { docs } = await openLibrary(page);
     await docs.olist.openFilters();
 
-    await docs.toggleTag(TAG.Invoice!);
-    await expect(page).toHaveURL((url) => url.searchParams.get('tags') === String(TAG.Invoice));
-    expect(requestParam(mock, 'tags')).toBe(String(TAG.Invoice));
-    const invoiceTitles = mock.docs
-      .filter((doc) => doc.tagIds.includes(TAG.Invoice!))
-      .map((doc) => doc.title);
-    await expect
-      .poll(async () => (await docs.titles()).slice().sort())
-      .toEqual(invoiceTitles.slice().sort());
-
-    await docs.toggleTag(TAG.Receipt!);
-    await expect(page).toHaveURL(
-      (url) => url.searchParams.get('tags') === `${TAG.Invoice},${TAG.Receipt}`,
-    );
-    expect(requestParam(mock, 'tags')).toBe(`${TAG.Invoice},${TAG.Receipt}`);
-    await expect(docs.tagCheckbox(TAG.Invoice!)).toBeChecked();
-    await expect(docs.tagCheckbox(TAG.Receipt!)).toBeChecked();
-
-    await docs.toggleTag(TAG.Invoice!);
-    await docs.toggleTag(TAG.Receipt!);
-    await expect(page).toHaveURL((url) => !url.searchParams.has('tags'));
+    await expect(docs.typeSelect).toBeVisible();
+    await expect(docs.linkedSelect).toBeVisible();
+    await expect(docs.linkedSelect.locator('option')).toHaveText([
+      'All',
+      'Already linked',
+      'Not yet linked',
+    ]);
+    await expect(
+      docs.olist.filtersSurface.locator('[data-testid^="documents-library-filter-tag-"]'),
+    ).toHaveCount(0);
+    await expect(docs.olist.filtersSurface.getByRole('checkbox')).toHaveCount(0);
+    expect(tagRequests).toEqual([]);
   });
 
-  test('B6: the Linked badge and Hide already linked keep the count and paging exact (AC1.2)', async ({
+  test('B6: the Linked badge and the Linked filter keep the count exact (AC1.2)', async ({
     page,
     testPrefix,
   }) => {
@@ -296,24 +295,45 @@ test.describe('Documents page: list (AC1)', { tag: '@responsive' }, () => {
       for (const doc of linked) await expect(docs.linkedBadge(doc.id)).toBeVisible();
       await expect(docs.linkedBadge(mock.doc('Delta').id)).toHaveCount(0);
 
-      await docs.toggleHideLinked();
+      const linkedTitles = linked.map((doc) => doc.title).sort();
+
+      // Already linked: only the linked ones, request carries onlyLinked and not excludeLinked
+      await docs.selectLinked('yes');
+      expect(requestParam(mock, 'onlyLinked')).toBe('true');
+      expect(requestParam(mock, 'excludeLinked')).toBeNull();
+      await expect(page).toHaveURL((url) => url.searchParams.get('linked') === 'yes');
+      await expect(docs.heading).toHaveText(`Documents (${linked.length})`);
+      await expect.poll(async () => (await docs.titles()).slice().sort()).toEqual(linkedTitles);
+
+      // Not yet linked: the rest, request carries excludeLinked and not onlyLinked
+      await docs.selectLinked('no');
       expect(requestParam(mock, 'excludeLinked')).toBe('true');
-      await expect(page).toHaveURL((url) => url.searchParams.get('unlinked') === '1');
+      expect(requestParam(mock, 'onlyLinked')).toBeNull();
+      await expect(page).toHaveURL((url) => url.searchParams.get('linked') === 'no');
       await expect(docs.heading).toHaveText(`Documents (${mock.docs.length - linked.length})`);
       const titles = await docs.titles();
       expect(titles).toHaveLength(mock.docs.length - linked.length);
       for (const doc of linked) expect(titles).not.toContain(doc.title);
 
-      // The filter survives a reload
+      // The choice survives a reload
       await page.reload();
       await docs.waitForLoaded();
       await expect(docs.heading).toHaveText(`Documents (${mock.docs.length - linked.length})`);
       await docs.olist.openFilters();
-      await expect(docs.hideLinkedCheckbox).toBeChecked();
+      await expect(docs.linkedSelect).toHaveValue('no');
 
-      await docs.toggleHideLinked();
-      await expect(docs.heading).toHaveText(`Documents (${mock.docs.length})`);
-      await expect(page).toHaveURL((url) => !url.searchParams.has('unlinked'));
+      // It combines with search: Alpha is linked, so "Not yet linked" hides it
+      await docs.olist.closeFilters();
+      await docs.search(mock.doc('Alpha').title);
+      await expect(docs.olist.emptyState).toContainText('No documents match.');
+      await docs.selectLinked('yes');
+      await expect.poll(() => docs.titles()).toEqual([mock.doc('Alpha').title]);
+
+      // All removes the param and both flags
+      await docs.selectLinked('');
+      expect(requestParam(mock, 'onlyLinked')).toBeNull();
+      expect(requestParam(mock, 'excludeLinked')).toBeNull();
+      await expect(page).toHaveURL((url) => !url.searchParams.has('linked'));
     } finally {
       await deleteWorkItemViaApi(page, taskId);
     }
@@ -362,15 +382,18 @@ test.describe('Documents page: list (AC1)', { tag: '@responsive' }, () => {
   test('B8: search, filters and sort survive a reload', async ({ page }) => {
     const mock = await mockPaperlessLibrary(page);
     const docs = new DocumentsLibraryPage(page);
-    const query = `type=${TYPE.Letter}&tags=${TAG.Contract}&unlinked=1&sortBy=title&sortOrder=desc`;
+    const query = `type=${TYPE.Letter}&linked=no&sortBy=title&sortOrder=desc`;
     await docs.goto(query);
     await docs.waitForLoaded();
 
-    const expected = ['Lima', 'Delta', 'Alpha'].map((key) => mock.doc(key).title);
+    const expected = mock
+      .sortedTitles('title', 'desc')
+      .filter((title) => mock.docs.find((d) => d.title === title)?.typeId === TYPE.Letter);
+    expect(expected.length).toBeGreaterThan(0);
     await expect.poll(() => docs.titles()).toEqual(expected);
     expect(requestParam(mock, 'documentType')).toBe(String(TYPE.Letter));
-    expect(requestParam(mock, 'tags')).toBe(String(TAG.Contract));
     expect(requestParam(mock, 'excludeLinked')).toBe('true');
+    expect(requestParam(mock, 'tags')).toBeNull();
     expect(requestParam(mock, 'sortBy')).toBe('title');
     expect(requestParam(mock, 'sortOrder')).toBe('desc');
 
@@ -379,8 +402,31 @@ test.describe('Documents page: list (AC1)', { tag: '@responsive' }, () => {
     await expect.poll(() => docs.titles()).toEqual(expected);
     await docs.olist.openFilters();
     await expect(docs.typeSelect).toHaveValue(String(TYPE.Letter));
-    await expect(docs.tagCheckbox(TAG.Contract!)).toBeChecked();
-    await expect(docs.hideLinkedCheckbox).toBeChecked();
+    await expect(docs.linkedSelect).toHaveValue('no');
+  });
+
+  test('B9: the old tags and unlinked params and an invalid linked are dropped', async ({
+    page,
+  }) => {
+    const mock = await mockPaperlessLibrary(page);
+    const docs = new DocumentsLibraryPage(page);
+    await docs.goto(`tags=${TAG.Contract}&unlinked=1&linked=foo`);
+    await docs.waitForLoaded();
+
+    await expect(page).toHaveURL(
+      (url) =>
+        !url.searchParams.has('tags') &&
+        !url.searchParams.has('unlinked') &&
+        !url.searchParams.has('linked'),
+    );
+    await expect(docs.heading).toHaveText(`Documents (${mock.docs.length})`);
+    for (const params of mock.listRequests) {
+      expect(params.get('tags')).toBeNull();
+      expect(params.get('excludeLinked')).toBeNull();
+      expect(params.get('onlyLinked')).toBeNull();
+    }
+    await docs.olist.openFilters();
+    await expect(docs.linkedSelect).toHaveValue('');
   });
 });
 

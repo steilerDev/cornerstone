@@ -8,7 +8,6 @@ import { jest, describe, it, expect, beforeEach } from '@jest/globals';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useLocation } from 'react-router-dom';
-import { useState } from 'react';
 import type { ReactNode } from 'react';
 import type { TradeListItem, VendorListItem } from '@cornerstone/shared';
 import { ApiClientError, NetworkError } from '../../lib/apiClient.js';
@@ -217,16 +216,26 @@ describe('page identity and the trades gate', () => {
     expect(screen.queryByTestId('companies-search')).not.toBeInTheDocument();
   });
 
-  it('mounts the list once the trades answered, and keeps a deep-linked trade chip', async () => {
-    renderPage('/companies?tradeId=t-tile');
+  it('mounts the list once the trades answered and drops a former tradeId and group with one replace', async () => {
+    const { log } = renderPage('/companies?tradeId=t-tile&group=trade&q=tile&sortBy=name');
     await loaded();
 
-    expect(screen.getByTestId('companies-chip-t-tile')).toHaveAttribute('aria-pressed', 'true');
-    expect(lastFetch()).toMatchObject({ tradeId: 't-tile' });
-    expect(loc()).toContain('tradeId=t-tile');
+    await waitFor(() => expect(loc()).toBe('/companies?q=tile&sortBy=name'));
+    expect(lastFetch()).not.toHaveProperty('tradeId');
+    expect(lastFetch()).toMatchObject({ q: 'tile' });
+    expect(log.actions.filter((a) => a.startsWith('REPLACE'))).toHaveLength(1);
+    expect(log.actions.filter((a) => a.startsWith('PUSH'))).toEqual([]);
   });
 
-  it('shows the list without trade chips and the trades error when the trades failed', async () => {
+  it('drops group=none the same way', async () => {
+    renderPage('/companies?group=none');
+    await loaded();
+
+    await waitFor(() => expect(loc()).toBe('/companies'));
+    expect(screen.getByTestId('companies-group-toggle-t-roof')).toBeInTheDocument();
+  });
+
+  it('shows the grouped list and the trades error, and no chips, when the trades failed', async () => {
     mockUseTrades.mockReturnValue(tradesResult([], { error: 'Trades could not be loaded.' }));
     renderPage();
     await loaded();
@@ -234,14 +243,7 @@ describe('page identity and the trades gate', () => {
     expect(screen.getByText('Trades could not be loaded.')).toBeInTheDocument();
     expect(screen.queryByTestId('companies-chip-all')).not.toBeInTheDocument();
     expect(screen.getByTestId('companies-row-c1')).toBeInTheDocument();
-  });
-
-  it('falls back to All for a trade that has been removed instead of filtering by it', async () => {
-    renderPage('/companies?tradeId=t-gone');
-    await loaded();
-
-    await waitFor(() => expect(lastFetch()).not.toHaveProperty('tradeId'));
-    expect(screen.getByTestId('companies-chip-all')).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByTestId('companies-group-toggle-t-roof')).toBeInTheDocument();
   });
 
   it('absorbs an old ?page=2&pageSize=10 URL without an error', async () => {
@@ -304,147 +306,59 @@ describe('states and heading', () => {
   });
 });
 
-describe('trade chips', () => {
-  it('lists All and the trades by displayed name, A to Z', async () => {
+describe('no trade chips, Group by or Filters', () => {
+  it('has only the search field and Sort in the toolbar', async () => {
     renderPage();
     await loaded();
 
-    const group = screen.getByRole('group', { name: 'Trade' });
-    expect(
-      within(group)
-        .getAllByRole('button')
-        .map((b) => b.textContent),
-    ).toEqual(['Roofing', 'Tiling', 'All']);
+    expect(screen.getByTestId('companies-search')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Sort/ })).toBeInTheDocument();
+    expect(screen.queryByRole('group', { name: 'Trade' })).not.toBeInTheDocument();
+    expect(screen.queryByTestId('companies-chip-all')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('companies-chip-more')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Group by/ })).not.toBeInTheDocument();
+    expect(screen.queryByTestId('companies-group-menu')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('companies-filters-button')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Filters/ })).not.toBeInTheDocument();
   });
 
-  it('a chip writes tradeId with REPLACE and filters the request; All removes it', async () => {
-    const { log } = renderPage();
-    await loaded();
-
-    await userEvent.click(screen.getByTestId('companies-chip-t-tile'));
-    await waitFor(() => expect(lastFetch()).toMatchObject({ tradeId: 't-tile' }));
-    expect(log.actions.at(-1)).toMatch(/^REPLACE .*tradeId=t-tile/);
-
-    await userEvent.click(screen.getByTestId('companies-chip-all'));
-    await waitFor(() => expect(lastFetch()).not.toHaveProperty('tradeId'));
-    expect(screen.getByTestId('companies-chip-all')).toHaveAttribute('aria-pressed', 'true');
-  });
-
-  it('with more than four trades, the rest are in a More trades menu that sets the same chip', async () => {
+  it('has no chips even with more than four trades', async () => {
     mockUseTrades.mockReturnValue(tradesResult([ROOFING, TILING, ELECTRICAL, PLUMBING, WALLS]));
     renderPage();
     await loaded();
 
-    expect(screen.queryByTestId('companies-chip-t-wall')).not.toBeInTheDocument();
-    await userEvent.click(screen.getByTestId('companies-chip-more'));
-    await userEvent.click(await screen.findByTestId('companies-chip-more-t-wall'));
-
-    await waitFor(() => expect(lastFetch()).toMatchObject({ tradeId: 't-wall' }));
-    expect(screen.getByTestId('companies-chip-t-wall')).toHaveAttribute('aria-pressed', 'true');
-  });
-
-  it('has no More trades menu with four trades or fewer', async () => {
-    renderPage();
-    await loaded();
-
     expect(screen.queryByTestId('companies-chip-more')).not.toBeInTheDocument();
-  });
-
-  it('has no chips when no trade has a company', async () => {
-    mockUseTrades.mockReturnValue(tradesResult([trade('t-1', 'Unused', { vendorCount: 0 })]));
-    renderPage();
-    await loaded();
-
-    expect(screen.queryByTestId('companies-chip-all')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('companies-chip-t-wall')).not.toBeInTheDocument();
   });
 });
 
-describe('a selected trade that disappears while the Trades sheet is open (D11)', () => {
-  /**
-   * Opens the sheet with the URL's trade selected, then swaps the trades the way a refetch does
-   * (the page re-renders with the new list) and reports a change.
-   */
-  async function changeTrades(
-    url: string,
-    next: UseTradesTypes.UseTradesResult,
-    state?: unknown,
-  ): Promise<RouterLog> {
-    let setTrades: (value: UseTradesTypes.UseTradesResult) => void = () => undefined;
-    const initial = tradesResult([ROOFING, TILING]);
-    mockUseTrades.mockImplementation(() => {
-      const [value, setValue] = useState(initial);
-      setTrades = setValue;
-      return value;
-    });
-    const { log } = renderPage(url, { state });
+describe('the Trades sheet and the grouping', () => {
+  it('keeps the sheet open for ?trades=1&tradeId=x and drops only tradeId', async () => {
+    renderPage('/companies?trades=1&tradeId=t-tile');
+
+    expect(await screen.findByTestId('trades-manager-stub')).toBeInTheDocument();
+    await waitFor(() => expect(loc()).toBe('/companies?trades=1'));
+    expect(screen.getByTestId('trades-manager-stub')).toBeInTheDocument();
+  });
+
+  it('regroups the companies after a merge or delete, when the sheet reports a change', async () => {
+    renderPage('/companies?trades=1');
     await loaded();
+    expect(screen.getByTestId('companies-group-toggle-t-tile')).toBeInTheDocument();
+    // The Tiling trade was merged into Roofing: the refetch returns its company under Roofing.
+    const merged = company({
+      ...TILE_CO,
+      trade: { id: 't-roof', name: 'Dachdecker', translationKey: 'trades.roofing' } as never,
+    });
+    mockFetchVendors.mockResolvedValue(response([ROOF_CO, merged, NO_TRADE_CO], 9));
+
     await userEvent.click(screen.getByTestId('stub-changed'));
-    act(() => setTrades(next));
-    return log;
-  }
-
-  it('falls back to All and reloads without tradeId when the trade is gone after a refetch', async () => {
-    await changeTrades('/companies?trades=1&tradeId=t-tile', tradesResult([ROOFING]));
 
     await waitFor(() =>
-      expect(screen.getByTestId('companies-chip-all')).toHaveAttribute('aria-pressed', 'true'),
+      expect(screen.queryByTestId('companies-group-toggle-t-tile')).not.toBeInTheDocument(),
     );
-    await waitFor(() => expect(lastFetch()).not.toHaveProperty('tradeId'));
-    expect(screen.queryByTestId('companies-chip-t-tile')).not.toBeInTheDocument();
-  });
-
-  it('keeps the tradesSheet location state through the reset, so closing the sheet goes back', async () => {
-    const log = await changeTrades('/companies?trades=1&tradeId=t-tile', tradesResult([ROOFING]), {
-      tradesSheet: true,
-    });
-
-    await waitFor(() =>
-      expect(screen.getByTestId('companies-chip-all')).toHaveAttribute('aria-pressed', 'true'),
-    );
-    expect(JSON.parse(screen.getByTestId('loc-state').textContent ?? 'null')).toMatchObject({
-      tradesSheet: true,
-    });
-    expect(loc()).toContain('trades=1');
-
-    await userEvent.click(screen.getByTestId('stub-close'));
-
-    expect(log.actions.at(-1)).toBe('GO -1');
-  });
-
-  it('changes nothing while the selected trade is still there', async () => {
-    const log = await changeTrades(
-      '/companies?trades=1&tradeId=t-tile',
-      tradesResult([ROOFING, TILING, ELECTRICAL]),
-    );
-
-    expect(screen.getByTestId('companies-chip-t-tile')).toHaveAttribute('aria-pressed', 'true');
-    expect(lastFetch()).toMatchObject({ tradeId: 't-tile' });
-    expect(loc()).toContain('tradeId=t-tile');
-    expect(log.actions.filter((a) => a.startsWith('REPLACE'))).toEqual([]);
-  });
-
-  it('does not reset the filter when the trades could not be reloaded', async () => {
-    const log = await changeTrades(
-      '/companies?trades=1&tradeId=t-tile',
-      tradesResult([], { error: 'Trades could not be loaded.' }),
-    );
-
-    await screen.findByText('Trades could not be loaded.');
-    expect(loc()).not.toContain('tradeId=all');
-    expect(log.actions.filter((a) => a.includes('tradeId=all'))).toEqual([]);
-  });
-
-  it('does not reset when All is already selected', async () => {
-    const log = await changeTrades('/companies?trades=1&tradeId=all', tradesResult([ROOFING]));
-
-    expect(screen.getByTestId('companies-chip-all')).toHaveAttribute('aria-pressed', 'true');
-    expect(log.actions.filter((a) => a.startsWith('REPLACE'))).toEqual([]);
-  });
-
-  it('does not reset when no trade is selected', async () => {
-    const log = await changeTrades('/companies?trades=1', tradesResult([ROOFING]));
-
-    expect(log.actions.filter((a) => a.startsWith('REPLACE'))).toEqual([]);
+    const roof = screen.getByTestId('companies-group-toggle-t-roof');
+    expect(within(roof).getByText('(2)')).toBeInTheDocument();
   });
 });
 
@@ -458,28 +372,65 @@ describe('search and sort', () => {
     await waitFor(() => expect(lastFetch()).toMatchObject({ q: 'roof', tradeIds: 't-roof' }));
   });
 
-  it('keeps the active trade chip when the user sorts, and sends the sort', async () => {
-    renderPage('/companies?tradeId=t-roof');
+  it('sorting changes the order inside a group and never the order of the groups', async () => {
+    const roofB = company({ ...ROOF_CO, id: 'c9', name: 'Another Roofing Co', stillToPay: 900 });
+    mockFetchVendors.mockResolvedValue(response([ROOF_CO, roofB, TILE_CO], 9));
+    renderPage();
+    await loaded();
+    const rowIds = () =>
+      screen.getAllByTestId(/^companies-row-c\d+$/).map((el) => el.getAttribute('data-testid'));
+    const groupIds = () =>
+      screen
+        .getAllByTestId(/^companies-group-toggle-(?!mobile)/)
+        .map((el) => el.getAttribute('data-testid'));
+    const groupsBefore = groupIds();
+    expect(rowIds()).toEqual(['companies-row-c1', 'companies-row-c9', 'companies-row-c2']);
+    mockFetchVendors.mockResolvedValue(response([TILE_CO, roofB, ROOF_CO], 9));
+
+    await userEvent.click(screen.getByRole('button', { name: /^Sort/ }));
+    await userEvent.click(await screen.findByTestId('companies-sort-still_to_pay'));
+
+    await waitFor(() => expect(lastFetch()).toMatchObject({ sortBy: 'still_to_pay' }));
+    await waitFor(() =>
+      expect(rowIds()).toEqual(['companies-row-c9', 'companies-row-c1', 'companies-row-c2']),
+    );
+    expect(groupIds()).toEqual(groupsBefore);
+  });
+
+  it('offers Name, Still to pay, Last on site, Date added and Last updated, and no Trade sort', async () => {
+    renderPage();
     await loaded();
 
     await userEvent.click(screen.getByRole('button', { name: /^Sort/ }));
-    await userEvent.click(await screen.findByTestId('companies-sort-last_on_site'));
+    await screen.findByTestId('companies-sort-name');
 
-    await waitFor(() => expect(lastFetch()).toMatchObject({ sortBy: 'last_on_site' }));
-    expect(lastFetch()).toMatchObject({ tradeId: 't-roof' });
-    expect(loc()).toContain('tradeId=t-roof');
+    expect(screen.getByTestId('companies-sort-still_to_pay')).toBeInTheDocument();
+    expect(screen.getByTestId('companies-sort-last_on_site')).toBeInTheDocument();
+    expect(screen.getByTestId('companies-sort-created_at')).toBeInTheDocument();
+    expect(screen.getByTestId('companies-sort-updated_at')).toBeInTheDocument();
+    expect(screen.queryByTestId('companies-sort-trade')).not.toBeInTheDocument();
+  });
+
+  it('drops an old ?sortBy=trade and sends the default sort', async () => {
+    renderPage('/companies?sortBy=trade&sortOrder=desc');
+    await loaded();
+
+    await waitFor(() => expect(loc()).toBe('/companies'));
+    expect(lastFetch()).toMatchObject({ sortBy: 'name', sortOrder: 'asc' });
   });
 });
 
 describe('grouping', () => {
-  it('Group by Trade lists the trades with No trade last and hides the Trade column', async () => {
-    renderPage('/companies?group=trade');
-    await loaded();
-
-    const toggles = screen
+  const toggleIds = () =>
+    screen
       .getAllByTestId(/^companies-group-toggle-(?!mobile)/)
       .map((el) => el.getAttribute('data-testid'));
-    expect(toggles).toEqual([
+
+  it('is always grouped: trades A to Z with No trade last, and no Trade column', async () => {
+    renderPage();
+    await loaded();
+
+    expect(toggleIds()).toEqual([
       'companies-group-toggle-t-roof',
       'companies-group-toggle-t-tile',
       'companies-group-toggle-__none__',
@@ -489,22 +440,116 @@ describe('grouping', () => {
     expect(screen.queryByRole('columnheader', { name: 'Trade' })).not.toBeInTheDocument();
   });
 
-  it('shows the Trade column when not grouped', async () => {
+  it('puts No trade last even when nobody has a trade', async () => {
+    mockFetchVendors.mockResolvedValue(
+      response([company(), company({ id: 'c5', name: 'Other Supplies Ltd' })], 2),
+    );
     renderPage();
     await loaded();
 
-    expect(screen.getByRole('columnheader', { name: 'Trade' })).toBeInTheDocument();
+    expect(toggleIds()).toEqual(['companies-group-toggle-__none__']);
+    expect(
+      within(screen.getByTestId('companies-group-toggle-__none__')).getByText('(2)'),
+    ).toBeVisible();
+  });
+
+  it('puts No trade after trades whose names sort later', async () => {
+    const zeta = company({
+      id: 'c6',
+      name: 'Zeta Walls Co',
+      trade: { id: 't-wall', name: 'Walls', translationKey: null } as never,
+    });
+    mockFetchVendors.mockResolvedValue(response([NO_TRADE_CO, zeta, ROOF_CO], 3));
+    renderPage();
+    await loaded();
+
+    expect(toggleIds()).toEqual([
+      'companies-group-toggle-t-roof',
+      'companies-group-toggle-t-wall',
+      'companies-group-toggle-__none__',
+    ]);
+  });
+
+  it('loads and groups more than 100 companies completely', async () => {
+    const make = (n: number, from: number, tradeId: string | null) =>
+      Array.from({ length: n }, (_, i) =>
+        company({
+          id: `m${from + i}`,
+          name: `Bulk Co ${from + i}`,
+          trade: tradeId
+            ? ({
+                id: tradeId,
+                name: tradeId === 't-tile' ? 'Tiling' : 'Walls',
+                translationKey: null,
+              } as never)
+            : null,
+        }),
+      );
+    const all = [...make(150, 0, 't-tile'), ...make(60, 150, 't-wall'), ...make(20, 210, null)];
+    mockFetchVendors.mockImplementation(async (params) => {
+      const page = params?.page ?? 1;
+      return {
+        vendors: all.slice((page - 1) * 100, page * 100),
+        pagination: { page, pageSize: 100, totalItems: all.length, totalPages: 3 },
+        scopeTotal: all.length,
+      };
+    });
+    renderPage();
+    await loaded();
+    await waitFor(() => expect(mockFetchVendors).toHaveBeenCalledTimes(3));
+
+    await waitFor(() => expect(heading()).toHaveTextContent('Companies (230)'));
+    expect(
+      within(screen.getByTestId('companies-group-toggle-t-tile')).getByText('(150)'),
+    ).toBeVisible();
+    expect(
+      within(screen.getByTestId('companies-group-toggle-t-wall')).getByText('(60)'),
+    ).toBeVisible();
+    expect(
+      within(screen.getByTestId('companies-group-toggle-__none__')).getByText('(20)'),
+    ).toBeVisible();
+    expect(screen.queryByText(/Grouping needs all rows/)).not.toBeInTheDocument();
+    expect(screen.queryByTestId('companies-footer-load-more-button')).not.toBeInTheDocument();
+  });
+
+  it('opens a collapsed group while searching and restores the collapse when the search is cleared', async () => {
+    renderPage();
+    await loaded();
+    const tile = screen.getByTestId('companies-group-toggle-t-tile');
+    await userEvent.click(tile);
+    expect(tile).toHaveAttribute('aria-expanded', 'false');
+
+    await userEvent.type(screen.getByTestId('companies-search'), 'Example');
+
+    await waitFor(() => expect(lastFetch()).toMatchObject({ q: 'Example' }));
+    await waitFor(() =>
+      expect(screen.getByTestId('companies-group-toggle-t-tile')).toHaveAttribute(
+        'aria-expanded',
+        'true',
+      ),
+    );
+    expect(screen.getByTestId('companies-row-c2')).toBeInTheDocument();
+
+    await userEvent.clear(screen.getByTestId('companies-search'));
+
+    await waitFor(() =>
+      expect(screen.getByTestId('companies-group-toggle-t-tile')).toHaveAttribute(
+        'aria-expanded',
+        'false',
+      ),
+    );
   });
 });
 
 describe('rows', () => {
-  it('links the name to the company page and shows the translated trade, Still to pay and the dash for none', async () => {
+  it('links the name to the company page and shows Still to pay; the trade is the group, not a cell', async () => {
     renderPage();
     await loaded();
     const row = screen.getByTestId('companies-row-c1');
 
     expect(within(row).getByTestId('companies-title-c1')).toHaveAttribute('href', '/companies/c1');
-    expect(row).toHaveTextContent('Roofing');
+    expect(within(row).queryByText('Roofing')).not.toBeInTheDocument();
+    expect(screen.getByTestId('companies-group-toggle-t-roof')).toHaveTextContent('Roofing');
     expect(within(row).getByTestId('company-still-to-pay-c1')).toHaveTextContent('€250.00');
     expect(within(row).getByTestId('company-still-to-pay-c1')).toHaveAttribute(
       'data-figure',
@@ -530,6 +575,7 @@ describe('rows', () => {
     for (const name of ['Phone', 'Still to pay', 'Offers', 'Contact persons', 'Last on site']) {
       expect(screen.getByRole('columnheader', { name })).toBeInTheDocument();
     }
+    expect(screen.queryByRole('columnheader', { name: 'Trade' })).not.toBeInTheDocument();
   });
 });
 
@@ -643,14 +689,14 @@ describe('Trades sheet (⋯ › Trades)', () => {
   });
 
   it('keeps the other query keys when it opens', async () => {
-    renderPage('/companies?q=sample&tradeId=t-roof');
+    renderPage('/companies?q=sample&sortBy=still_to_pay');
     await loaded();
 
     await openTradesFromMenu();
 
     await screen.findByTestId('trades-manager-stub');
     expect(loc()).toContain('q=sample');
-    expect(loc()).toContain('tradeId=t-roof');
+    expect(loc()).toContain('sortBy=still_to_pay');
     expect(loc()).toContain('trades=1');
   });
 

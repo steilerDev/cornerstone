@@ -60,7 +60,7 @@ describe('routePattern / getRouteEntry / isRouteServed', () => {
       from: '/documents',
       gate: 'paperless',
       stage: 'done',
-      carries: ['q', 'type', 'tags', 'unlinked', 'sortBy', 'sortOrder', 'doc'],
+      carries: ['q', 'type', 'linked', 'sortBy', 'sortOrder', 'doc'],
     });
   });
 });
@@ -158,8 +158,8 @@ describe('routeUrl', () => {
   it('builds the Documents page URL with and without the panel param (#2252)', () => {
     expect(routeUrl('documents')).toBe('/documents');
     expect(routeUrl('documents', undefined, { doc: 5 })).toBe('/documents?doc=5');
-    expect(routeUrl('documents', undefined, { q: 'roof', unlinked: 1, doc: 5 })).toBe(
-      '/documents?q=roof&unlinked=1&doc=5',
+    expect(routeUrl('documents', undefined, { q: 'roof', linked: 'no', doc: 5 })).toBe(
+      '/documents?q=roof&linked=no&doc=5',
     );
   });
 

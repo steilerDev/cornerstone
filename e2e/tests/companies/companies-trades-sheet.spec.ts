@@ -9,10 +9,10 @@
  * T2  Deep link, and Done leaves `/companies`
  * T3  Exact sizes per viewport: T3a dialog width and sheet anchoring, T3b 44px targets and 16px input
  * T4  Add: appears with "No companies"; empty and duplicate names are field errors
- * T5  Rename: list and chips update; unchanged = no request; Escape cancels only the rename
+ * T5  Rename: list and the group heading update; unchanged = no request; Escape cancels only the rename
  * T6  Rename of a built-in trade in the German UI shows the typed name (desktop only, destructive)
  * T7  Delete: unused trade goes; a used trade is blocked with "Merge instead"; a 409 race
- * T8  Merge (AC7): counts, disabled action, every moved company, focus, chip fallback
+ * T8  Merge (AC7): counts, disabled action, every moved company regrouped, focus
  * T9  Dark mode
  *
  * Trades are global, so every trade here is created through the API with a unique name and
@@ -227,8 +227,9 @@ test.describe('Trades sheet - add (AC6)', { tag: '@responsive' }, () => {
       await expect(sheet.newInput).toBeFocused();
       await expect(sheet.dialog.getByRole('status').first()).toContainText(`${name} added`);
 
-      // A trade without a company has no chip (#2246 D8: chips are the trades in use)
-      await expect(page.getByTestId(`companies-chip-${tradeId}`)).toHaveCount(0);
+      // A trade without a company forms no group (groups come from the companies, #2393)
+      await list.olist.waitForLoaded();
+      await expect(list.groupToggle(tradeId)).toHaveCount(0);
 
       // A duplicate name is a field error and keeps focus
       await sheet.addTrade(name);
@@ -246,7 +247,7 @@ test.describe('Trades sheet - add (AC6)', { tag: '@responsive' }, () => {
 // ─────────────────────────────────────────────────────────────────────────────
 
 test.describe('Trades sheet - rename (AC6)', { tag: '@responsive' }, () => {
-  test('T5: Rename updates the list and the chips; an unchanged name sends nothing; Escape cancels only the rename', async ({
+  test('T5: Rename updates the list and the group heading; an unchanged name sends nothing; Escape cancels only the rename', async ({
     page,
     testPrefix,
   }) => {
@@ -255,6 +256,8 @@ test.describe('Trades sheet - rename (AC6)', { tag: '@responsive' }, () => {
     const original = `${testPrefix} Rename Me 2213`;
     const renamed = `${testPrefix} Renamed 2213`;
     const tradeId = await createTrade(page, original);
+    const companyName = `${testPrefix} Rename Co 2213`;
+    const companyId = await createCompany(page, companyName, tradeId);
     const patches: string[] = [];
     page.on('request', (request) => {
       if (request.method() === 'PATCH' && request.url().includes(`${API.trades}/`)) {
@@ -262,10 +265,10 @@ test.describe('Trades sheet - rename (AC6)', { tag: '@responsive' }, () => {
       }
     });
     try {
-      // The selected trade always has a chip, even without a company
-      await page.goto(`${tradesUrl()}&tradeId=${tradeId}`);
+      // The company's trade group is behind the sheet
+      await page.goto(`${tradesUrl()}&q=${encodeURIComponent(companyName)}`);
       await sheet.waitForOpen();
-      await expect(page.getByTestId(`companies-chip-${tradeId}`)).toContainText(original);
+      await expect(list.groupToggle(tradeId)).toContainText(original);
 
       // Open the rename: prefilled with the current name and selected; no built-in hint here
       await sheet.chooseAction(original, 'Rename');
@@ -295,18 +298,18 @@ test.describe('Trades sheet - rename (AC6)', { tag: '@responsive' }, () => {
       await expect(sheet.dialog.getByText('Enter a name.')).toBeVisible();
       await expect(sheet.renameInput).toBeVisible();
 
-      // A real rename: Enter saves; the list and the chip behind the sheet show the new name
+      // A real rename: Enter saves; the list and the group heading behind the sheet show the new name
       await sheet.renameInput.fill(renamed);
       await sheet.renameInput.press('Enter');
       await expect(sheet.renameInput).toHaveCount(0);
       await expect(sheet.row(renamed)).toBeVisible();
       await expect(sheet.row(original)).toHaveCount(0);
       await expect(sheet.rowActions(renamed)).toBeFocused();
-      await expect(page.getByTestId(`companies-chip-${tradeId}`)).toContainText(renamed);
+      await expect(list.groupToggle(tradeId)).toContainText(renamed);
       await expect(sheet.dialog.getByRole('status').first()).toContainText(`${renamed} renamed`);
       expect(patches).toHaveLength(1);
     } finally {
-      await cleanup(page, [], [tradeId]);
+      await cleanup(page, [companyId], [tradeId]);
     }
   });
 });
@@ -338,13 +341,16 @@ test.describe('Trades sheet - built-in trades (AC6, PLT-101)', () => {
     const builtIn = trades.find((t) => t.id === tradeId)!;
     const hasTranslation = builtIn.translationKey !== null;
 
+    const companyName = `${testPrefix} Aushub Co 2213`;
+    const companyId = await createCompany(page, companyName, tradeId);
+
     let session: LocaleSession | null = null;
     try {
       session = await openAsLocaleUser(
         browser,
         page,
         testPrefix,
-        `${tradesUrl()}&tradeId=${tradeId}`,
+        `${tradesUrl()}&q=${encodeURIComponent(companyName)}`,
       );
       const de = session.page;
       const sheet = new TradesSheet(de, 'Gewerke');
@@ -370,11 +376,12 @@ test.describe('Trades sheet - built-in trades (AC6, PLT-101)', () => {
       // The typed name shows, in German, instead of the translation
       await expect(heading.getByText(typed, { exact: true })).toBeVisible();
       await expect(heading.getByText('Erdarbeiten', { exact: true })).toHaveCount(0);
-      await expect(de.getByTestId(`companies-chip-${tradeId}`)).toContainText(typed);
+      await expect(de.getByTestId(`companies-group-toggle-${tradeId}`)).toContainText(typed);
     } finally {
       if (session) await session.dispose();
       // Restore the English name (the translation key stays cleared; that is the feature)
       await page.request.patch(`${API.trades}/${tradeId}`, { data: { name: builtIn.name } });
+      await cleanup(page, [companyId], []);
     }
   });
 });
@@ -412,11 +419,10 @@ test.describe('Trades sheet - delete (AC6)', { tag: '@responsive' }, () => {
       await expect(sheet.row(name)).toBeVisible();
       await expect(sheet.rowActions(name)).toBeFocused();
 
-      // Confirm removes it from the list and from the chips
+      // Confirm removes it from the list
       await sheet.chooseAction(name, 'Delete');
       await sheet.deleteDialog.confirmAndWaitClosed();
       await expect(sheet.row(name)).toHaveCount(0);
-      await expect(page.getByTestId(`companies-chip-${tradeId}`)).toHaveCount(0);
       // Focus went to a neighbouring row's ⋯ or the New trade field, never the body
       await expect
         .poll(() =>
@@ -516,7 +522,7 @@ test.describe('Trades sheet - delete (AC6)', { tag: '@responsive' }, () => {
 // ─────────────────────────────────────────────────────────────────────────────
 
 test.describe('Trades sheet - merge duplicates (AC7)', { tag: '@responsive' }, () => {
-  test('T8: merging moves every company, updates the counts, and drops an active chip for the merged trade', async ({
+  test('T8: merging moves every company, updates the counts, and regroups the list behind the sheet', async ({
     page,
     testPrefix,
   }) => {
@@ -537,14 +543,11 @@ test.describe('Trades sheet - merge duplicates (AC7)', { tag: '@responsive' }, (
       await createCompany(page, stayer, keeperId),
     ];
     try {
-      // The duplicate's chip is the active filter when the merge happens
-      await page.goto(
-        routeUrl('companies', undefined, { q: `${testPrefix} M`, tradeId: duplicateId }),
-      );
-      await expect(page.getByTestId(`companies-chip-${duplicateId}`)).toHaveAttribute(
-        'aria-pressed',
-        'true',
-      );
+      // The duplicate's group holds its two companies when the merge happens
+      await page.goto(routeUrl('companies', undefined, { q: `${testPrefix} M` }));
+      await list.waitForVendorsLoaded();
+      await expect(list.groupToggle(duplicateId)).toContainText(duplicate);
+      await expect(list.groupToggle(duplicateId)).toContainText('(2)');
       await list.openTrades();
       await expect(sheet.row(duplicate)).toContainText('2 companies');
       await expect(sheet.row(keeper)).toContainText('1 company');
@@ -580,26 +583,22 @@ test.describe('Trades sheet - merge duplicates (AC7)', { tag: '@responsive' }, (
       await expect(sheet.row(keeper)).toContainText('3 companies');
       await expect(sheet.rowActions(keeper)).toBeFocused();
 
-      // As soon as the trades refetch returns, with the sheet still open, the active chip falls
-      // back to "All" and the list behind is no longer filtered by the merged trade
-      await expect(page.getByTestId('companies-chip-all')).toHaveAttribute('aria-pressed', 'true');
-      await expect(page.getByTestId(`companies-chip-${duplicateId}`)).toHaveCount(0);
-      // (the reset writes an explicit `tradeId=all`)
-      await expect(page).toHaveURL((url) => (url.searchParams.get('tradeId') ?? 'all') === 'all');
-      // The stayer (keeper trade) was outside the merged-trade filter and is listed now
-      await expect(list.row(stayer)).toBeVisible();
+      // The list refresh regroups the rows, with the sheet still open: the duplicate's group is
+      // gone and the keeper's group holds every company
+      await expect(list.groupToggle(duplicateId)).toHaveCount(0);
+      await expect(list.groupToggle(keeperId)).toContainText(keeper);
+      await expect(page).toHaveURL((url) => !url.searchParams.has('tradeId'));
 
       // Closing the sheet keeps it that way
       await sheet.doneButton.click();
       await sheet.waitForClosed();
-      await expect(page.getByTestId('companies-chip-all')).toHaveAttribute('aria-pressed', 'true');
-      // (the reset writes an explicit `tradeId=all`)
-      await expect(page).toHaveURL((url) => (url.searchParams.get('tradeId') ?? 'all') === 'all');
+      await expect(list.groupToggle(duplicateId)).toHaveCount(0);
 
-      // Every former company of the duplicate now shows the keeper's trade
+      // Every former company of the duplicate now sits in the keeper's group
       for (const name of [...movers, stayer]) {
-        await expect(list.row(name)).toContainText(keeper);
+        await expect(list.row(name)).toBeVisible();
       }
+      await expect(list.groupToggle(keeperId)).toContainText('(3)');
     } finally {
       await cleanup(page, companyIds, [duplicateId, keeperId]);
     }

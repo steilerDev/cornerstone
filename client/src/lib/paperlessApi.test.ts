@@ -152,6 +152,40 @@ describe('paperlessApi', () => {
       expect((mockGet.mock.calls[2]! as string[])[0]).not.toContain('excludeLinked');
     });
 
+    it('appends onlyLinked=true only when the flag is set (#2393)', async () => {
+      const empty = {
+        documents: [],
+        pagination: { page: 1, pageSize: 25, totalItems: 0, totalPages: 0 },
+      };
+      mockGet.mockResolvedValueOnce(empty);
+      await paperlessApi.listPaperlessDocuments({ onlyLinked: true, page: 2 });
+      expect((mockGet.mock.calls[0]! as string[])[0]).toBe(
+        '/paperless/documents?page=2&onlyLinked=true',
+      );
+
+      mockGet.mockResolvedValueOnce(empty);
+      await paperlessApi.listPaperlessDocuments({ onlyLinked: false });
+      expect((mockGet.mock.calls[1]! as string[])[0]).toBe('/paperless/documents');
+
+      mockGet.mockResolvedValueOnce(empty);
+      await paperlessApi.listPaperlessDocuments({ page: 1 });
+      expect((mockGet.mock.calls[2]! as string[])[0]).not.toContain('onlyLinked');
+    });
+
+    it('sends excludeLinked and onlyLinked independently', async () => {
+      const empty = {
+        documents: [],
+        pagination: { page: 1, pageSize: 25, totalItems: 0, totalPages: 0 },
+      };
+      mockGet.mockResolvedValueOnce(empty);
+      await paperlessApi.listPaperlessDocuments({ onlyLinked: true });
+      expect((mockGet.mock.calls[0]! as string[])[0]).not.toContain('excludeLinked');
+
+      mockGet.mockResolvedValueOnce(empty);
+      await paperlessApi.listPaperlessDocuments({ excludeLinked: true });
+      expect((mockGet.mock.calls[1]! as string[])[0]).not.toContain('onlyLinked');
+    });
+
     it('omits undefined values from query string', async () => {
       mockGet.mockResolvedValueOnce({
         documents: [],

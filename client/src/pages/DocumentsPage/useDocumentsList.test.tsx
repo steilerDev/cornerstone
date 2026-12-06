@@ -1,7 +1,7 @@
 /**
  * @jest-environment jsdom
  *
- * The Documents list hook (#2252): URL state to API params, the Type / Tags / Hide-already-linked
+ * The Documents list hook (#2252, #2393): URL state to API params, the Type and Linked
  * filters and their options, the sort config, row de-duplication across batches.
  */
 import { jest, describe, it, expect, beforeEach } from '@jest/globals';
@@ -10,7 +10,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { act, render, renderHook, screen, waitFor, fireEvent } from '@testing-library/react';
 import type { PaperlessDocumentListQuery } from '@cornerstone/shared';
 import { ApiClientError } from '../../lib/apiClient.js';
-import { makeDocument, makeTag } from '../../test/documentsPageFixtures.js';
+import { makeDocument } from '../../test/documentsPageFixtures.js';
 import type {
   ObjectListFilterRenderContext,
   ObjectListQuery,
@@ -68,9 +68,6 @@ beforeEach(async () => {
       { id: 5, name: 'Plan' },
     ],
   });
-  mockListTags.mockResolvedValue({
-    tags: [makeTag(8, 'Roof'), makeTag(2, 'Archive'), makeTag(4, 'Permit')],
-  });
 });
 
 describe('documentsApiQuery', () => {
@@ -88,8 +85,8 @@ describe('documentsApiQuery', () => {
   it('maps the default list to page, pageSize and the default sort only', () => {
     expect(Hook.documentsApiQuery(base, 1, 100)).toEqual({
       query: undefined,
-      tags: undefined,
       documentType: undefined,
+      onlyLinked: undefined,
       excludeLinked: undefined,
       page: 1,
       pageSize: 100,
@@ -98,32 +95,46 @@ describe('documentsApiQuery', () => {
     });
   });
 
-  it('maps the search, tags, type and unlinked params', () => {
-    const query = Hook.documentsApiQuery(
-      { ...base, q: 'roof', filters: { tags: '2,4', type: '5', unlinked: '1' } },
-      3,
-      100,
-    );
+  it('maps the search and the type', () => {
+    const query = Hook.documentsApiQuery({ ...base, q: 'roof', filters: { type: '5' } }, 3, 100);
 
-    expect(query).toMatchObject({
-      query: 'roof',
-      tags: '2,4',
-      documentType: 5,
-      excludeLinked: true,
-      page: 3,
-      pageSize: 100,
-    });
+    expect(query).toMatchObject({ query: 'roof', documentType: 5, page: 3, pageSize: 100 });
+    expect(query).not.toHaveProperty('tags');
   });
 
-  it('sends excludeLinked only for unlinked=1', () => {
-    for (const unlinked of ['0', 'true', '', 'yes']) {
-      expect(Hook.documentsApiQuery({ ...base, filters: { unlinked } }, 1, 100).excludeLinked).toBe(
-        undefined,
-      );
+  it('sends onlyLinked alone for linked=yes', () => {
+    const query = Hook.documentsApiQuery({ ...base, filters: { linked: 'yes' } }, 1, 100);
+
+    expect(query.onlyLinked).toBe(true);
+    expect(query.excludeLinked).toBeUndefined();
+  });
+
+  it('sends excludeLinked alone for linked=no', () => {
+    const query = Hook.documentsApiQuery({ ...base, filters: { linked: 'no' } }, 1, 100);
+
+    expect(query.excludeLinked).toBe(true);
+    expect(query.onlyLinked).toBeUndefined();
+  });
+
+  it('sends neither flag for an empty, absent or unknown linked value', () => {
+    for (const filters of [
+      {} as Record<string, string>,
+      { linked: '' },
+      { linked: '1' },
+      { linked: 'true' },
+      { linked: 'YES' },
+    ]) {
+      const query = Hook.documentsApiQuery({ ...base, filters }, 1, 100);
+      expect(query.onlyLinked).toBeUndefined();
+      expect(query.excludeLinked).toBeUndefined();
     }
-    expect(
-      Hook.documentsApiQuery({ ...base, filters: { unlinked: '1' } }, 1, 100).excludeLinked,
-    ).toBe(true);
+  });
+
+  it('never sends both flags together', () => {
+    for (const linked of ['yes', 'no', '', 'x']) {
+      const query = Hook.documentsApiQuery({ ...base, filters: { linked } }, 1, 100);
+      expect(Boolean(query.onlyLinked) && Boolean(query.excludeLinked)).toBe(false);
+    }
   });
 
   it('sends the document type only for a positive integer', () => {
@@ -151,8 +162,10 @@ describe('documentsApiQuery', () => {
     expect(Hook.documentsApiQuery({ ...base, sortBy: 'bogus' }, 1, 100).sortBy).toBeUndefined();
   });
 
-  it('drops an empty tags filter', () => {
-    expect(Hook.documentsApiQuery({ ...base, filters: { tags: '' } }, 1, 100).tags).toBeUndefined();
+  it('never sends tags, even for a former tags value', () => {
+    expect(
+      Hook.documentsApiQuery({ ...base, filters: { tags: '2,4' } }, 1, 100),
+    ).not.toHaveProperty('tags');
   });
 });
 
@@ -172,19 +185,63 @@ describe('useDocumentsList: fetchPage', () => {
   });
 
   it('turns URL params into the API query', async () => {
-    const { result } = setup(
-      '/documents?q=roof&type=5&tags=2,4&unlinked=1&sortBy=title&sortOrder=asc',
-    );
+    const { result } = setup('/documents?q=roof&type=5&linked=no&sortBy=title&sortOrder=asc');
     await loaded(result);
 
     expect(lastQuery()).toMatchObject({
       query: 'roof',
       documentType: 5,
-      tags: '2,4',
       excludeLinked: true,
       sortBy: 'title',
       sortOrder: 'asc',
     });
+    expect(lastQuery().onlyLinked).toBeUndefined();
+  });
+
+  it('turns linked=yes into onlyLinked on every batch', async () => {
+    mockListDocuments.mockResolvedValueOnce(page([1, 2, 3], 150));
+    mockListDocuments.mockResolvedValueOnce({
+      ...page([4, 5], 150),
+      pagination: { page: 2, pageSize: 100, totalItems: 150, totalPages: 2 },
+    });
+    const { result } = setup('/documents?linked=yes');
+    await loaded(result);
+
+    act(() => result.current.list.loadMore());
+    await waitFor(() => expect(mockListDocuments).toHaveBeenCalledTimes(2));
+
+    for (const call of mockListDocuments.mock.calls) {
+      expect(call[0]).toMatchObject({ onlyLinked: true });
+      expect(call[0]!.excludeLinked).toBeUndefined();
+    }
+    expect(mockListDocuments.mock.calls[1]![0]).toMatchObject({ page: 2 });
+  });
+
+  it('removes the former tags and unlinked params with one replace and keeps doc', async () => {
+    const { result } = setup('/documents?tags=1&unlinked=1&doc=7');
+    await loaded(result);
+
+    expect(lastQuery().excludeLinked).toBeUndefined();
+    expect(lastQuery().onlyLinked).toBeUndefined();
+    expect(lastQuery()).not.toHaveProperty('tags');
+    expect(result.current.list.activeFilterCount).toBe(0);
+  });
+
+  it('does not read linked=foo and drops it', async () => {
+    const { result } = setup('/documents?linked=foo');
+    await loaded(result);
+
+    expect(lastQuery().onlyLinked).toBeUndefined();
+    expect(lastQuery().excludeLinked).toBeUndefined();
+    expect(result.current.list.activeFilterCount).toBe(0);
+  });
+
+  it('never loads the tags', async () => {
+    const { result } = setup();
+    await loaded(result);
+    await settle();
+
+    expect(mockListTags).not.toHaveBeenCalled();
   });
 
   it('keeps the doc param out of the API query', async () => {
@@ -228,7 +285,7 @@ describe('useDocumentsList: fetchPage', () => {
     await loaded(result);
 
     mockListDocuments.mockResolvedValue(page([2, 3], 2));
-    act(() => result.current.list.setFilter('unlinked', '1'));
+    act(() => result.current.list.setFilter('linked', 'no'));
 
     await waitFor(() => expect(result.current.list.items.map((d) => d.id)).toEqual([2, 3]));
     expect(lastQuery().excludeLinked).toBe(true);
@@ -270,15 +327,16 @@ describe('useDocumentsList: config', () => {
     expect(sort.defaultOrder).toBe('desc');
   });
 
-  it('declares the Type, Tags and Linked filters on their URL params', async () => {
+  it('declares only the Type and Linked filters, and retires the tags and unlinked params', async () => {
     const { result } = setup();
     await loaded(result);
 
     expect(result.current.config.filters!.map((f) => [f.param, f.label])).toEqual([
       ['type', 'Type'],
-      ['tags', 'Tags'],
-      ['unlinked', 'Linked'],
+      ['linked', 'Linked'],
     ]);
+    expect(result.current.config.filters![1]!.values).toEqual(['yes', 'no']);
+    expect(result.current.config.retiredParams).toEqual(['tags', 'unlinked']);
   });
 
   it('labels the list from the documents namespace', async () => {
@@ -379,61 +437,56 @@ describe('useDocumentsList: filter controls', () => {
     expect(screen.getByText("Couldn't load the choices.")).toBeInTheDocument();
   });
 
-  it('lists the tags by name as checkboxes and writes the checked ids in option order', async () => {
+  it('offers All, Already linked and Not yet linked in the Linked select, with the testid', async () => {
     const { result } = setup();
     await loaded(result);
-    await settle();
-    const { onChange } = renderFilter(result, 'tags');
+    renderFilter(result, 'linked');
 
-    // option order = name order: Archive (2), Permit (4), Roof (8)
+    const select = screen.getByTestId('documents-library-filter-linked');
+    expect(select).toHaveValue('');
     expect(
-      screen.getAllByRole('checkbox').map((c) => (c as HTMLInputElement).dataset.testid),
+      screen.getAllByRole('option').map((o) => [o.textContent, (o as HTMLOptionElement).value]),
     ).toEqual([
-      'documents-library-filter-tag-2',
-      'documents-library-filter-tag-4',
-      'documents-library-filter-tag-8',
+      ['All', ''],
+      ['Already linked', 'yes'],
+      ['Not yet linked', 'no'],
     ]);
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Roof' }));
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Archive' }));
-    expect(onChange).toHaveBeenLastCalledWith('2,8');
   });
 
-  it('keeps the list working with an empty Tags filter when the tags fail to load', async () => {
-    mockListTags.mockRejectedValue(new Error('tags down'));
+  it('writes yes, no or null from the Linked select', async () => {
     const { result } = setup();
     await loaded(result);
-    await settle();
+    const { onChange } = renderFilter(result, 'linked', { value: 'yes' });
 
-    const { container } = renderFilter(result, 'tags');
-    expect(screen.queryAllByRole('checkbox')).toHaveLength(0);
-    expect(container.textContent).toBe('');
-    expect(result.current.list.items).toHaveLength(3);
-  });
-
-  it('offers one "Hide already linked" checkbox that writes 1 or null', async () => {
-    const { result } = setup();
-    await loaded(result);
-    const { onChange } = renderFilter(result, 'unlinked');
-
-    const box = screen.getByRole('checkbox', { name: 'Hide already linked' });
-    fireEvent.click(box);
-    expect(onChange).toHaveBeenLastCalledWith('1');
-    fireEvent.click(box);
+    const select = screen.getByTestId('documents-library-filter-linked');
+    expect(select).toHaveValue('yes');
+    fireEvent.change(select, { target: { value: 'no' } });
+    expect(onChange).toHaveBeenLastCalledWith('no');
+    fireEvent.change(select, { target: { value: '' } });
     expect(onChange).toHaveBeenLastCalledWith(null);
   });
 
-  it('ignores the late type and tag responses after unmount', async () => {
+  it('has no Tags or Hide-already-linked checkbox in any filter', async () => {
+    const { result } = setup();
+    await loaded(result);
+    await settle();
+
+    for (const filter of result.current.config.filters!) {
+      const { unmount } = renderFilter(result, filter.param);
+      expect(screen.queryAllByRole('checkbox')).toHaveLength(0);
+      unmount();
+    }
+  });
+
+  it('ignores the late type response after unmount', async () => {
     let resolveTypes: (v: { documentTypes: { id: number; name: string }[] }) => void = () =>
       undefined;
-    let resolveTags: (v: { tags: ReturnType<typeof makeTag>[] }) => void = () => undefined;
     mockListTypes.mockReturnValue(new Promise((r) => (resolveTypes = r)));
-    mockListTags.mockReturnValue(new Promise((r) => (resolveTags = r)));
     const errorSpy = jest.spyOn(console, 'error').mockImplementation(() => undefined);
     const { unmount } = setup();
     unmount();
 
     resolveTypes({ documentTypes: [{ id: 1, name: 'Late' }] });
-    resolveTags({ tags: [makeTag(1, 'Late')] });
     await Promise.resolve();
 
     expect(errorSpy).not.toHaveBeenCalled();
@@ -443,7 +496,6 @@ describe('useDocumentsList: filter controls', () => {
   it('ignores late failures after unmount', async () => {
     let rejectTypes: (e: Error) => void = () => undefined;
     mockListTypes.mockReturnValue(new Promise((_, r) => (rejectTypes = r)));
-    mockListTags.mockRejectedValue(new Error('x'));
     const errorSpy = jest.spyOn(console, 'error').mockImplementation(() => undefined);
     const { unmount } = setup();
     unmount();

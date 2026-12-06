@@ -9,7 +9,7 @@ import { NavAnchor } from '../../navigation/NavAnchor.js';
 import type {
   ObjectListColumn,
   ObjectListExpandable,
-  ObjectListFact,
+  ObjectListFacts,
   ObjectListSurface,
   ObjectListTitle,
 } from './types.js';
@@ -35,7 +35,7 @@ export interface ObjectListRowProps<T, C> {
   readonly renderStatus?: (item: T, surface: ObjectListSurface) => ReactNode;
   readonly renderCommand?: (item: T) => ReactNode;
   readonly rowMenu?: (item: T, surface: ObjectListSurface) => readonly OverflowMenuEntry[];
-  readonly facts: (item: T) => readonly [ObjectListFact, ObjectListFact, ObjectListFact];
+  readonly facts: (item: T) => ObjectListFacts;
   readonly expandable?: ObjectListExpandable<T, C>;
   readonly expanded: boolean;
   readonly onToggleExpanded: () => void;
@@ -49,7 +49,7 @@ export interface ObjectListRowProps<T, C> {
 
 /**
  * One row of the list, in either surface: a table row (select, expand, title with its chips,
- * columns, status, row command, ⋯) or a two-line card (title, status, ⋯ / three facts). The
+ * columns, status, row command, ⋯) or a two-line card (title, status, ⋯ / two or three facts). The
  * title is the row's one stretched link, a real anchor without `target`.
  */
 export function ObjectListRow<T, C = never>(props: ObjectListRowProps<T, C>) {

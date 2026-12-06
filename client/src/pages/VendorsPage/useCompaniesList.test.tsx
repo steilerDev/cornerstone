@@ -53,10 +53,9 @@ function setup(url = '/companies', options: Partial<ListModule.UseCompaniesListO
   const wrapper = ({ children }: { children: ReactNode }) => (
     <MemoryRouter initialEntries={[url]}>{children}</MemoryRouter>
   );
-  return renderHook(
-    () => useCompaniesList({ trades: TRADES, tradesFailed: false, displayName, ...options }),
-    { wrapper },
-  );
+  return renderHook(() => useCompaniesList({ trades: TRADES, displayName, ...options }), {
+    wrapper,
+  });
 }
 
 async function loaded(result: { current: ListModule.UseCompaniesListResult }) {
@@ -93,17 +92,44 @@ describe('fetchPage mapping', () => {
     expect(result.current.scopeTotal).toBeNull();
   });
 
-  it('sends the trade chip, the search and the trades whose name matches the search', async () => {
-    const { result } = setup('/companies?tradeId=t-roof&q=ti&sortBy=still_to_pay&sortOrder=desc');
+  it('sends the search and the trades whose name matches the search', async () => {
+    const { result } = setup('/companies?q=ti&sortBy=still_to_pay&sortOrder=desc');
     await loaded(result);
 
     expect(mockFetchVendors.mock.calls[0]![0]).toMatchObject({
-      tradeId: 't-roof',
       q: 'ti',
       tradeIds: 't-tile',
       sortBy: 'still_to_pay',
       sortOrder: 'desc',
     });
+  });
+
+  it('drops the former tradeId param and sends no trade filter for it', async () => {
+    const { result } = setup('/companies?tradeId=t-roof&group=trade');
+    await loaded(result);
+
+    expect(mockFetchVendors.mock.calls[0]![0]).not.toHaveProperty('tradeId');
+    expect(result.current.list.group).toBe('trade');
+  });
+
+  it('loads every batch of more than 100 companies before the list renders', async () => {
+    const many = (from: number, n: number) =>
+      Array.from({ length: n }, (_, i) => company({ id: `c${from + i}`, name: `Co ${from + i}` }));
+    mockFetchVendors.mockImplementation(async (params) => {
+      const page = params?.page ?? 1;
+      const all = 230;
+      return {
+        vendors: many((page - 1) * 100, Math.min(100, all - (page - 1) * 100)),
+        pagination: { page, pageSize: 100, totalItems: all, totalPages: 3 },
+        scopeTotal: all,
+      };
+    });
+    const { result } = setup();
+    await waitFor(() => expect(result.current.list.items).toHaveLength(230));
+
+    expect(mockFetchVendors).toHaveBeenCalledTimes(3);
+    expect(result.current.list.hasMore).toBe(false);
+    expect(result.current.list.totalItems).toBe(230);
   });
 
   it('absorbs an old ?page=3&pageSize=10 URL without an error', async () => {
@@ -115,79 +141,50 @@ describe('fetchPage mapping', () => {
 });
 
 describe('config', () => {
-  it('offers the four busiest trades as chips and the rest in the More trades menu', async () => {
-    const { result } = setup();
-    await loaded(result);
-    const { chips } = result.current.config;
-
-    expect(chips!.param).toBe('tradeId');
-    expect(chips!.ariaLabel).toEqual(expect.any(String));
-    expect(chips!.options.map((o) => o.label)).toEqual([
-      'Electrical',
-      'Plumbing',
-      'Roofing',
-      'Tiling',
-    ]);
-    expect(chips!.overflow!.label).toBe('More trades');
-    expect(chips!.overflow!.options.map((o) => o.label)).toEqual([
-      'Electrical',
-      'Plumbing',
-      'Roofing',
-      'Tiling',
-      'Walls',
-    ]);
-  });
-
-  it('shows the selected trade outside the top four as a fifth chip', async () => {
-    const { result } = setup('/companies?tradeId=t-wall');
-    await loaded(result);
-
-    expect(result.current.config.chips!.options.map((o) => o.label)).toContain('Walls');
-    expect(result.current.config.chips!.options).toHaveLength(5);
-  });
-
-  it('has no chips when the trades could not be loaded, or none has a company', async () => {
-    const failed = setup('/companies', { tradesFailed: true });
-    await loaded(failed.result);
-    expect(failed.result.current.config.chips).toBeUndefined();
-
-    const none = setup('/companies', { trades: [trade('t-1', 'Unused', 0)] });
-    await loaded(none.result);
-    expect(none.result.current.config.chips).toBeUndefined();
-  });
-
-  it('defines Group by Trade, the sorts and the legacy column keys', async () => {
+  it('has no chips, Group by, filters or Trade sort, and is always grouped by trade', async () => {
     const { result } = setup();
     await loaded(result);
     const { config } = result.current;
 
     expect(config.listKey).toBe('companies');
     expect(config.testIdPrefix).toBe('companies');
-    expect(config.groupBy!.options.map((o) => o.value)).toEqual(['trade']);
+    expect(config.chips).toBeUndefined();
+    expect(config.groupBy).toBeUndefined();
+    expect(config.filters).toBeUndefined();
+    expect(config.fixedGroup!.value).toBe('trade');
+    expect(config.retiredParams).toEqual(['tradeId']);
     expect(config.sort.options.map((o) => o.value)).toEqual([
       'name',
-      'trade',
       'still_to_pay',
       'last_on_site',
       'created_at',
       'updated_at',
     ]);
     expect(config.sort.defaultValue).toBe('name');
-    expect(config.legacyColumnKeys).toEqual({ name: null });
-    expect(config.filters).toBeUndefined();
+    expect(config.legacyColumnKeys).toEqual({ name: null, trade: null });
   });
 
-  it('groups by trade name with Not set last for a company without a trade', async () => {
+  it('does not change the config when the trades change, so the list does not reload', async () => {
+    const view = setup();
+    await loaded(view.result);
+    const before = view.result.current.config;
+
+    view.rerender();
+
+    expect(view.result.current.config).toBe(before);
+  });
+
+  it('groups by trade name with No trade last for a company without a trade', async () => {
     const { result } = setup();
     await loaded(result);
-    const trade = result.current.config.groupBy!.options[0]!;
+    const fixed = result.current.config.fixedGroup!;
 
-    expect(trade.last).toEqual(['__none__']);
-    expect(trade.groupOf(company({ trade: { id: 't-roof', name: 'Roofing' } as never }))).toEqual({
+    expect(fixed.last).toEqual(['__none__']);
+    expect(fixed.groupOf(company({ trade: { id: 't-roof', name: 'Roofing' } as never }))).toEqual({
       key: 't-roof',
       label: 'Roofing',
     });
-    expect(trade.groupOf(company())).toEqual({ key: '__none__', label: 'No trade' });
+    expect(fixed.groupOf(company())).toEqual({ key: '__none__', label: 'No trade' });
   });
 
   it('labels the list', async () => {

@@ -21,6 +21,7 @@ import {
 } from '../../components/CreateMenu/CreateMenuContext.js';
 import { ToastProvider } from '../../components/Toast/ToastContext.js';
 import { ApiClientError } from '../../lib/apiClient.js';
+import i18n from '../../i18n/index.js';
 import { notifyObjectCreated } from '../../lib/objectCreatedEvents.js';
 import { InvoiceCreateContext } from '../../objectForms/invoiceCreateContext.js';
 import type { OpenInvoiceForm } from '../../objectForms/invoiceCreateContext.js';
@@ -434,7 +435,7 @@ describe('VendorDetailPage summary strip', () => {
     ).not.toBeNull();
   });
 
-  it('links the trade to the filtered Companies list with the page as origin', async () => {
+  it('links the trade to the Companies list searched by the trade name, with the page as origin', async () => {
     const user = userEvent.setup();
     renderPage({ probe: true });
     await loaded();
@@ -444,8 +445,44 @@ describe('VendorDetailPage summary strip', () => {
     );
 
     expect(probedPath()).toBe('/companies');
-    expect(screen.getByTestId('probe-search')).toHaveTextContent('tradeId=t-plumb');
+    expect(screen.getByTestId('probe-search')).toHaveTextContent('?q=Plumbing');
+    expect(screen.getByTestId('probe-search')).not.toHaveTextContent('tradeId');
     expect(probedOrigin()).toMatchObject({ to: '/companies/v1' });
+  });
+
+  it('searches by the translated name of a built-in trade in German', async () => {
+    mockFetchVendor.mockResolvedValue(
+      vendor({
+        trade: { id: 't-plumb', name: 'Plumbing', color: null, translationKey: 'trades.plumbing' },
+      }),
+    );
+    await i18n.changeLanguage('de');
+    try {
+      renderPage();
+      await loaded();
+
+      const link = within(screen.getByTestId('company-summary')).getByRole('link', {
+        name: /Sanitär/,
+      });
+      expect(link).toHaveAttribute('href', '/companies?q=Sanit%C3%A4r');
+      expect(link).toHaveTextContent('Sanitär');
+    } finally {
+      await act(async () => {
+        await i18n.changeLanguage('en');
+      });
+    }
+  });
+
+  it('encodes a trade name with special characters in the search param', async () => {
+    mockFetchVendor.mockResolvedValue(
+      vendor({ trade: { id: 't-x', name: 'Heat & Air', color: null, translationKey: null } }),
+    );
+    renderPage();
+    await loaded();
+
+    expect(
+      within(screen.getByTestId('company-summary')).getByRole('link', { name: /Heat & Air/ }),
+    ).toHaveAttribute('href', '/companies?q=Heat+%26+Air');
   });
 
   it('shows empty values for a company without trade, offers, tasks and visits', async () => {

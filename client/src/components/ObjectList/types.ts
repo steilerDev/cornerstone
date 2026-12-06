@@ -13,7 +13,7 @@ export interface ObjectListChipOption {
   readonly testId?: string;
 }
 export interface ObjectListChipsConfig {
-  /** URL parameter (default 'status'; Companies: its trade param). */
+  /** URL parameter (default 'status'). */
   readonly param?: string;
   /** 2–4 chips; "All" is added by ObjectList (value 'all'). */
   readonly options: readonly ObjectListChipOption[];
@@ -23,14 +23,6 @@ export interface ObjectListChipsConfig {
   readonly allLabel?: string;
   /** Accessible name of the chip group (default common objectList.chips.label "Filter by status"). */
   readonly ariaLabel?: string;
-  /**
-   * Values that are valid chips but not shown as chips: a "More" choice menu after the chip group
-   * (Companies' remaining trades). Picking one sets the same chip value.
-   */
-  readonly overflow?: {
-    readonly label: string;
-    readonly options: readonly ObjectListChipOption[];
-  };
 }
 
 export interface ObjectListGroupMeta {
@@ -41,15 +33,18 @@ export interface ObjectListGroupMeta {
   /** Done/Paid/Submitted bucket: starts collapsed while another non-empty group exists. */
   readonly done?: boolean;
 }
-export interface ObjectListGroupOption<T> {
-  /** Never 'none'. */
+/** How rows form groups. */
+export interface ObjectListGrouping<T> {
+  /** Never 'none'; also the session-state key of the open groups. */
   readonly value: string;
-  readonly label: string;
   readonly groupOf: (item: T) => ObjectListGroupMeta;
   /** Group keys in display order; other keys follow A–Z by label (locale compare). */
   readonly order?: readonly string[];
   /** Group keys rendered after the A–Z groups, in the given order (e.g. 'No area'). */
   readonly last?: readonly string[];
+}
+export interface ObjectListGroupOption<T> extends ObjectListGrouping<T> {
+  readonly label: string;
   /** Server orders rows by this group and returns groupCounts, so it works above 100 rows (Tasks' Time window, P5.1). */
   readonly server?: boolean;
 }
@@ -80,6 +75,8 @@ export interface ObjectListFilterDef {
   /** URL parameter, written verbatim (existing serialisations keep working). */
   readonly param: string;
   readonly label: string;
+  /** Allowed values; any other value is ignored and removed from the URL. Omitted: any value. */
+  readonly values?: readonly string[];
   /**
    * Consecutive defs with the same fieldset id share one fieldset with this legend; the def's own
    * `label` is then not rendered and its control carries its own visible label.
@@ -94,6 +91,13 @@ export interface ObjectListConfig<T> {
   readonly testIdPrefix: string;
   readonly chips?: ObjectListChipsConfig;
   readonly groupBy?: ObjectListGroupConfig<T>;
+  /**
+   * Always grouped this way: no Group by control, no `group` param, every row is loaded before the
+   * list renders. Not together with groupBy.
+   */
+  readonly fixedGroup?: ObjectListGrouping<T>;
+  /** Former URL params of this page: ignored and removed from the URL. */
+  readonly retiredParams?: readonly string[];
   readonly sort: ObjectListSortConfig;
   readonly filters?: readonly ObjectListFilterDef[];
   /**
@@ -135,6 +139,10 @@ export interface ObjectListFact {
   /** Shrinks last (the area path). */
   readonly keep?: boolean;
 }
+
+export type ObjectListFacts =
+  | readonly [ObjectListFact, ObjectListFact]
+  | readonly [ObjectListFact, ObjectListFact, ObjectListFact];
 
 export interface ObjectListColumn<T> {
   readonly key: string;

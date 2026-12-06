@@ -15,9 +15,9 @@ Companies are a page of their own in the main navigation, separate from the budg
 
 ### Company List
 
-Navigate to **Companies** in the main navigation to see all companies. The list is one flat list sorted A to Z. Search finds a company by its name or its trade, and each row has a **Call** button to call the company. The list shows these columns by default:
+Navigate to **Companies** in the main navigation to see all companies. The list is always grouped by trade. Each trade is a heading with the number of companies in it, and the trades are in alphabetical order. Companies without a trade sit in a **No trade** group at the end of the list. Search finds a company by its name or its trade, and each row has a **Call** button to call the company. The list shows these columns by default:
 
-- **Company** and **Trade**
+- **Company**
 - **Phone** and **Contact persons** -- the number of people on the company's contact list
 - **Last on site** -- the date of the company's most recent site diary entry
 - **Still to pay** -- the total you still owe the company across its open invoices and progress payments
@@ -25,11 +25,9 @@ Navigate to **Companies** in the main navigation to see all companies. The list 
 
 Use **Columns** to show more, such as **E-mail**, **Address**, **Notes**, **Date added** or **Last updated**.
 
-**Trade chips** above the list show the four trades with the most companies, in alphabetical order. Select a chip to show only the companies in that trade. When more than four trades have companies, **More trades** opens a menu with the rest. A trade picked from that menu also appears as a chip while it is selected.
+The grouping is fixed. There is no **Group by** control and no trade filter. Select a group heading to collapse or expand that group. While you search, every group with a match opens, so the matches show without any expanding.
 
-Use **Group by** and choose **Trade** to group the companies by trade. Companies without a trade sit in a **No trade** group at the end of the list.
-
-Use **Sort** to order the list by **Name**, **Trade**, **Still to pay**, **Last on site**, **Date added** or **Last updated**. **Phone**, **Contact persons** and **Offers** are not sort options.
+Use **Sort** to order the list by **Name**, **Still to pay**, **Last on site**, **Date added** or **Last updated**. The sort changes the order of the companies inside each group. The groups stay in trade order. **Phone**, **Contact persons** and **Offers** are not sort options.
 
 The list loads all companies at once, so there is no paging to work through.
 
@@ -63,7 +61,7 @@ The header shows the company's name with a **Call** button. **Call** dials the c
 
 Below the header, a strip shows the key facts for the company:
 
-- **Trade** -- the company's trade, or **None**.
+- **Trade** -- the company's trade, or **None**. If the company has a trade, select it to open the Companies list searched by that trade name. The company then shows in its trade group.
 - **Still to pay** -- the total you still owe the company.
 - **Offers** -- the total of the offers, with the amount already paid beneath it, or **None**.
 - **Tasks** -- the number of open tasks assigned to the company, such as **2 open**, or **None open**.

@@ -422,6 +422,112 @@ describe('the list', () => {
   });
 });
 
+describe('the Filters panel: Type and Linked only (#2393)', () => {
+  const openFilters = async () => {
+    fireEvent.click(await screen.findByTestId('documents-library-filters-button'));
+    return screen.findByTestId('documents-library-filter-linked');
+  };
+
+  it('holds the Type and Linked controls and no tag control, and never loads the tags', async () => {
+    renderPage();
+    await loaded();
+    await settle();
+
+    await openFilters();
+
+    expect(screen.getByTestId('documents-library-filter-type')).toBeInTheDocument();
+    expect(screen.getByTestId('documents-library-filter-linked')).toBeInTheDocument();
+    expect(screen.queryAllByRole('checkbox')).toHaveLength(0);
+    expect(screen.queryByText('Hide already linked')).toBeNull();
+    expect(screen.queryByText('Tags', { selector: 'legend, label' })).toBeNull();
+    expect(mockListTags).not.toHaveBeenCalled();
+  });
+
+  it('Already linked requests onlyLinked alone and shows it in the active count', async () => {
+    renderPage();
+    await loaded();
+    const select = await openFilters();
+
+    fireEvent.change(select, { target: { value: 'yes' } });
+
+    await waitFor(() => expect(lastList()).toMatchObject({ onlyLinked: true }));
+    expect(lastList().excludeLinked).toBeUndefined();
+    expect(loc()).toBe('/documents?linked=yes');
+    expect(screen.getByTestId('documents-library-filters-button')).toHaveTextContent('1');
+  });
+
+  it('Not yet linked requests excludeLinked alone', async () => {
+    renderPage();
+    await loaded();
+    const select = await openFilters();
+
+    fireEvent.change(select, { target: { value: 'no' } });
+
+    await waitFor(() => expect(lastList()).toMatchObject({ excludeLinked: true }));
+    expect(lastList().onlyLinked).toBeUndefined();
+    expect(loc()).toBe('/documents?linked=no');
+  });
+
+  it('counts Type and Linked together, and Clear resets both', async () => {
+    renderPage('/documents?type=3&linked=yes');
+    await loaded();
+
+    expect(screen.getByTestId('documents-library-filters-button')).toHaveTextContent('2');
+    expect(lastList()).toMatchObject({ documentType: 3, onlyLinked: true });
+    fireEvent.click(screen.getByTestId('documents-library-clear-filters'));
+
+    await waitFor(() => expect(loc()).toBe('/documents'));
+    await waitFor(() => expect(lastList().onlyLinked).toBeUndefined());
+    expect(lastList().documentType).toBeUndefined();
+  });
+
+  it('keeps the choice on reload, and All removes the param', async () => {
+    renderPage('/documents?linked=yes');
+    await loaded();
+    const select = await openFilters();
+    expect(select).toHaveValue('yes');
+
+    fireEvent.change(select, { target: { value: '' } });
+
+    await waitFor(() => expect(loc()).toBe('/documents'));
+    await waitFor(() => expect(lastList().onlyLinked).toBeUndefined());
+  });
+
+  it('removes the former tags and unlinked params, keeps the open panel and sends no tag filter', async () => {
+    renderPage('/documents?tags=1&unlinked=1&doc=7');
+    await loaded();
+
+    await waitFor(() => expect(loc()).toBe('/documents?doc=7'));
+    expect(await screen.findByTestId('documents-library-sheet')).toBeInTheDocument();
+    for (const call of mockListDocuments.mock.calls) {
+      expect(call[0]).not.toHaveProperty('tags');
+      expect(call[0]!.excludeLinked).toBeUndefined();
+      expect(call[0]!.onlyLinked).toBeUndefined();
+    }
+  });
+
+  it('drops an unknown linked value without filtering', async () => {
+    renderPage('/documents?linked=foo');
+    await loaded();
+
+    await waitFor(() => expect(loc()).toBe('/documents'));
+    expect(lastList().onlyLinked).toBeUndefined();
+    expect(lastList().excludeLinked).toBeUndefined();
+  });
+
+  it('combines Linked with the search and the sort', async () => {
+    renderPage('/documents?q=roof&linked=yes&sortBy=title&sortOrder=asc');
+    await loaded();
+
+    expect(lastList()).toMatchObject({
+      query: 'roof',
+      onlyLinked: true,
+      sortBy: 'title',
+      sortOrder: 'asc',
+    });
+  });
+});
+
 describe('the Linked badge', () => {
   it('marks the documents that are linked to any record', async () => {
     mockListAllLinkedIds.mockResolvedValue([7, 9] as never);
@@ -450,7 +556,7 @@ describe('the Linked badge', () => {
 
 describe('opening a document from a row', () => {
   it('links the title to ?doc=<id> and keeps the other params', async () => {
-    renderPage('/documents?q=roof&type=3&tags=1,2&unlinked=1&sortBy=title&sortOrder=asc');
+    renderPage('/documents?q=roof&type=3&linked=no&sortBy=title&sortOrder=asc');
     await loaded();
 
     const href = screen.getByTestId('documents-library-title-7').getAttribute('href')!;
@@ -459,8 +565,7 @@ describe('opening a document from a row', () => {
     expect(Object.fromEntries(parsed.searchParams)).toEqual({
       q: 'roof',
       type: '3',
-      tags: '1,2',
-      unlinked: '1',
+      linked: 'no',
       sortBy: 'title',
       sortOrder: 'asc',
       doc: '7',
@@ -610,15 +715,17 @@ describe('the details panel', () => {
     });
 
     it('removes only doc from the URL with replace and keeps the other params and the state', async () => {
-      const { log } = renderPage('/documents?q=roof&tags=1&doc=7', { state: { origin: 'kept' } });
+      const { log } = renderPage('/documents?q=roof&linked=no&doc=7', {
+        state: { origin: 'kept' },
+      });
       await loaded();
       media.set('(min-width: 1440px)', true);
       fireEvent.click(await screen.findByTestId('documents-library-sheet-close'));
 
-      await waitFor(() => expect(loc()).toBe('/documents?q=roof&tags=1'));
+      await waitFor(() => expect(loc()).toBe('/documents?q=roof&linked=no'));
       expect(sheet()).toBeNull();
       expect(log.actions.filter((a) => a.startsWith('REPLACE'))).toContain(
-        'REPLACE /documents?q=roof&tags=1',
+        'REPLACE /documents?q=roof&linked=no',
       );
       expect(screen.getByTestId('loc-state').textContent).toContain('kept');
     });

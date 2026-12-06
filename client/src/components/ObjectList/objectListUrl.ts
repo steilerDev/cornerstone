@@ -1,4 +1,4 @@
-import type { ObjectListConfig, ObjectListQuery, SortOrder } from './types.js';
+import type { ObjectListConfig, ObjectListFilterDef, ObjectListQuery, SortOrder } from './types.js';
 
 /** Rows per batch: the API maximum on every list endpoint. */
 export const OBJECT_LIST_PAGE_SIZE = 100;
@@ -33,6 +33,10 @@ export function chipParamOf<T>(config: ObjectListConfig<T>): string {
   return config.chips?.param ?? DEFAULT_CHIP_PARAM;
 }
 
+function filterValueAllowed(def: ObjectListFilterDef, value: string): boolean {
+  return def.values === undefined || def.values.includes(value);
+}
+
 function isSortOrder(value: string | null): value is SortOrder {
   return value === 'asc' || value === 'desc';
 }
@@ -50,12 +54,13 @@ export function readListState<T>(params: URLSearchParams, config: ObjectListConf
   const filters: Record<string, string> = {};
   for (const def of config.filters ?? []) {
     const value = params.get(def.param);
-    if (value) filters[def.param] = value;
+    if (value && filterValueAllowed(def, value)) filters[def.param] = value;
   }
   return {
     q: params.get('q') ?? '',
     explicitChip: chipRaw ? chipRaw : null,
-    group: params.get('group') ?? config.groupBy?.defaultValue ?? NO_GROUP,
+    group:
+      config.fixedGroup?.value ?? params.get('group') ?? config.groupBy?.defaultValue ?? NO_GROUP,
     sortBy,
     sortOrder,
     isDefaultSort: sortBy === config.sort.defaultValue && sortOrder === config.sort.defaultOrder,
@@ -64,7 +69,7 @@ export function readListState<T>(params: URLSearchParams, config: ObjectListConf
 }
 
 /**
- * A copy with unknown values removed (chip, group, sortBy, sortOrder) and `page`/`pageSize`
+ * A copy with unknown values removed (chip, group, sortBy, sortOrder, filter values), retired params and `page`/`pageSize`
  * removed, or null when nothing changed. Unknown params (create, trades, payment …) are kept.
  */
 export function normaliseListParams<T>(
@@ -86,8 +91,7 @@ export function normaliseListParams<T>(
     if (
       value !== null &&
       value !== ALL_CHIP &&
-      !config.chips.options.some((o) => o.value === value) &&
-      !(config.chips.overflow?.options.some((o) => o.value === value) ?? false)
+      !config.chips.options.some((o) => o.value === value)
     ) {
       drop(name);
     }
@@ -96,8 +100,15 @@ export function normaliseListParams<T>(
   const group = next.get('group');
   if (group !== null) {
     const known =
-      group === NO_GROUP || (config.groupBy?.options.some((o) => o.value === group) ?? false);
+      config.groupBy !== undefined &&
+      (group === NO_GROUP || config.groupBy.options.some((o) => o.value === group));
     if (!known) drop('group');
+  }
+
+  for (const name of config.retiredParams ?? []) drop(name);
+  for (const def of config.filters ?? []) {
+    const value = next.get(def.param);
+    if (value !== null && value !== '' && !filterValueAllowed(def, value)) drop(def.param);
   }
 
   const sortBy = next.get('sortBy');

@@ -7,7 +7,7 @@ import {
   movedRowTargets,
 } from './grouping.js';
 import type { GroupLayout } from './grouping.js';
-import type { ObjectListGroupOption } from './types.js';
+import type { ObjectListGroupOption, ObjectListGrouping } from './types.js';
 
 interface Row {
   id: string;
@@ -77,6 +77,48 @@ describe('grouping', () => {
       'c',
       'z',
       'a',
+    ]);
+  });
+});
+
+describe('buildGroups with a fixed grouping (#2393)', () => {
+  const fixed: ObjectListGrouping<Row> = {
+    value: 'trade',
+    groupOf: (r) => ({ key: r.g === 'none' ? '__none__' : r.g, label: r.g.toUpperCase() }),
+    last: ['__none__'],
+  };
+
+  it('needs no label or server flag, orders A-Z and puts the last key at the end', () => {
+    const data: Row[] = [
+      { id: '1', g: 'none' },
+      { id: '2', g: 'tiling' },
+      { id: '3', g: 'roofing' },
+      { id: '4', g: 'tiling' },
+    ];
+
+    const groups = buildGroups(data, fixed, null);
+
+    expect(groups.map((g) => g.meta.key)).toEqual(['roofing', 'tiling', '__none__']);
+    expect(groups.find((g) => g.meta.key === 'tiling')).toMatchObject({ count: 2, loaded: 2 });
+  });
+
+  it('keeps the last group at the end when nobody has a trade', () => {
+    const groups = buildGroups([{ id: '1', g: 'none' }], fixed, null);
+
+    expect(groups.map((g) => g.meta.key)).toEqual(['__none__']);
+  });
+
+  it('counts more than 100 rows from the rows themselves', () => {
+    const many: Row[] = Array.from({ length: 230 }, (_, i) => ({
+      id: String(i),
+      g: i < 150 ? 'tiling' : 'roofing',
+    }));
+
+    const groups = buildGroups(many, fixed, null);
+
+    expect(groups.map((g) => [g.meta.key, g.count])).toEqual([
+      ['roofing', 80],
+      ['tiling', 150],
     ]);
   });
 });

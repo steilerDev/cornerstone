@@ -8,8 +8,8 @@
  * - A synthetic corpus of 12 documents with distinct sort values, one document with four tags
  *   ("+1" in the row), three document types of which one ("Manual") is on no document (AC1.1:
  *   the Type options come from `document-types`, not from the loaded rows).
- * - The list route honours `query`, `tags` (every listed id), `documentType`, `excludeLinked`
- *   (against the REAL linked ids, read per request, so the count stays exact after a link),
+ * - The list route honours `query`, `tags` (every listed id), `documentType`, `excludeLinked` and
+ *   `onlyLinked` (#2393; against the REAL linked ids, read per request, so the count stays exact after a link),
  *   `sortBy`/`sortOrder`, `page` and `pageSize`, and records every request.
  * - The list route matches the exact pathname `/api/paperless/documents`, the detail route
  *   `/api/paperless/documents/<id>`; an id outside the corpus answers 404.
@@ -342,11 +342,21 @@ export async function mockPaperlessLibrary(
       }
       const typeId = params.get('documentType');
       if (typeId) matching = matching.filter((doc) => doc.typeId === Number(typeId));
-      if (params.get('excludeLinked') === 'true') {
+      const onlyLinked = params.get('onlyLinked') === 'true';
+      const excludeLinked = params.get('excludeLinked') === 'true';
+      if (onlyLinked && excludeLinked) {
+        await json(
+          route,
+          { error: { code: 'VALIDATION_ERROR', message: 'Flags cannot be combined' } },
+          400,
+        );
+        return;
+      }
+      if (onlyLinked || excludeLinked) {
         const linked = await page.request.get('/api/document-links/linked-ids');
         const { paperlessDocumentIds } = (await linked.json()) as AllLinkedDocumentIdsResponse;
         const linkedIds = new Set(paperlessDocumentIds);
-        matching = matching.filter((doc) => !linkedIds.has(doc.id));
+        matching = matching.filter((doc) => linkedIds.has(doc.id) === onlyLinked);
       }
 
       const sortBy = (params.get('sortBy') ?? 'added') as LibrarySortBy;

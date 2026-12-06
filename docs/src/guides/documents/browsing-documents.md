@@ -29,8 +29,7 @@ Type in the **Search documents** box to search your Paperless-ngx documents. Res
 Click **Filters** to open the filter panel. The button shows how many filters are active, for example "Filters, 2 active". Filters are:
 
 - **Type** -- Choose one document type, such as *Invoice* or *Contract*, or leave it at **Any type**. The choices are all document types from Paperless-ngx, not only the ones on the current page.
-- **Tags** -- Tick one or more tags. A document must have all ticked tags to appear.
-- **Linked** -- Tick **Hide already linked** to hide every document that is linked to any task, purchase, invoice, funding source, or grant in Cornerstone. This is a system-wide check, not just the records you are looking at.
+- **Linked** -- Choose **All**, **Already linked** to show only documents linked to at least one task, purchase, invoice, funding source, or grant in Cornerstone, or **Not yet linked** to show only the documents that are linked to none of them. This is a system-wide check, not just the records you are looking at.
 
 Click **Clear filters** to reset all filters.
 
@@ -64,7 +63,7 @@ Use the **Sort** control to choose the order:
 - **Title**
 - **Archive number**
 
-Documents load in batches of 100 as you scroll. If the next batch does not load, select **Load more** at the bottom of the list. The footer shows "Showing N of M" and, once every document has loaded, "All rows shown." The count `M` already leaves out documents hidden by **Hide already linked**.
+Documents load in batches of 100 as you scroll. If the next batch does not load, select **Load more** at the bottom of the list. The footer shows "Showing N of M" and, once every document has loaded, "All rows shown." The count `M` already reflects the filters you have set.
 
 ## The Details Panel
 
