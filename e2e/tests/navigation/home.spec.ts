@@ -8,7 +8,7 @@
  * Scenarios
  * H1   Frame: one column, h1 "Home", "house name · date" line, page menu (Customize, What moved
  *      where) [smoke]
- * H1b  D-04: no horizontal overflow from 320 to 1440 px with long content
+ * H1b  D-04: no horizontal overflow from 320 to 1920 px with long content
  * H2   Needs attention: 8 rows + "Show all (10)" / "Show fewer"; D-02: every row is reachable
  * H3   Not now: POST, row leaves, focus moves on, hint, Undo (DELETE, encoded key)
  * H4   Mark done with Today and Undo; with a picked date
@@ -162,14 +162,36 @@ test.describe('Home frame (H1)', { tag: '@responsive' }, () => {
         'home-latest',
       ]);
 
-      // One column: every section shares the left edge; from desktop the column is capped
+      // Below 1024px one column: every section shares the left edge and none exceeds 880px.
+      // From 1024px at a 64rem page (1920px viewport here) two stacks: Needs attention and Latest
+      // share the left edge, This week and Pulse share a second one further right, and the two
+      // stacks start at the same top (#2391).
       const boxes = await Promise.all(
         [home.needsAttention, home.thisWeek, home.pulse, home.latest].map((l) => l.boundingBox()),
       );
-      const lefts = boxes.map((b) => Math.round(b?.x ?? -1));
-      expect(new Set(lefts).size, `section left edges ${lefts.join(',')}`).toBe(1);
-      const widths = boxes.map((b) => b?.width ?? 0);
-      expect(Math.max(...widths)).toBeLessThanOrEqual(880 + 1);
+      const [na, week, pulse, latest] = boxes;
+      const viewportWidth = page.viewportSize()?.width ?? 0;
+      if (viewportWidth >= 1392) {
+        expect(
+          Math.abs((na?.x ?? -1) - (latest?.x ?? -2)),
+          'Needs attention / Latest left',
+        ).toBeLessThanOrEqual(1);
+        expect(
+          Math.abs((week?.x ?? -1) - (pulse?.x ?? -2)),
+          'This week / Pulse left',
+        ).toBeLessThanOrEqual(1);
+        expect(week?.x ?? 0, 'second stack is to the right').toBeGreaterThan(
+          (na?.x ?? 0) + (na?.width ?? 0) - 1,
+        );
+        expect(Math.abs((na?.y ?? -1) - (week?.y ?? -2)), 'stacks share a top').toBeLessThanOrEqual(
+          1,
+        );
+      } else {
+        const lefts = boxes.map((b) => Math.round(b?.x ?? -1));
+        expect(new Set(lefts).size, `section left edges ${lefts.join(',')}`).toBe(1);
+        const widths = boxes.map((b) => b?.width ?? 0);
+        expect(Math.max(...widths)).toBeLessThanOrEqual(880 + 1);
+      }
 
       // The page menu
       await home.openPageMenu();
@@ -190,7 +212,7 @@ test.describe('Home frame (H1)', { tag: '@responsive' }, () => {
 const LONG = (prefix: string) => `${prefix}${'x'.repeat(120 - prefix.length)}`;
 
 test.describe('Home does not overflow (H1b, D-04)', () => {
-  test('D-04: page and sections fit from 320 to 1440 px with long content', async ({
+  test('D-04: page and sections fit from 320 to 1920 px with long content', async ({
     page,
   }, testInfo) => {
     test.skip(testInfo.project.name !== 'desktop', 'Widths are set explicitly; run once.');
@@ -240,7 +262,7 @@ test.describe('Home does not overflow (H1b, D-04)', () => {
     await home.waitForSectionsLoaded();
     await expect(home.pulseTiles()).toHaveCount(3);
 
-    for (const width of [1440, 1024, 768, 375, 320]) {
+    for (const width of [1920, 1440, 1392, 1391, 1024, 768, 375, 320]) {
       await page.setViewportSize({ width, height: 900 });
       await expect
         .poll(() => home.hasHorizontalOverflow(), { message: `horizontal overflow at ${width}px` })

@@ -42,6 +42,8 @@
 - [story-2238-invoices-list.md](story-2238-invoices-list.md) — #2238 Invoices ObjectList POM (surface-agnostic locators), chip/URL rules, footer-vs-server comparison, empty-state and chip-URL rules.
 - [story-2243-bank-report.md](story-2243-bank-report.md) — #2243 Draw-down request wizard: landing rule needs mocked sources, aria-disabled click needs force, paging sentinel race, revert dialog/N8 link patterns.
 
+- [sandbox-visual-check-recipe.md](sandbox-visual-check-recipe.md) — build+seed+screenshot recipe with /usr/bin/chromium (node_modules symlink farm, rate limit, seed quirks).
+
 ## Open follow-ups to flag to orchestrator
 
 - No Paperless-ngx testcontainer exists yet (story-epic08-e2e.md) — all Paperless E2E coverage is `page.route()` mocked, not real integration. Add the container when Paperless work resumes.

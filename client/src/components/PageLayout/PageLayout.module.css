@@ -6,16 +6,6 @@
   flex-direction: column;
 }
 
-.containerNarrow {
-  max-width: 1200px;
-}
-
-/* One 880 px reading column, left aligned (Home). */
-.containerColumn {
-  max-width: calc(55rem + 2 * var(--spacing-8));
-  margin-inline: 0;
-}
-
 .header {
   display: flex;
   justify-content: space-between;

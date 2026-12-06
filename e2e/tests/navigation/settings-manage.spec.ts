@@ -95,15 +95,39 @@ test.describe('Project setup — layout (AC1)', { tag: '@responsive' }, () => {
     const setup = new ProjectSetupPage(page);
     await setup.goto();
 
-    // House < Cost < Purchase < Photo orientations < pointers, by vertical position
-    const ys: number[] = [];
+    // House < Cost < Purchase < Photo orientations < pointers
+    const boxes: { x: number; y: number }[] = [];
     for (const section of setup.sectionsInOrder()) {
       const box = await section.boundingBox();
       if (!box) throw new Error('a section has no box');
-      ys.push(box.y);
+      boxes.push(box);
     }
-    for (let i = 1; i < ys.length; i++) {
-      expect(ys[i], `section ${i} starts below section ${i - 1}`).toBeGreaterThan(ys[i - 1]!);
+    const viewportWidth = page.viewportSize()?.width ?? 0;
+    if (viewportWidth >= 1264) {
+      // Two-up (#2391): DOM order is reading order row by row. House spans the first row, Cost and
+      // Purchase share the second, Photo orientations and the pointers the third.
+      const [house, cost, purchase, orientations, pointers] = boxes as [
+        { x: number; y: number },
+        { x: number; y: number },
+        { x: number; y: number },
+        { x: number; y: number },
+        { x: number; y: number },
+      ];
+      expect(cost.y, 'Cost starts below House').toBeGreaterThan(house.y);
+      expect(Math.abs(cost.y - purchase.y), 'Cost and Purchase share a row').toBeLessThanOrEqual(1);
+      expect(purchase.x, 'Purchase is right of Cost').toBeGreaterThan(cost.x);
+      expect(orientations.y, 'Orientations start below Cost').toBeGreaterThan(cost.y);
+      expect(
+        Math.abs(orientations.y - pointers.y),
+        'Orientations and pointers share a row',
+      ).toBeLessThanOrEqual(1);
+      expect(pointers.x, 'Pointers are right of Orientations').toBeGreaterThan(orientations.x);
+    } else {
+      for (let i = 1; i < boxes.length; i++) {
+        expect(boxes[i]!.y, `section ${i} starts below section ${i - 1}`).toBeGreaterThan(
+          boxes[i - 1]!.y,
+        );
+      }
     }
 
     await expect(page.getByRole('tablist')).toHaveCount(0);

@@ -232,6 +232,22 @@ describe('HistoryPage', () => {
       ).toBeInTheDocument();
     });
 
+    it('keeps the filters in the sticky column and out of the feed, in DOM order (#2391)', () => {
+      mockListHistory.mockReturnValue(new Promise(() => {}));
+      const { container } = renderPage();
+      const column = container.querySelector('[data-sticky-column]') as HTMLElement;
+      expect(column).not.toBeNull();
+      expect(column).toContainElement(screen.getByTestId('history-filters'));
+      expect(column).not.toContainElement(screen.getByTestId('history-feed'));
+      const description = screen.getByText('Everything that changed in your build, newest first.');
+      const follows = (a: Element, b: Element) =>
+        Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+      expect(follows(description, screen.getByTestId('history-filters'))).toBe(true);
+      expect(
+        follows(screen.getByTestId('history-filters'), screen.getByTestId('history-feed')),
+      ).toBe(true);
+    });
+
     it('sets the tab title to History', async () => {
       mockListHistory.mockResolvedValue(response([]));
       renderPage();

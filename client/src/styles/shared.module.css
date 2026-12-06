@@ -463,6 +463,37 @@
   padding: var(--spacing-6);
 }
 
+/**
+ * Card grid of the Settings pages. `.settingsContainer` wraps `.settingsGrid` (a container cannot
+ * query itself). One 40rem column, two columns of cards from a 56rem page. The container exists only
+ * from 1024px: below that a non-portaled Sheet inside it would be positioned against it.
+ */
+@media (min-width: 1024px) {
+  .settingsContainer {
+    container-type: inline-size;
+  }
+}
+
+.settingsGrid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: stretch;
+  gap: var(--spacing-6);
+  max-width: 40rem;
+}
+
+@container (min-width: 56rem) {
+  .settingsGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    max-width: none;
+  }
+
+  /* A card that spans both columns */
+  .settingsGridFull {
+    grid-column: 1 / -1;
+  }
+}
+
 /* ============================================================
  * LOADING STATE
  * ============================================================ */

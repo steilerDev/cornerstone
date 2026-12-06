@@ -4,6 +4,7 @@ import type { IntegrationEnv } from '@cornerstone/shared';
 import { Skeleton } from '../../components/Skeleton/Skeleton.js';
 import type { IntegrationAnchor } from '../../navigation/IntegrationsLink.js';
 import { integrationGuideUrl } from './integrationGuides.js';
+import sharedStyles from '../../styles/shared.module.css';
 import styles from './IntegrationsPage.module.css';
 
 export interface IntegrationFact {
@@ -31,6 +32,8 @@ export interface IntegrationCardProps {
   docs?: boolean;
   loading: boolean;
   loadingLabel: string;
+  /** Span both columns of the two-column grid (a last card that would stand alone in its row). */
+  wide?: boolean;
 }
 
 function EnvGroup({ label, names }: { label: string; names: readonly string[] }) {
@@ -64,13 +67,14 @@ export function IntegrationCard({
   docs = true,
   loading,
   loadingLabel,
+  wide = false,
 }: IntegrationCardProps) {
   const { t } = useTranslation('settings');
   return (
     <section
       id={anchor}
       aria-labelledby={`${anchor}-heading`}
-      className={styles.card}
+      className={wide ? `${styles.card} ${sharedStyles.settingsGridFull}` : styles.card}
       data-testid={`integration-${anchor}`}
     >
       <div className={styles.cardHeader}>

@@ -246,155 +246,161 @@ export default function HistoryPage() {
   return (
     <PageLayout title={pageTitle} headingRef={headingRef}>
       <div className={styles.column}>
-        <p className={styles.description}>{t('description')}</p>
+        <div className={styles.layout}>
+          <p className={styles.description}>{t('description')}</p>
 
-        <div ref={filtersRootRef}>
-          <HistoryFilters
-            filters={filters}
-            searchInput={searchInput}
-            onSearchInput={setSearchInput}
-            onChange={applyFilters}
-            onClear={clearFilters}
-            objectName={matchedObject ? matchedObject.title : null}
-            objectExists={matchedObject ? matchedObject.exists : null}
-          />
-        </div>
-
-        {(hiddenCount > 0 || showHidden) && (
-          <div className={styles.hiddenNote} data-testid="history-hidden-note">
-            <span>
-              {showHidden
-                ? td('event.hiddenShowing', { count: hiddenCount })
-                : td('event.hiddenNote', { count: hiddenCount })}
-            </span>
-            <button
-              type="button"
-              className={styles.hiddenToggle}
-              aria-pressed={showHidden}
-              data-testid="history-show-hidden"
-              onClick={() => {
-                setHiddenStatus(
-                  showHidden
-                    ? td('event.hiddenHiddenAgain')
-                    : td('event.hiddenShown', { count: hiddenCount }),
-                );
-                setShowHidden(!showHidden);
-              }}
-            >
-              {showHidden ? td('event.hideHidden') : td('event.showHidden')}
-            </button>
+          <div ref={filtersRootRef} className={styles.filters} data-sticky-column="">
+            <HistoryFilters
+              filters={filters}
+              searchInput={searchInput}
+              onSearchInput={setSearchInput}
+              onChange={applyFilters}
+              onClear={clearFilters}
+              objectName={matchedObject ? matchedObject.title : null}
+              objectExists={matchedObject ? matchedObject.exists : null}
+            />
           </div>
-        )}
-        <div className={shared.srOnly} role="status" data-testid="history-hidden-status">
-          {hiddenStatus}
-        </div>
 
-        <div
-          ref={announcementRef}
-          className={shared.srOnly}
-          role="status"
-          data-testid="history-result-status"
-        />
+          <div className={styles.results}>
+            {(hiddenCount > 0 || showHidden) && (
+              <div className={styles.hiddenNote} data-testid="history-hidden-note">
+                <span>
+                  {showHidden
+                    ? td('event.hiddenShowing', { count: hiddenCount })
+                    : td('event.hiddenNote', { count: hiddenCount })}
+                </span>
+                <button
+                  type="button"
+                  className={styles.hiddenToggle}
+                  aria-pressed={showHidden}
+                  data-testid="history-show-hidden"
+                  onClick={() => {
+                    setHiddenStatus(
+                      showHidden
+                        ? td('event.hiddenHiddenAgain')
+                        : td('event.hiddenShown', { count: hiddenCount }),
+                    );
+                    setShowHidden(!showHidden);
+                  }}
+                >
+                  {showHidden ? td('event.hideHidden') : td('event.showHidden')}
+                </button>
+              </div>
+            )}
+            <div className={shared.srOnly} role="status" data-testid="history-hidden-status">
+              {hiddenStatus}
+            </div>
 
-        <div ref={feedRef} data-testid="history-feed">
-          {showInitialLoading && (
-            <div aria-hidden="true" className={styles.skeletonGroups}>
-              {[0, 1, 2].map((group) => (
-                <div key={group} className={styles.skeletonGroup}>
-                  <div className={styles.skeletonHeading} />
-                  <Skeleton lines={3} />
+            <div
+              ref={announcementRef}
+              className={shared.srOnly}
+              role="status"
+              data-testid="history-result-status"
+            />
+
+            <div ref={feedRef} data-testid="history-feed">
+              {showInitialLoading && (
+                <div aria-hidden="true" className={styles.skeletonGroups}>
+                  {[0, 1, 2].map((group) => (
+                    <div key={group} className={styles.skeletonGroup}>
+                      <div className={styles.skeletonHeading} />
+                      <Skeleton lines={3} />
+                    </div>
+                  ))}
                 </div>
-              ))}
+              )}
+
+              {firstBatchFailed && entries.length === 0 && (
+                <div className={styles.errorBlock}>
+                  <FormError message={t('loadError')} />
+                  <button
+                    type="button"
+                    className={shared.btnSecondaryCompact}
+                    onClick={handleRetry}
+                    data-testid="history-try-again"
+                  >
+                    {t('tryAgain')}
+                  </button>
+                </div>
+              )}
+
+              {!showInitialLoading &&
+                entries.length === 0 &&
+                !firstBatchFailed &&
+                status !== 'error' &&
+                (anythingSet ? (
+                  <EmptyState
+                    icon="🔍"
+                    message={t('filteredEmpty.title')}
+                    description={t('filteredEmpty.text')}
+                    messageRef={emptyMessageRef}
+                    action={{
+                      label: t('filters.clear'),
+                      onClick: () => {
+                        pendingChipFocusRef.current = true;
+                        clearFilters();
+                      },
+                    }}
+                  />
+                ) : (
+                  <EmptyState
+                    icon="🕘"
+                    message={t('empty.title')}
+                    description={t('empty.text')}
+                    messageRef={emptyMessageRef}
+                  />
+                ))}
+
+              {entries.length > 0 &&
+                groups.map(([key, dayEntries]) => (
+                  <FeedGroup
+                    key={key}
+                    testId={`date-group-${key}`}
+                    heading={
+                      key === today
+                        ? t('day.today')
+                        : key === yesterday
+                          ? t('day.yesterday')
+                          : formatDate(key)
+                    }
+                    headingDetail={key === today || key === yesterday ? formatDate(key) : undefined}
+                  >
+                    {[...dayEntries]
+                      .sort(
+                        (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
+                      )
+                      .map((entry) =>
+                        entry.isAutomatic ? (
+                          <SystemEventFeedRow
+                            key={entry.id}
+                            entry={entry}
+                            actions={revert.renderRowActions(entry)}
+                          />
+                        ) : (
+                          <DiaryEntryFeedRow key={entry.id} entry={entry} />
+                        ),
+                      )}
+                  </FeedGroup>
+                ))}
             </div>
-          )}
 
-          {firstBatchFailed && entries.length === 0 && (
-            <div className={styles.errorBlock}>
-              <FormError message={t('loadError')} />
-              <button
-                type="button"
-                className={shared.btnSecondaryCompact}
-                onClick={handleRetry}
-                data-testid="history-try-again"
-              >
-                {t('tryAgain')}
-              </button>
-            </div>
-          )}
-
-          {!showInitialLoading &&
-            entries.length === 0 &&
-            !firstBatchFailed &&
-            status !== 'error' &&
-            (anythingSet ? (
-              <EmptyState
-                icon="🔍"
-                message={t('filteredEmpty.title')}
-                description={t('filteredEmpty.text')}
-                messageRef={emptyMessageRef}
-                action={{
-                  label: t('filters.clear'),
-                  onClick: () => {
-                    pendingChipFocusRef.current = true;
-                    clearFilters();
-                  },
-                }}
+            {entries.length > 0 && (
+              <InfiniteScrollFooter
+                status={status}
+                loadingLabel={t('infiniteScroll.loadingMore')}
+                loadingAriaLabel={t('infiniteScroll.loadingMore')}
+                loadMoreLabel={t('infiniteScroll.loadMore')}
+                retryLabel={t('common:button.retry')}
+                errorMessage={t('infiniteScroll.loadMoreError')}
+                endOfListMessage={t('infiniteScroll.endOfList')}
+                sentinelRef={sentinelRef}
+                onLoadMore={loadMore}
+                onRetry={handleRetry}
+                testIdPrefix="history"
               />
-            ) : (
-              <EmptyState
-                icon="🕘"
-                message={t('empty.title')}
-                description={t('empty.text')}
-                messageRef={emptyMessageRef}
-              />
-            ))}
-
-          {entries.length > 0 &&
-            groups.map(([key, dayEntries]) => (
-              <FeedGroup
-                key={key}
-                testId={`date-group-${key}`}
-                heading={
-                  key === today
-                    ? t('day.today')
-                    : key === yesterday
-                      ? t('day.yesterday')
-                      : formatDate(key)
-                }
-                headingDetail={key === today || key === yesterday ? formatDate(key) : undefined}
-              >
-                {[...dayEntries]
-                  .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
-                  .map((entry) =>
-                    entry.isAutomatic ? (
-                      <SystemEventFeedRow
-                        key={entry.id}
-                        entry={entry}
-                        actions={revert.renderRowActions(entry)}
-                      />
-                    ) : (
-                      <DiaryEntryFeedRow key={entry.id} entry={entry} />
-                    ),
-                  )}
-              </FeedGroup>
-            ))}
+            )}
+          </div>
         </div>
-
-        {entries.length > 0 && (
-          <InfiniteScrollFooter
-            status={status}
-            loadingLabel={t('infiniteScroll.loadingMore')}
-            loadingAriaLabel={t('infiniteScroll.loadingMore')}
-            loadMoreLabel={t('infiniteScroll.loadMore')}
-            retryLabel={t('common:button.retry')}
-            errorMessage={t('infiniteScroll.loadMoreError')}
-            endOfListMessage={t('infiniteScroll.endOfList')}
-            sentinelRef={sentinelRef}
-            onLoadMore={loadMore}
-            onRetry={handleRetry}
-            testIdPrefix="history"
-          />
-        )}
       </div>
 
       {revert.dialog}

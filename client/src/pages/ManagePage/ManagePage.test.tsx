@@ -323,6 +323,20 @@ describe('ManagePage (Settings > Project setup)', () => {
     });
   });
 
+  describe('settings grid (#2391)', () => {
+    it('puts all five cards directly in one settings grid and only House spans the full width', async () => {
+      await loaded();
+
+      const ids = ['house', 'cost-categories', 'purchase-categories', 'orientations', 'pointers'];
+      const cards = ids.map((id) => document.getElementById(id) as HTMLElement);
+      const grid = cards[0]!.parentElement as HTMLElement;
+      expect(grid).toHaveClass('settingsGrid');
+      expect(grid.parentElement).toHaveClass('settingsContainer');
+      expect(Array.from(grid.children)).toEqual(cards);
+      expect(cards.filter((c) => c.classList.contains('settingsGridFull'))).toEqual([cards[0]]);
+    });
+  });
+
   describe('pointer rows', () => {
     it('points Trades at the Companies page with the Trades sheet open', async () => {
       await loaded();

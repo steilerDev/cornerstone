@@ -249,7 +249,8 @@ describe('FeedRow variant="entry"', () => {
     expect(screen.queryByTestId('entry-1-areas')).toBeNull();
     expect(screen.queryByTestId('entry-1-signed')).toBeNull();
     expect(root.querySelector('p')).toBeNull();
-    expect(root).not.toHaveAttribute('data-has-strip');
+    expect(root.children).toHaveLength(1);
+    expect(root.firstElementChild).toHaveClass('entryBody');
   });
 
   it('shows the one-line sentence', () => {
@@ -265,7 +266,24 @@ describe('FeedRow variant="entry"', () => {
       const imgs = strip.querySelectorAll('img');
       expect(imgs).toHaveLength(5);
       imgs.forEach((img) => expect(img).toHaveAttribute('alt', ''));
-      expect(root).toHaveAttribute('data-has-strip', 'true');
+      expect(root).not.toHaveAttribute('data-has-strip');
+      expect(root.firstElementChild).toBe(strip);
+    });
+
+    it('puts the +n tile in the strip as a sixth child after five images', () => {
+      setupEntry({ thumbnails: thumbs(5), thumbnailsMore: 1 });
+      const strip = screen.getByTestId('entry-1-thumbs');
+      expect(strip.children).toHaveLength(6);
+      expect(strip.lastElementChild).toBe(screen.getByTestId('entry-1-thumbs-more'));
+    });
+
+    it('shows the label for 99 hidden photos and exactly "99+" from 100', () => {
+      const label = (n: number) => `+${n} more`;
+      setupEntry({ thumbnails: thumbs(5), thumbnailsMore: 99, thumbnailsMoreLabel: label });
+      expect(screen.getByTestId('entry-1-thumbs-more')).toHaveTextContent('+99 more');
+      document.body.innerHTML = '';
+      setupEntry({ thumbnails: thumbs(5), thumbnailsMore: 100, thumbnailsMoreLabel: label });
+      expect(screen.getByTestId('entry-1-thumbs-more').textContent).toBe('99+');
     });
 
     it('shows the +n tile only when more photos exist', () => {

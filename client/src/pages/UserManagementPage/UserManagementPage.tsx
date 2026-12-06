@@ -458,7 +458,6 @@ export function UserManagementPage() {
 
   return (
     <PageLayout
-      maxWidth="narrow"
       title={pageTitle}
       action={
         isAdmin ? (

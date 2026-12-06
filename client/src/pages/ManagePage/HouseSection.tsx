@@ -11,6 +11,7 @@ import { translateApiError } from '../../lib/errorTranslation.js';
 import { LOCALE_ENDONYMS } from '../../lib/localeEndonyms.js';
 import { fetchHouseholdSettings, updateHouseholdSettings } from '../../lib/settingsApi.js';
 import { NavAnchor } from '../../navigation/NavAnchor.js';
+import sharedStyles from '../../styles/shared.module.css';
 import styles from './HouseSection.module.css';
 
 interface HouseSectionProps {
@@ -238,7 +239,7 @@ export function HouseSection({ onSettled }: HouseSectionProps) {
     <section
       id="house"
       aria-labelledby="house-heading"
-      className={styles.card}
+      className={`${styles.card} ${sharedStyles.settingsGridFull}`}
       data-testid="project-setup-house"
     >
       <h2 id="house-heading" ref={headingRef} tabIndex={-1} className={styles.title}>

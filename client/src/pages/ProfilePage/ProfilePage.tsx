@@ -13,6 +13,7 @@ import { Skeleton } from '../../components/Skeleton/Skeleton.js';
 import { FormError } from '../../components/FormError/FormError.js';
 import { DavAccessCard } from '../../components/DavAccessCard/DavAccessCard.js';
 import { LOCALE_ENDONYMS } from '../../lib/localeEndonyms.js';
+import sharedStyles from '../../styles/shared.module.css';
 import styles from './ProfilePage.module.css';
 
 interface PasswordFormErrors {
@@ -186,9 +187,11 @@ export function ProfilePage() {
 
   if (isLoading) {
     return (
-      <PageLayout maxWidth="narrow" title={pageTitle}>
-        <div className={styles.sections}>
-          <Skeleton lines={4} />
+      <PageLayout title={pageTitle}>
+        <div className={sharedStyles.settingsContainer}>
+          <div className={sharedStyles.settingsGrid}>
+            <Skeleton lines={4} />
+          </div>
         </div>
       </PageLayout>
     );
@@ -196,7 +199,7 @@ export function ProfilePage() {
 
   if (loadError) {
     return (
-      <PageLayout maxWidth="narrow" title={pageTitle}>
+      <PageLayout title={pageTitle}>
         <FormError message={loadError} />
       </PageLayout>
     );
@@ -222,280 +225,286 @@ export function ProfilePage() {
   };
 
   return (
-    <PageLayout maxWidth="narrow" title={pageTitle}>
-      <div className={styles.sections}>
-        {/* Your details */}
-        <section
-          className={styles.card}
-          aria-labelledby="account-profile-heading"
-          data-testid="account-profile"
-        >
-          <h2 id="account-profile-heading" className={styles.cardTitle}>
-            {t('profile.heading')}
-          </h2>
+    <PageLayout title={pageTitle}>
+      <div className={sharedStyles.settingsContainer}>
+        <div className={sharedStyles.settingsGrid}>
+          {/* Your details */}
+          <section
+            className={styles.card}
+            aria-labelledby="account-profile-heading"
+            data-testid="account-profile"
+          >
+            <h2 id="account-profile-heading" className={styles.cardTitle}>
+              {t('profile.heading')}
+            </h2>
 
-          {displayNameSuccess && (
-            <div className={styles.bannerSuccess} role="status" aria-atomic="true">
-              {displayNameSuccess}
-            </div>
-          )}
-
-          {displayNameApiError && (
-            <div className={styles.bannerError} role="alert">
-              {displayNameApiError}
-            </div>
-          )}
-
-          <dl className={styles.facts}>
-            <div className={styles.factRow}>
-              <dt className={styles.factLabel}>{t('profile.email')}</dt>
-              <dd className={styles.factValue}>{user.email}</dd>
-            </div>
-            <div className={styles.factRow}>
-              <dt className={styles.factLabel}>{t('profile.role')}</dt>
-              <dd className={styles.factValue}>
-                {user.role === 'admin' ? t('profile.roleAdmin') : t('profile.roleMember')}
-              </dd>
-            </div>
-            {showSignInMethod && (
-              <div className={styles.factRow}>
-                <dt className={styles.factLabel}>{t('profile.signInMethod')}</dt>
-                <dd className={styles.factValue}>{signInMethod}</dd>
+            {displayNameSuccess && (
+              <div className={styles.bannerSuccess} role="status" aria-atomic="true">
+                {displayNameSuccess}
               </div>
             )}
-            <div className={styles.factRow}>
-              <dt className={styles.factLabel}>{t('profile.memberSince')}</dt>
-              <dd className={styles.factValue}>{formatDate(user.createdAt)}</dd>
-            </div>
-          </dl>
 
-          <form onSubmit={handleDisplayNameSubmit} className={styles.nameForm} noValidate>
-            <div className={styles.field}>
-              <label htmlFor="displayName" className={styles.label}>
-                {t('profile.displayName')}
-              </label>
-              <input
-                ref={displayNameInputRef}
-                type="text"
-                id="displayName"
-                value={displayName}
-                onChange={(e) => handleDisplayNameChange(e.target.value)}
-                className={styles.input}
-                maxLength={100}
-                readOnly={isUpdatingDisplayName}
-                autoComplete="name"
-                aria-invalid={!!displayNameError}
-                aria-describedby={displayNameError ? 'displayName-error' : undefined}
-              />
-              {displayNameError && (
-                <span id="displayName-error" className={styles.fieldError} role="alert">
-                  {displayNameError}
-                </span>
+            {displayNameApiError && (
+              <div className={styles.bannerError} role="alert">
+                {displayNameApiError}
+              </div>
+            )}
+
+            <dl className={styles.facts}>
+              <div className={styles.factRow}>
+                <dt className={styles.factLabel}>{t('profile.email')}</dt>
+                <dd className={styles.factValue}>{user.email}</dd>
+              </div>
+              <div className={styles.factRow}>
+                <dt className={styles.factLabel}>{t('profile.role')}</dt>
+                <dd className={styles.factValue}>
+                  {user.role === 'admin' ? t('profile.roleAdmin') : t('profile.roleMember')}
+                </dd>
+              </div>
+              {showSignInMethod && (
+                <div className={styles.factRow}>
+                  <dt className={styles.factLabel}>{t('profile.signInMethod')}</dt>
+                  <dd className={styles.factValue}>{signInMethod}</dd>
+                </div>
               )}
-            </div>
+              <div className={styles.factRow}>
+                <dt className={styles.factLabel}>{t('profile.memberSince')}</dt>
+                <dd className={styles.factValue}>{formatDate(user.createdAt)}</dd>
+              </div>
+            </dl>
 
-            <button
-              type="submit"
-              className={styles.primaryButton}
-              data-testid="account-display-name-save"
-              aria-disabled={
-                isUpdatingDisplayName || displayName.trim() === user.displayName
-                  ? 'true'
-                  : undefined
-              }
-            >
-              {isUpdatingDisplayName ? t('profile.saving') : tCommon('button.save')}
-            </button>
-          </form>
-        </section>
+            <form onSubmit={handleDisplayNameSubmit} className={styles.nameForm} noValidate>
+              <div className={styles.field}>
+                <label htmlFor="displayName" className={styles.label}>
+                  {t('profile.displayName')}
+                </label>
+                <input
+                  ref={displayNameInputRef}
+                  type="text"
+                  id="displayName"
+                  value={displayName}
+                  onChange={(e) => handleDisplayNameChange(e.target.value)}
+                  className={styles.input}
+                  maxLength={100}
+                  readOnly={isUpdatingDisplayName}
+                  autoComplete="name"
+                  aria-invalid={!!displayNameError}
+                  aria-describedby={displayNameError ? 'displayName-error' : undefined}
+                />
+                {displayNameError && (
+                  <span id="displayName-error" className={styles.fieldError} role="alert">
+                    {displayNameError}
+                  </span>
+                )}
+              </div>
 
-        {/* Calendar & contacts sync */}
-        <DavAccessCard />
-
-        {/* Preferences */}
-        <section
-          className={styles.card}
-          aria-labelledby="account-preferences-heading"
-          data-testid="account-preferences"
-        >
-          <h2 id="account-preferences-heading" className={styles.cardTitle}>
-            {t('profile.preferences')}
-          </h2>
-          <div className={styles.fields}>
-            <div className={styles.field}>
-              <label className={styles.label} htmlFor="languageSelect">
-                {t('profile.language')}
-              </label>
-              <select
-                id="languageSelect"
-                className={styles.select}
-                data-testid="account-language"
-                value={locale}
-                onChange={(e) => {
-                  const next = LANGUAGE_OPTIONS.find((option) => option === e.target.value);
-                  if (next) setLocale(next);
-                }}
+              <button
+                type="submit"
+                className={styles.primaryButton}
+                data-testid="account-display-name-save"
+                aria-disabled={
+                  isUpdatingDisplayName || displayName.trim() === user.displayName
+                    ? 'true'
+                    : undefined
+                }
               >
-                <option value="en" lang="en">
-                  {LOCALE_ENDONYMS.en}
-                </option>
-                <option value="de" lang="de">
-                  {LOCALE_ENDONYMS.de}
-                </option>
-                <option value="system">{t('profile.systemLanguage')}</option>
-              </select>
-            </div>
+                {isUpdatingDisplayName ? t('profile.saving') : tCommon('button.save')}
+              </button>
+            </form>
+          </section>
 
-            <div className={styles.field}>
-              <label className={styles.label} htmlFor="themeSelect">
-                {t('profile.theme')}
-              </label>
-              <select
-                id="themeSelect"
-                className={styles.select}
-                data-testid="account-theme"
-                value={theme}
-                onChange={(e) => {
-                  const next = THEME_OPTIONS.find((option) => option === e.target.value);
-                  if (next) setTheme(next);
-                }}
-              >
-                {THEME_OPTIONS.map((option) => (
-                  <option key={option} value={option}>
-                    {themeLabels[option]}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
-        </section>
+          {/* Calendar & contacts sync */}
+          <DavAccessCard />
 
-        {/* Password */}
-        <section
-          className={styles.card}
-          aria-labelledby="account-password-heading"
-          data-testid="account-password"
-        >
-          <h2 id="account-password-heading" className={styles.cardTitle}>
-            {t('profile.password')}
-          </h2>
-
-          {isLocalAuth ? (
-            <>
-              <p className={styles.description}>{t('profile.passwordHint')}</p>
-
-              {passwordSuccess && (
-                <div className={styles.bannerSuccess} role="status" aria-atomic="true">
-                  {passwordSuccess}
-                </div>
-              )}
-
-              {passwordApiError && (
-                <div className={styles.bannerError} role="alert">
-                  {passwordApiError}
-                </div>
-              )}
-
-              <form onSubmit={handlePasswordSubmit} className={styles.form} noValidate>
-                <div className={styles.field}>
-                  <label htmlFor="currentPassword" className={styles.label}>
-                    {t('profile.currentPassword')}
-                  </label>
-                  <input
-                    ref={currentPasswordRef}
-                    type="password"
-                    id="currentPassword"
-                    value={currentPassword}
-                    onChange={(e) => {
-                      setCurrentPassword(e.target.value);
-                      clearPasswordFeedback();
-                    }}
-                    className={styles.input}
-                    aria-invalid={!!passwordErrors.currentPassword}
-                    aria-describedby={
-                      passwordErrors.currentPassword ? 'currentPassword-error' : undefined
-                    }
-                    readOnly={isChangingPassword}
-                    autoComplete="current-password"
-                    maxLength={256}
-                  />
-                  {passwordErrors.currentPassword && (
-                    <span id="currentPassword-error" className={styles.fieldError} role="alert">
-                      {passwordErrors.currentPassword}
-                    </span>
-                  )}
-                </div>
-
-                <div className={styles.field}>
-                  <label htmlFor="newPassword" className={styles.label}>
-                    {t('profile.newPassword')}
-                  </label>
-                  <input
-                    ref={newPasswordRef}
-                    type="password"
-                    id="newPassword"
-                    value={newPassword}
-                    onChange={(e) => {
-                      setNewPassword(e.target.value);
-                      clearPasswordFeedback();
-                    }}
-                    className={styles.input}
-                    aria-invalid={!!passwordErrors.newPassword}
-                    aria-describedby={passwordErrors.newPassword ? 'newPassword-error' : undefined}
-                    readOnly={isChangingPassword}
-                    autoComplete="new-password"
-                    maxLength={256}
-                  />
-                  {passwordErrors.newPassword && (
-                    <span id="newPassword-error" className={styles.fieldError} role="alert">
-                      {passwordErrors.newPassword}
-                    </span>
-                  )}
-                </div>
-
-                <div className={styles.field}>
-                  <label htmlFor="confirmPassword" className={styles.label}>
-                    {t('profile.confirmNewPassword')}
-                  </label>
-                  <input
-                    ref={confirmPasswordRef}
-                    type="password"
-                    id="confirmPassword"
-                    value={confirmPassword}
-                    onChange={(e) => {
-                      setConfirmPassword(e.target.value);
-                      clearPasswordFeedback();
-                    }}
-                    className={styles.input}
-                    aria-invalid={!!passwordErrors.confirmPassword}
-                    aria-describedby={
-                      passwordErrors.confirmPassword ? 'confirmPassword-error' : undefined
-                    }
-                    readOnly={isChangingPassword}
-                    autoComplete="new-password"
-                    maxLength={256}
-                  />
-                  {passwordErrors.confirmPassword && (
-                    <span id="confirmPassword-error" className={styles.fieldError} role="alert">
-                      {passwordErrors.confirmPassword}
-                    </span>
-                  )}
-                </div>
-
-                <button
-                  type="submit"
-                  className={styles.secondaryButton}
-                  data-testid="account-password-submit"
-                  aria-disabled={isChangingPassword ? 'true' : undefined}
+          {/* Preferences */}
+          <section
+            className={styles.card}
+            aria-labelledby="account-preferences-heading"
+            data-testid="account-preferences"
+          >
+            <h2 id="account-preferences-heading" className={styles.cardTitle}>
+              {t('profile.preferences')}
+            </h2>
+            <div className={styles.fields}>
+              <div className={styles.field}>
+                <label className={styles.label} htmlFor="languageSelect">
+                  {t('profile.language')}
+                </label>
+                <select
+                  id="languageSelect"
+                  className={styles.select}
+                  data-testid="account-language"
+                  value={locale}
+                  onChange={(e) => {
+                    const next = LANGUAGE_OPTIONS.find((option) => option === e.target.value);
+                    if (next) setLocale(next);
+                  }}
                 >
-                  {isChangingPassword ? t('profile.changingPassword') : t('profile.changePassword')}
-                </button>
-              </form>
-            </>
-          ) : (
-            <p className={styles.note}>{t('profile.passwordManagedByProvider')}</p>
-          )}
-        </section>
+                  <option value="en" lang="en">
+                    {LOCALE_ENDONYMS.en}
+                  </option>
+                  <option value="de" lang="de">
+                    {LOCALE_ENDONYMS.de}
+                  </option>
+                  <option value="system">{t('profile.systemLanguage')}</option>
+                </select>
+              </div>
+
+              <div className={styles.field}>
+                <label className={styles.label} htmlFor="themeSelect">
+                  {t('profile.theme')}
+                </label>
+                <select
+                  id="themeSelect"
+                  className={styles.select}
+                  data-testid="account-theme"
+                  value={theme}
+                  onChange={(e) => {
+                    const next = THEME_OPTIONS.find((option) => option === e.target.value);
+                    if (next) setTheme(next);
+                  }}
+                >
+                  {THEME_OPTIONS.map((option) => (
+                    <option key={option} value={option}>
+                      {themeLabels[option]}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+          </section>
+
+          {/* Password */}
+          <section
+            className={styles.card}
+            aria-labelledby="account-password-heading"
+            data-testid="account-password"
+          >
+            <h2 id="account-password-heading" className={styles.cardTitle}>
+              {t('profile.password')}
+            </h2>
+
+            {isLocalAuth ? (
+              <>
+                <p className={styles.description}>{t('profile.passwordHint')}</p>
+
+                {passwordSuccess && (
+                  <div className={styles.bannerSuccess} role="status" aria-atomic="true">
+                    {passwordSuccess}
+                  </div>
+                )}
+
+                {passwordApiError && (
+                  <div className={styles.bannerError} role="alert">
+                    {passwordApiError}
+                  </div>
+                )}
+
+                <form onSubmit={handlePasswordSubmit} className={styles.form} noValidate>
+                  <div className={styles.field}>
+                    <label htmlFor="currentPassword" className={styles.label}>
+                      {t('profile.currentPassword')}
+                    </label>
+                    <input
+                      ref={currentPasswordRef}
+                      type="password"
+                      id="currentPassword"
+                      value={currentPassword}
+                      onChange={(e) => {
+                        setCurrentPassword(e.target.value);
+                        clearPasswordFeedback();
+                      }}
+                      className={styles.input}
+                      aria-invalid={!!passwordErrors.currentPassword}
+                      aria-describedby={
+                        passwordErrors.currentPassword ? 'currentPassword-error' : undefined
+                      }
+                      readOnly={isChangingPassword}
+                      autoComplete="current-password"
+                      maxLength={256}
+                    />
+                    {passwordErrors.currentPassword && (
+                      <span id="currentPassword-error" className={styles.fieldError} role="alert">
+                        {passwordErrors.currentPassword}
+                      </span>
+                    )}
+                  </div>
+
+                  <div className={styles.field}>
+                    <label htmlFor="newPassword" className={styles.label}>
+                      {t('profile.newPassword')}
+                    </label>
+                    <input
+                      ref={newPasswordRef}
+                      type="password"
+                      id="newPassword"
+                      value={newPassword}
+                      onChange={(e) => {
+                        setNewPassword(e.target.value);
+                        clearPasswordFeedback();
+                      }}
+                      className={styles.input}
+                      aria-invalid={!!passwordErrors.newPassword}
+                      aria-describedby={
+                        passwordErrors.newPassword ? 'newPassword-error' : undefined
+                      }
+                      readOnly={isChangingPassword}
+                      autoComplete="new-password"
+                      maxLength={256}
+                    />
+                    {passwordErrors.newPassword && (
+                      <span id="newPassword-error" className={styles.fieldError} role="alert">
+                        {passwordErrors.newPassword}
+                      </span>
+                    )}
+                  </div>
+
+                  <div className={styles.field}>
+                    <label htmlFor="confirmPassword" className={styles.label}>
+                      {t('profile.confirmNewPassword')}
+                    </label>
+                    <input
+                      ref={confirmPasswordRef}
+                      type="password"
+                      id="confirmPassword"
+                      value={confirmPassword}
+                      onChange={(e) => {
+                        setConfirmPassword(e.target.value);
+                        clearPasswordFeedback();
+                      }}
+                      className={styles.input}
+                      aria-invalid={!!passwordErrors.confirmPassword}
+                      aria-describedby={
+                        passwordErrors.confirmPassword ? 'confirmPassword-error' : undefined
+                      }
+                      readOnly={isChangingPassword}
+                      autoComplete="new-password"
+                      maxLength={256}
+                    />
+                    {passwordErrors.confirmPassword && (
+                      <span id="confirmPassword-error" className={styles.fieldError} role="alert">
+                        {passwordErrors.confirmPassword}
+                      </span>
+                    )}
+                  </div>
+
+                  <button
+                    type="submit"
+                    className={styles.secondaryButton}
+                    data-testid="account-password-submit"
+                    aria-disabled={isChangingPassword ? 'true' : undefined}
+                  >
+                    {isChangingPassword
+                      ? t('profile.changingPassword')
+                      : t('profile.changePassword')}
+                  </button>
+                </form>
+              </>
+            ) : (
+              <p className={styles.note}>{t('profile.passwordManagedByProvider')}</p>
+            )}
+          </section>
+        </div>
       </div>
     </PageLayout>
   );

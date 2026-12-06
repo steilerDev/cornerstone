@@ -1,5 +1,18 @@
-.column {
-  max-width: 48rem;
+@media (max-width: 1023px) {
+  .layout {
+    max-width: 48rem;
+  }
+}
+
+@media (min-width: 1024px) {
+  .column {
+    container-type: inline-size;
+  }
+}
+
+.filters,
+.results {
+  min-width: 0;
 }
 
 .description {
@@ -65,4 +78,27 @@
   flex-direction: column;
   align-items: flex-start;
   gap: var(--spacing-3);
+}
+
+@container (min-width: 64rem) {
+  .layout {
+    display: grid;
+    grid-template-columns: var(--page-side-column-width) minmax(0, 1fr);
+    align-items: start;
+    column-gap: var(--spacing-6);
+  }
+
+  .description {
+    grid-column: 1 / -1;
+  }
+
+  /* Scrolls inside when taller than the viewport. The padding keeps focus rings unclipped. */
+  .filters {
+    position: sticky;
+    top: calc(var(--topbar-height) + var(--spacing-4));
+    max-height: calc(100vh - var(--topbar-height) - 2 * var(--spacing-4));
+    overflow-y: auto;
+    padding: var(--spacing-1);
+    margin: calc(-1 * var(--spacing-1));
+  }
 }

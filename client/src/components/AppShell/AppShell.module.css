@@ -66,6 +66,15 @@
   padding: 0;
 }
 
+/* Sticky column opt-in (History filters): .mainContent never scrolls, but its overflow makes it the
+   sticky container, so a sticky child would scroll away with the page. Such a page must not be
+   wider than the viewport. */
+@media (min-width: 1024px) {
+  .mainContent:has([data-sticky-column]) {
+    overflow: visible;
+  }
+}
+
 @media print {
   .mainContent {
     overflow: visible !important;

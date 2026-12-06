@@ -163,6 +163,19 @@ describe('IntegrationsPage', () => {
       );
     });
 
+    it('puts all nine cards directly in one settings grid and only the public address spans the full width (#2391)', async () => {
+      await renderLoaded();
+
+      const cards = SECTION_ORDER.map(([id]) => screen.getByTestId(`integration-${id}`));
+      const grid = cards[0]!.parentElement as HTMLElement;
+      expect(grid).toHaveClass('settingsGrid');
+      expect(grid.parentElement).toHaveClass('settingsContainer');
+      expect(Array.from(grid.children)).toEqual(cards);
+      expect(cards.filter((c) => c.classList.contains('settingsGridFull'))).toEqual([
+        screen.getByTestId('integration-public-address'),
+      ]);
+    });
+
     it('shows nine headings with skeletons and no environment names while loading', () => {
       mockGetIntegrationsStatus.mockReturnValue(new Promise(() => undefined));
 

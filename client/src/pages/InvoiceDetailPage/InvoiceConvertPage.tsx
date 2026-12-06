@@ -89,7 +89,7 @@ function InvoiceConvertView({ id }: { id: string }) {
 
   if (loading) {
     return (
-      <PageLayout title={h1Text} maxWidth="wide" breadcrumbs={breadcrumbs}>
+      <PageLayout title={h1Text} breadcrumbs={breadcrumbs}>
         <Skeleton lines={5} />
       </PageLayout>
     );
@@ -103,7 +103,7 @@ function InvoiceConvertView({ id }: { id: string }) {
         }
       : { label: t('convertPage.openInvoice'), href: routeUrl('invoice', { id }) };
     return (
-      <PageLayout title={h1Text} maxWidth="wide" breadcrumbs={breadcrumbs}>
+      <PageLayout title={h1Text} breadcrumbs={breadcrumbs}>
         <div data-testid={record.notFound ? 'convert-not-found' : 'convert-not-offer'}>
           <EmptyState
             message={record.notFound ? t('convertPage.notFound') : t('convertPage.notAnOffer')}
@@ -116,7 +116,7 @@ function InvoiceConvertView({ id }: { id: string }) {
 
   if (!ready) {
     return (
-      <PageLayout title={h1Text} maxWidth="wide" breadcrumbs={breadcrumbs}>
+      <PageLayout title={h1Text} breadcrumbs={breadcrumbs}>
         <div className={styles.stateCard} data-testid="convert-error">
           <FormError message={failure} />
           <button
@@ -138,7 +138,6 @@ function InvoiceConvertView({ id }: { id: string }) {
   return (
     <PageLayout
       title={h1Text}
-      maxWidth="wide"
       breadcrumbs={breadcrumbs}
       subtitle={
         <span className={styles.subtitle}>

@@ -37,6 +37,16 @@ describe('IntegrationCard', () => {
     expect(within(section).getByText('Reads documents.')).toBeInTheDocument();
   });
 
+  it('spans the full grid width only with the wide prop (#2391)', () => {
+    const { unmount } = renderCard({ wide: true });
+    expect(screen.getByTestId('integration-ai')).toHaveClass('card', 'settingsGridFull');
+    unmount();
+    renderCard();
+    const section = screen.getByTestId('integration-ai');
+    expect(section).toHaveClass('card');
+    expect(section).not.toHaveClass('settingsGridFull');
+  });
+
   it('shows a skeleton and no setup block while loading', () => {
     renderCard({ loading: true, env: null });
 

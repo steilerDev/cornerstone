@@ -88,41 +88,6 @@ describe('PageLayout', () => {
     expect(trail.nextElementSibling).toBe(heading.parentElement);
   });
 
-  // ── maxWidth prop ─────────────────────────────────────────────────────────
-
-  it('does not apply containerNarrow class by default (wide)', () => {
-    const { container } = render(
-      <PageLayout title="Test">
-        <p>content</p>
-      </PageLayout>,
-    );
-
-    const outer = container.firstElementChild as HTMLElement;
-    expect(outer.className).not.toContain('containerNarrow');
-  });
-
-  it('applies containerNarrow class when maxWidth is "narrow"', () => {
-    const { container } = render(
-      <PageLayout title="Test" maxWidth="narrow">
-        <p>content</p>
-      </PageLayout>,
-    );
-
-    const outer = container.firstElementChild as HTMLElement;
-    expect(outer.className).toContain('containerNarrow');
-  });
-
-  it('does not apply containerNarrow class when maxWidth is "wide"', () => {
-    const { container } = render(
-      <PageLayout title="Test" maxWidth="wide">
-        <p>content</p>
-      </PageLayout>,
-    );
-
-    const outer = container.firstElementChild as HTMLElement;
-    expect(outer.className).not.toContain('containerNarrow');
-  });
-
   // ── testId prop ───────────────────────────────────────────────────────────
 
   it('applies data-testid to the container when testId prop is provided', () => {
@@ -153,7 +118,6 @@ describe('PageLayout', () => {
     render(
       <PageLayout
         title="Budget"
-        maxWidth="wide"
         testId="budget-page"
         action={<button type="button">Add</button>}
         breadcrumbs={<nav aria-label="Budget trail">trail</nav>}
@@ -241,10 +205,9 @@ describe('PageLayout', () => {
     expect(screen.getByText('content').parentElement).toHaveClass('content');
   });
 
-  it('puts breadcrumbs, then the custom header, then the content, with width and test id', () => {
+  it('puts breadcrumbs, then the custom header, then the content, with the test id', () => {
     const { container } = render(
       <PageLayout
-        maxWidth="narrow"
         testId="object-page"
         breadcrumbs={<nav data-testid="trail">Trail</nav>}
         header={<header data-testid="custom-header">Object</header>}
@@ -255,7 +218,8 @@ describe('PageLayout', () => {
 
     const root = screen.getByTestId('object-page');
     expect(root).toBe(container.firstElementChild);
-    expect(root).toHaveClass('container', 'containerNarrow');
+    expect(root).toHaveClass('container');
+    expect(root).not.toHaveClass('containerNarrow');
     expect(
       Array.from(root.children).map((el) => el.getAttribute('data-testid') ?? el.className),
     ).toEqual(['trail', 'custom-header', 'content']);

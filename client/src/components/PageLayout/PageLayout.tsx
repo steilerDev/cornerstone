@@ -3,8 +3,6 @@ import { PageTitle } from './PageTitle.js';
 import styles from './PageLayout.module.css';
 
 interface PageLayoutCommonProps {
-  /** `column` = one 880 px reading column, left aligned (Home). */
-  maxWidth?: 'narrow' | 'wide' | 'column';
   children: ReactNode;
   /** Location trail and origin Back (`PageBreadcrumbs`), rendered above the header row. */
   breadcrumbs?: ReactNode;
@@ -40,19 +38,10 @@ export type PageLayoutProps = PageLayoutTitleProps | PageLayoutHeaderProps;
  * Handles responsive layout with proper spacing and alignment.
  */
 export function PageLayout(props: PageLayoutProps) {
-  const { maxWidth = 'wide', children, breadcrumbs, testId } = props;
-  const widthClass =
-    maxWidth === 'narrow'
-      ? styles.containerNarrow
-      : maxWidth === 'column'
-        ? styles.containerColumn
-        : '';
+  const { children, breadcrumbs, testId } = props;
   if (props.title === undefined) {
     return (
-      <div
-        className={`${styles.container} ${widthClass}`}
-        {...(testId ? { 'data-testid': testId } : {})}
-      >
+      <div className={styles.container} {...(testId ? { 'data-testid': testId } : {})}>
         {breadcrumbs}
         {props.header}
         <div className={styles.content}>{children}</div>
@@ -62,10 +51,7 @@ export function PageLayout(props: PageLayoutProps) {
   const { title, subtitle, action, headingRef } = props;
   const titleBlock = <PageTitle title={title} headingRef={headingRef} className={styles.title} />;
   return (
-    <div
-      className={`${styles.container} ${widthClass}`}
-      {...(testId ? { 'data-testid': testId } : {})}
-    >
+    <div className={styles.container} {...(testId ? { 'data-testid': testId } : {})}>
       {breadcrumbs}
       <div className={subtitle ? `${styles.header} ${styles.headerWithSubtitle}` : styles.header}>
         {subtitle ? (

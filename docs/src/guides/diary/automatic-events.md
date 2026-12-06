@@ -33,7 +33,7 @@ Submissions recorded before this change are shown as ordinary invoice status row
 
 ## Filters
 
-The type chips are always shown above the list. Choose one kind of change, such as **Task status**, **Payment** or **Invoice status**. **Submission** shows only bank submissions. **Payment** shows invoices and progress payments you marked as paid; a submission is never counted as a payment.
+The type chips are always visible. On wide screens all filters sit in a column beside the list and stay in view while you scroll. On smaller screens they are above the list. Choose one kind of change, such as **Task status**, **Payment** or **Invoice status**. **Submission** shows only bank submissions. **Payment** shows invoices and progress payments you marked as paid; a submission is never counted as a payment.
 
 The other filters are below the chips:
 
