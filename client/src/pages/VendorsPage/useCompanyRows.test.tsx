@@ -253,6 +253,8 @@ describe('card facts', () => {
       c.getAttribute('data-key'),
     );
     expect(keys).toEqual(['stillToPay', 'call']);
+    expect(screen.getByTestId('facts').children[0]).toHaveAttribute('data-keep', 'true');
+    expect(screen.getByTestId('facts').children[1]).toHaveAttribute('data-keep', 'false');
     expect(screen.getByTestId('facts')).not.toHaveTextContent('Roofing');
     expect(screen.getByTestId('company-still-to-pay-mobile-c1')).toHaveTextContent('€90.00');
     expect(screen.getByTestId('company-call-mobile-c1')).toHaveTextContent('Call 555-0142');

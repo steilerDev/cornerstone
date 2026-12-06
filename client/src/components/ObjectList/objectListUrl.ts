@@ -4,7 +4,8 @@ import type { ObjectListConfig, ObjectListFilterDef, ObjectListQuery, SortOrder 
 export const OBJECT_LIST_PAGE_SIZE = 100;
 export const ALL_CHIP = 'all';
 export const NO_GROUP = 'none';
-const DEFAULT_CHIP_PARAM = 'status';
+/** The URL parameter of the status chips. */
+export const CHIP_PARAM = 'status';
 
 export interface ListState {
   readonly q: string;
@@ -29,10 +30,6 @@ export interface ListPatch {
   readonly filters?: Readonly<Record<string, string | null>>;
 }
 
-export function chipParamOf<T>(config: ObjectListConfig<T>): string {
-  return config.chips?.param ?? DEFAULT_CHIP_PARAM;
-}
-
 function filterValueAllowed(def: ObjectListFilterDef, value: string): boolean {
   return def.values === undefined || def.values.includes(value);
 }
@@ -42,7 +39,7 @@ function isSortOrder(value: string | null): value is SortOrder {
 }
 
 export function readListState<T>(params: URLSearchParams, config: ObjectListConfig<T>): ListState {
-  const chipRaw = config.chips ? params.get(chipParamOf(config)) : null;
+  const chipRaw = config.chips ? params.get(CHIP_PARAM) : null;
   const sortByRaw = params.get('sortBy');
   const sortOrderRaw = params.get('sortOrder');
   const sortBy = sortByRaw ?? config.sort.defaultValue;
@@ -86,7 +83,7 @@ export function normaliseListParams<T>(
   };
 
   if (config.chips) {
-    const name = chipParamOf(config);
+    const name = CHIP_PARAM;
     const value = next.get(name);
     if (
       value !== null &&
@@ -138,7 +135,7 @@ export function writeListParams<T>(
   }
 
   if (patch.chip !== undefined && config.chips) {
-    const name = chipParamOf(config);
+    const name = CHIP_PARAM;
     if (patch.chip === null) next.delete(name);
     else next.set(name, patch.chip);
   }

@@ -13,16 +13,12 @@ export interface ObjectListChipOption {
   readonly testId?: string;
 }
 export interface ObjectListChipsConfig {
-  /** URL parameter (default 'status'). */
-  readonly param?: string;
   /** 2–4 chips; "All" is added by ObjectList (value 'all'). */
   readonly options: readonly ObjectListChipOption[];
   /** Preselected chip (Invoices 'pending'). Omitted: All is the start. */
   readonly defaultValue?: string;
   /** Label of the template's All chip (default common objectList.chips.all); a host adds the count here. */
   readonly allLabel?: string;
-  /** Accessible name of the chip group (default common objectList.chips.label "Filter by status"). */
-  readonly ariaLabel?: string;
 }
 
 export interface ObjectListGroupMeta {

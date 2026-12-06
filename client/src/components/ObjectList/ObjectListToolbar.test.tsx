@@ -177,11 +177,6 @@ describe('ObjectListToolbar', () => {
     }
   });
 
-  it('chips: custom aria-label, and no chip group without chips config', () => {
-    setup({ config: { ...config, chips: { ...config.chips!, ariaLabel: 'Filter by trade' } } });
-    expect(screen.getByRole('group', { name: 'Filter by trade' })).toBeInTheDocument();
-  });
-
   it('no chip group, Group by or Filters without their config', () => {
     setup({ config: { listKey: 'x', testIdPrefix: 'x', sort: config.sort } });
     expect(screen.queryByRole('group', { name: 'Filter by status' })).not.toBeInTheDocument();

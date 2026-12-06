@@ -3,8 +3,9 @@
  *
  * #2213 moved the list from Settings to `/companies` (the old URLs redirect, see
  * companies-redirects.spec.ts). The create dialog is the shared ObjectForm at `/companies/new`,
- * row and header actions are OverflowMenus, the Trade filter is a chip group. Search, chips,
- * Call buttons and the Trades sheet have their own specs in `tests/companies/`.
+ * row and header actions are OverflowMenus, and the list is always grouped by trade (#2393:
+ * no chips, Group by or Filters). Search, grouping, Call buttons and the Trades sheet have
+ * their own specs in `tests/companies/`.
  *
  * Scenarios covered here:
  * - Scenario 1:  Empty state when no companies exist

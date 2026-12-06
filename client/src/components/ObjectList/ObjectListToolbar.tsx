@@ -191,7 +191,7 @@ export function ObjectListToolbar<T, M>({
             ]}
             value={chipValue}
             onChange={list.setChip}
-            ariaLabel={chips.ariaLabel ?? t('objectList.chips.label')}
+            ariaLabel={t('objectList.chips.label')}
             testIdPrefix={`${p}-chip`}
             layout={wide ? 'wrap' : 'scroll'}
           />

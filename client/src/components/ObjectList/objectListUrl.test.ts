@@ -2,7 +2,7 @@ import { describe, it, expect } from '@jest/globals';
 import {
   ALL_CHIP,
   NO_GROUP,
-  chipParamOf,
+  CHIP_PARAM,
   effectiveQuery,
   normaliseListParams,
   queryKey,
@@ -44,10 +44,8 @@ function makeConfig(over: Partial<ObjectListConfig<unknown>> = {}): ObjectListCo
 const p = (s: string) => new URLSearchParams(s);
 
 describe('objectListUrl', () => {
-  it('chipParamOf defaults to status and honours a custom param', () => {
-    expect(chipParamOf(makeConfig())).toBe('status');
-    expect(chipParamOf(makeConfig({ chips: { param: 'tradeId', options: [] } }))).toBe('tradeId');
-    expect(chipParamOf(makeConfig({ chips: undefined }))).toBe('status');
+  it('CHIP_PARAM is status, the one chip URL parameter', () => {
+    expect(CHIP_PARAM).toBe('status');
   });
 
   describe('readListState', () => {

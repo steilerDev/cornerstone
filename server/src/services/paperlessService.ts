@@ -585,8 +585,38 @@ async function enrichRawDocuments(
   });
 }
 
-/** Max ids per `id__in` request when counting linked documents inside a result. */
+/** Max ids per `id__in` request (counting excluded documents, fetching linked documents). */
 const ID_IN_CHUNK_SIZE = 100;
+
+/** Max simultaneous upstream requests of one per-chunk fan-out. */
+const CHUNK_REQUEST_CONCURRENCY = 4;
+
+/**
+ * Map `items` through `fn` with at most `limit` calls in flight. The result keeps the input order.
+ * The first rejection rejects the call and no further item is started.
+ */
+async function mapWithConcurrency<T, R>(
+  items: readonly T[],
+  limit: number,
+  fn: (item: T) => Promise<R>,
+): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  let next = 0;
+  let failed = false;
+  const worker = async (): Promise<void> => {
+    while (!failed && next < items.length) {
+      const index = next++;
+      try {
+        results[index] = await fn(items[index] as T);
+      } catch (err) {
+        failed = true;
+        throw err;
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+  return results;
+}
 
 /** Split ids into `id__in` request chunks. */
 function chunkIds(ids: readonly number[]): number[][] {
@@ -641,8 +671,10 @@ export async function listLinkedDocuments(
     return { documents: [], pagination: { page, pageSize, totalItems: 0, totalPages: 0 } };
   }
 
-  const chunks = await Promise.all(
-    chunkIds(linkedIds).map(async (chunk) => {
+  const chunks = await mapWithConcurrency(
+    chunkIds(linkedIds),
+    CHUNK_REQUEST_CONCURRENCY,
+    async (chunk) => {
       const p = new URLSearchParams(filterParams);
       p.set('id__in', chunk.join(','));
       p.set('page', '1');
@@ -654,7 +686,7 @@ export async function listLinkedDocuments(
         `/api/documents/?${p.toString()}`,
       );
       return res.results;
-    }),
+    },
   );
   const rows = chunks.flat();
 
@@ -754,7 +786,7 @@ async function listDocumentsExcluding(
     return `/api/documents/?${p.toString()}`;
   };
 
-  // 1. Probe: count and (usually) the ids of the whole filtered result.
+  // 1. Probe: count and, when Paperless sends `all` (omitted by API version 10), the ids of the whole filtered result.
   const probe = await fetchPaperless<RawPaperlessListResponse>(
     baseUrl,
     token,
@@ -769,15 +801,17 @@ async function listDocumentsExcluding(
     totalItems = all.filter((id) => !excluded.has(id)).length;
   } else {
     const chunks = chunkIds(excludeIds);
-    const linkedCounts = await Promise.all(
-      chunks.map(async (chunk) => {
+    const linkedCounts = await mapWithConcurrency(
+      chunks,
+      CHUNK_REQUEST_CONCURRENCY,
+      async (chunk) => {
         const res = await fetchPaperless<RawPaperlessListResponse>(
           baseUrl,
           token,
           withParams({ id__in: chunk.join(','), page: '1', page_size: '1' }),
         );
         return res.count;
-      }),
+      },
     );
     totalItems = count - linkedCounts.reduce((sum, n) => sum + n, 0);
   }

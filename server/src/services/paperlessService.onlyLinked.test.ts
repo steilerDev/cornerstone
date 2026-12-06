@@ -289,6 +289,116 @@ describe('listLinkedDocuments()', () => {
     });
   });
 
+  describe('request concurrency', () => {
+    /** Fake whose document requests stay pending until released; tracks the peak in flight. */
+    function deferredFake(docs: FakeDoc[], failAt: number | null = null) {
+      let inFlight = 0;
+      let peak = 0;
+      let started = 0;
+      const pending: Array<() => void> = [];
+      const startedChunks: number[] = [];
+      mockFetch.mockImplementation(async (input) => {
+        const parsed = new URL(String(input));
+        if (parsed.pathname === '/api/tags/') return jsonResponse({ count: 0, results: [] });
+        if (parsed.pathname !== '/api/documents/') return jsonResponse({}, 404);
+        const wanted = new Set(parsed.searchParams.get('id__in')!.split(',').map(Number));
+        const index = started++;
+        startedChunks.push(index);
+        inFlight += 1;
+        peak = Math.max(peak, inFlight);
+        await new Promise<void>((resolve) => pending.push(resolve));
+        inFlight -= 1;
+        if (failAt === index) return jsonResponse({ detail: 'boom' }, 500);
+        return jsonResponse({
+          count: 0,
+          results: docs.filter((d) => wanted.has(d.id)).map(rawDoc),
+        });
+      });
+      return {
+        peak: () => peak,
+        started: () => started,
+        startedChunks,
+        /** Resolve the oldest pending request. */
+        release: async (which: 'oldest' | 'newest' = 'oldest') => {
+          (which === 'oldest' ? pending.shift()! : pending.pop()!)();
+          await new Promise((r) => setTimeout(r, 0));
+        },
+        pendingCount: () => pending.length,
+      };
+    }
+
+    it('has at most 4 chunk requests in flight for more than 400 ids and keeps every row', async () => {
+      const docs = range(1, 650).map((id) => ({ id }));
+      const fake = deferredFake(docs);
+      const run = paperlessService.listLinkedDocuments(
+        BASE_URL,
+        TOKEN,
+        { pageSize: 100 },
+        null,
+        range(1, 650),
+      );
+
+      await new Promise((r) => setTimeout(r, 0));
+      expect(fake.started()).toBe(4);
+      expect(fake.pendingCount()).toBe(4);
+      // finish requests one at a time until the run settles: new ones start as slots free up
+      let settled = false;
+      void run.then(() => (settled = true));
+      while (!settled) {
+        if (fake.pendingCount() > 0) await fake.release();
+        else await new Promise((r) => setTimeout(r, 0));
+      }
+      const result = await run;
+
+      expect(fake.started()).toBe(7);
+      expect(fake.peak()).toBeLessThanOrEqual(4);
+      expect(result.pagination.totalItems).toBe(650);
+    });
+
+    it('returns the chunks in input order whatever order the requests finish in', async () => {
+      const docs = range(1, 250).map((id) => ({ id, created: '2026-01-01' }));
+      const fake = deferredFake(docs);
+      const run = paperlessService.listLinkedDocuments(
+        BASE_URL,
+        TOKEN,
+        { pageSize: 100, sortBy: 'created', sortOrder: 'asc' },
+        null,
+        range(1, 250),
+      );
+      await new Promise((r) => setTimeout(r, 0));
+
+      // the last started chunk finishes first
+      expect(fake.pendingCount()).toBe(3);
+      while (fake.pendingCount() > 0) {
+        await fake.release('newest');
+      }
+      const result = await run;
+
+      expect(result.documents.map((d) => d.id)).toEqual(range(1, 100));
+    });
+
+    it('fails the call on a failed chunk and starts no further chunk', async () => {
+      const docs = range(1, 900).map((id) => ({ id }));
+      const fake = deferredFake(docs, 1);
+      const run = paperlessService
+        .listLinkedDocuments(BASE_URL, TOKEN, {}, null, range(1, 900))
+        .catch((e: unknown) => e);
+      await new Promise((r) => setTimeout(r, 0));
+      expect(fake.started()).toBe(4);
+
+      // chunk 0 succeeds, chunk 1 (second released) fails
+      await fake.release();
+      await fake.release();
+      while (fake.pendingCount() > 0) await fake.release();
+      const error = await run;
+
+      expect(error).toBeInstanceOf(Error);
+      // 9 chunks exist; the worker freed by chunk 0 started chunk 4 before the failure, no more
+      expect(fake.started()).toBeLessThanOrEqual(6);
+      expect(fake.started()).toBeLessThan(9);
+    });
+  });
+
   describe('sorting', () => {
     const SORTABLE: FakeDoc[] = [
       { id: 1, title: 'beta', created: '2026-01-02', asn: 5, added: '2026-03-01T10:00:00Z' },
