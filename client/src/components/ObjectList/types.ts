@@ -134,6 +134,8 @@ export interface ObjectListFact {
   readonly content: ReactNode;
   /** Shrinks last (the area path). */
   readonly keep?: boolean;
+  /** Never shrinks or clips (a figure that must read whole, Companies' Still to pay); the other facts take the squeeze. */
+  readonly noShrink?: boolean;
 }
 
 export type ObjectListFacts =

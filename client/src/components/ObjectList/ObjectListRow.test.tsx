@@ -194,6 +194,24 @@ describe('ObjectListRow', () => {
     expect(card.querySelectorAll('[aria-hidden="true"]')).toHaveLength(1);
   });
 
+  it('card: a fact with noShrink carries data-no-shrink, the others do not', () => {
+    renderRow({
+      surface: 'card',
+      facts: () => [
+        { key: 'pay', content: 'Still to pay 120', noShrink: true },
+        { key: 'call', content: 'Call' },
+        { key: 'kept', content: 'Kept', keep: true, noShrink: false },
+      ],
+    });
+    const card = screen.getByTestId('tasks-row-mobile-t1');
+
+    expect(within(card).getByText('Still to pay 120')).toHaveAttribute('data-no-shrink', 'true');
+    expect(within(card).getByText('Still to pay 120')).not.toHaveAttribute('data-keep');
+    expect(within(card).getByText('Call')).not.toHaveAttribute('data-no-shrink');
+    expect(within(card).getByText('Kept')).not.toHaveAttribute('data-no-shrink');
+    expect(within(card).getByText('Kept')).toHaveAttribute('data-keep', 'true');
+  });
+
   it('card: no status, secondary or menu when absent; focus reports the key', () => {
     const { props } = renderRow({ surface: 'card' });
     fireEvent.focus(screen.getByTestId('tasks-title-mobile-t1'));

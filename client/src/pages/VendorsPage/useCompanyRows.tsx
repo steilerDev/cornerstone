@@ -213,7 +213,7 @@ export function useCompanyRows({ onDelete }: UseCompanyRowsOptions): RowProps {
     facts: (v) => {
       const phone = phoneOf(v);
       return [
-        { key: 'stillToPay', keep: true, content: <StillToPay vendor={v} surface="card" /> },
+        { key: 'stillToPay', noShrink: true, content: <StillToPay vendor={v} surface="card" /> },
         {
           key: 'call',
           content:

@@ -991,14 +991,13 @@ test.describe('Companies list - Still to pay and Offers (AC6)', { tag: '@respons
     await expect(list.row(withMoney)).toBeVisible();
     await expect(list.stillToPay(moneyId)).toContainText(amount('600.00'));
     await expect(list.stillToPay(moneyId)).toHaveAttribute('data-figure', 'still-to-pay');
-    // Offers is a table column; the phone card shows Trade, Still to pay and Call
+    // Offers is a table column; the phone card shows Still to pay and Call
     if (await list.isTableSurface()) {
       await expect(list.row(withMoney)).toContainText(amount('1,200.00'));
       await expect(list.row(withMoney)).toContainText('paid');
       await expect(list.row(bare)).toContainText('No offers');
       await expect(list.tableHeaders).toHaveText([
         /^Company/,
-        /^Trade/,
         /^Phone/,
         /^Still to pay/,
         /^Offers/,

@@ -435,6 +435,11 @@
   max-width: 100%;
 }
 
+.fact[data-no-shrink] {
+  flex-shrink: 0;
+  max-width: 100%;
+}
+
 .fact[data-keep] {
   flex-shrink: 0.2;
 }

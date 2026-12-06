@@ -233,7 +233,12 @@ describe('card facts', () => {
     show(
       <div data-testid="facts">
         {out.facts!(row).map((f) => (
-          <span key={f.key} data-key={f.key} data-keep={String(f.keep ?? false)}>
+          <span
+            key={f.key}
+            data-key={f.key}
+            data-keep={String(f.keep ?? false)}
+            data-no-shrink={String(f.noShrink ?? false)}
+          >
             {f.content}
           </span>
         ))}
@@ -253,8 +258,11 @@ describe('card facts', () => {
       c.getAttribute('data-key'),
     );
     expect(keys).toEqual(['stillToPay', 'call']);
-    expect(screen.getByTestId('facts').children[0]).toHaveAttribute('data-keep', 'true');
-    expect(screen.getByTestId('facts').children[1]).toHaveAttribute('data-keep', 'false');
+    const [pay, call] = Array.from(screen.getByTestId('facts').children);
+    expect(pay).toHaveAttribute('data-no-shrink', 'true');
+    expect(pay).toHaveAttribute('data-keep', 'false');
+    expect(call).toHaveAttribute('data-no-shrink', 'false');
+    expect(call).toHaveAttribute('data-keep', 'false');
     expect(screen.getByTestId('facts')).not.toHaveTextContent('Roofing');
     expect(screen.getByTestId('company-still-to-pay-mobile-c1')).toHaveTextContent('€90.00');
     expect(screen.getByTestId('company-call-mobile-c1')).toHaveTextContent('Call 555-0142');

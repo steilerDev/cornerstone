@@ -305,7 +305,11 @@ function CardRow<T, C>(props: ObjectListRowProps<T, C>) {
                 ·
               </span>
             ) : null}
-            <span className={styles.fact} data-keep={fact.keep || undefined}>
+            <span
+              className={styles.fact}
+              data-keep={fact.keep || undefined}
+              data-no-shrink={fact.noShrink || undefined}
+            >
               {fact.content}
             </span>
           </Fragment>
