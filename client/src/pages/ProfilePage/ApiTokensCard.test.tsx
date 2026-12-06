@@ -149,6 +149,7 @@ describe('ApiTokensCard', () => {
       const section = screen.getByTestId('account-api');
       const heading = screen.getByRole('heading', { level: 2, name: 'API access' });
       expect(section).toHaveAttribute('aria-labelledby', 'account-api-access');
+      expect(section).toHaveClass('settingsGridFull');
       expect(heading).toHaveAttribute('id', 'account-api-access');
       expect(heading).toHaveAttribute('tabindex', '-1');
       expect(section).toHaveTextContent(

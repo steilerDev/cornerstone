@@ -250,11 +250,12 @@ describe('ProfilePage', () => {
       expect(headings[0]).toBe('Your details');
     });
 
-    it('puts the four cards directly in one settings grid, in order (#2391)', () => {
+    it('puts the five cards directly in one settings grid, in order (#2391)', () => {
       renderPage();
       const sections = [
         'account-profile',
         'account-sync',
+        'account-api',
         'account-preferences',
         'account-password',
       ].map((id) => screen.getByTestId(id));

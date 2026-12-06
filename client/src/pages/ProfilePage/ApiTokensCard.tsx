@@ -14,6 +14,7 @@ import { useApiTokenCreate } from '../../objectForms/useApiTokenCreate.js';
 import { listApiTokens, revokeApiToken } from '../../lib/apiTokensApi.js';
 import { ApiClientError } from '../../lib/apiClient.js';
 import { useFormatters } from '../../lib/formatters.js';
+import sharedStyles from '../../styles/shared.module.css';
 import styles from './ApiTokensCard.module.css';
 
 /** Deep-link anchor of the Account › API access heading. */
@@ -268,7 +269,7 @@ export function ApiTokensCard() {
   return (
     <section
       ref={sectionRef}
-      className={styles.card}
+      className={`${styles.card} ${sharedStyles.settingsGridFull}`}
       aria-labelledby={API_ACCESS_ANCHOR}
       data-testid="account-api"
     >

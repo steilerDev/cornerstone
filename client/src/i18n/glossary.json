@@ -2606,9 +2606,9 @@
       },
       "de": {
         "singular": "API-Zugriff",
-        "note": "Proposed in #2394; pending product-owner approval."
+        "note": "Approved by the product owner in #2394 (2026-12-06)."
       },
-      "deSource": "shipped",
+      "deSource": "approved",
       "definition": "Where you create and revoke personal tokens for scripts and agents that work as you.",
       "doNotUse": [],
       "formerly": []
@@ -2622,9 +2622,9 @@
       "de": {
         "singular": "API-Token",
         "plural": "API-Tokens",
-        "note": "Proposed in #2394; pending product-owner approval."
+        "note": "Approved by the product owner in #2394 (2026-12-06)."
       },
-      "deSource": "shipped",
+      "deSource": "approved",
       "definition": "A secret string that lets a script or an agent act as you without signing in.",
       "doNotUse": [],
       "formerly": []

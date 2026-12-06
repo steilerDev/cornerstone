@@ -1,7 +1,8 @@
 /**
  * E2E tests for the Settings > Account re-layout (Story #2214, EPIC-21)
  *
- * Four sections in order: Your details, Calendar & contacts sync, Preferences, Password.
+ * Five sections in order: Your details, Calendar & contacts sync, API access, Preferences,
+ * Password.
  *
  * Scenarios (AC ids from the spec):
  * - AC1/AC2 order: sections in order at every viewport; contents of each section
@@ -92,24 +93,28 @@ async function mockPreferences(page: Page): Promise<{ key: string; value: string
 }
 
 test.describe('Account page layout', { tag: '@responsive' }, () => {
-  test('AC1/AC2: the four sections appear in order with their contents', async ({ page }) => {
+  test('AC1/AC2: the five sections appear in order with their contents', async ({ page }) => {
     const profilePage = new ProfilePage(page);
     await profilePage.goto();
+    // The API card's height changes while its list loads
+    await expect(profilePage.newTokenButton).toBeVisible();
 
     for (const section of [
       profilePage.profileSection,
       profilePage.syncSection,
+      profilePage.apiSection,
       profilePage.preferencesSection,
       profilePage.passwordSection,
     ]) {
       await expect(section).toBeVisible();
     }
 
-    // Visual and DOM order: Profile, Calendar & contacts sync, Preferences, Password
+    // Visual and DOM order: Profile, Calendar & contacts sync, API access, Preferences, Password
     const tops: number[] = [];
     for (const section of [
       profilePage.profileSection,
       profilePage.syncSection,
+      profilePage.apiSection,
       profilePage.preferencesSection,
       profilePage.passwordSection,
     ]) {
@@ -120,29 +125,39 @@ test.describe('Account page layout', { tag: '@responsive' }, () => {
     expect(tops).toEqual([...tops].sort((a, b) => a - b));
     const width = page.viewportSize()?.width ?? 0;
     if (width >= 1264) {
-      // Two-up (#2391): Profile and sync share a top, Preferences and Password a lower one
-      expect(Math.abs((tops[0] ?? 0) - (tops[1] ?? 1)), 'Profile / sync top').toBeLessThanOrEqual(
-        1,
-      );
+      // Two-up (#2391): Profile and sync share a top; the API card spans both columns below
+      // them; Preferences and Password share a lower top.
+      const [t0, t1, t2, t3, t4] = tops as [number, number, number, number, number];
+      expect(Math.abs(t0 - t1), 'Profile / sync top').toBeLessThanOrEqual(1);
+      expect(t2, 'API card is below the first row').toBeGreaterThan(t0 + 1);
+      expect(Math.abs(t3 - t4), 'Preferences / Password top').toBeLessThanOrEqual(1);
+      expect(t3, 'last row is below the API card').toBeGreaterThan(t2 + 1);
+
+      const profile = await profilePage.profileSection.boundingBox();
+      const sync = await profilePage.syncSection.boundingBox();
+      const api = await profilePage.apiSection.boundingBox();
+      if (!profile || !sync || !api) throw new Error('section has no box');
+      expect(Math.abs(api.x - profile.x), 'API card left edge').toBeLessThanOrEqual(1);
       expect(
-        Math.abs((tops[2] ?? 0) - (tops[3] ?? 1)),
-        'Preferences / Password top',
+        Math.abs(api.x + api.width - (sync.x + sync.width)),
+        'API card right edge',
       ).toBeLessThanOrEqual(1);
-      expect(tops[2] ?? 0, 'second row is lower').toBeGreaterThan((tops[0] ?? 0) + 1);
     } else {
-      expect(new Set(tops).size).toBe(4);
+      expect(new Set(tops).size).toBe(5);
     }
 
     // One labelled h2 per section, in the same order
     await expect(page.locator('main h2')).toHaveText([
       'Your details',
       'Calendar & contacts sync',
+      'API access',
       'Preferences',
       'Password',
     ]);
     for (const section of [
       profilePage.profileSection,
       profilePage.syncSection,
+      profilePage.apiSection,
       profilePage.preferencesSection,
       profilePage.passwordSection,
     ]) {
@@ -323,6 +338,7 @@ test.describe('Account page responsive sizes (UX spec section 10)', { tag: '@res
       for (const section of [
         profilePage.profileSection,
         profilePage.syncSection,
+        profilePage.apiSection,
         profilePage.preferencesSection,
         profilePage.passwordSection,
       ]) {
