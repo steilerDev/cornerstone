@@ -104,8 +104,8 @@ describe('I18N_UNION_KEYS locale parity (#2029 AC5)', () => {
     expect(missingKeys(set, LOCALE_JSON[set.ns][locale])).toEqual([]);
   });
 
-  it('iterates all 83 registered sets', () => {
-    expect(SETS).toHaveLength(83);
+  it('iterates all 84 registered sets', () => {
+    expect(SETS).toHaveLength(84);
   });
 });
 
@@ -250,6 +250,7 @@ describe('I18N_UNION_KEYS registry', () => {
       'integrationStatus',
       'backupRun',
       'userAccountStatus',
+      'apiTokenStatus',
       'createMenuEntry',
       'quickLogMode',
       'whoGroup',

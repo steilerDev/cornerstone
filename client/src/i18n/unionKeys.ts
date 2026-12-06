@@ -78,6 +78,7 @@ import {
 import { ATTENTION_KIND_WORDS } from '../lib/attention/kinds.js';
 import { BACKUP_RUN_OUTCOMES, INTEGRATION_STATUSES } from '../lib/integrationStatus.js';
 import { USER_ACCOUNT_STATUSES } from '../lib/userAccountStatus.js';
+import { API_TOKEN_STATUSES } from '../lib/apiTokenStatus.js';
 import { TERM_HINT_TERMS } from '../lib/termHints.js';
 import { REPORT_SKIP_REASONS } from '../lib/reportContent/types.js';
 import { CREATE_MENU_ENTRY_IDS } from '../navigation/createEntries.js';
@@ -299,6 +300,8 @@ export const I18N_UNION_KEYS = {
   backupRun: unionKeySet('common', 'backupRun', BACKUP_RUN_OUTCOMES),
   /** common — account chip on Settings > Users (Active, Locked, Deactivated) (#2219). */
   userAccountStatus: unionKeySet('common', 'userAccountStatus', USER_ACCOUNT_STATUSES),
+  /** common — expired chip on Settings > Account > API access (#2394). */
+  apiTokenStatus: unionKeySet('common', 'apiTokenStatus', API_TOKEN_STATUSES),
   /** common — New menu / New sheet entry label. */
   createMenuEntry: unionKeySet('common', 'createMenu.entry', CREATE_MENU_ENTRY_IDS),
   /** common — Log now tile label in the New sheet. */

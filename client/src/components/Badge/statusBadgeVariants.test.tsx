@@ -19,6 +19,7 @@ import {
 } from '@cornerstone/shared';
 import { COST_LINE_STATES } from '../CostLineTable/costLineState.js';
 import { USER_ACCOUNT_STATUSES } from '../../lib/userAccountStatus.js';
+import { API_TOKEN_STATUSES } from '../../lib/apiTokenStatus.js';
 import { BACKUP_RUN_OUTCOMES, INTEGRATION_STATUSES } from '../../lib/integrationStatus.js';
 import enCommon from '../../i18n/en/common.json';
 import enBudget from '../../i18n/en/budget.json';
@@ -29,6 +30,7 @@ import { Badge } from './Badge.js';
 import badgeStyles from './Badge.module.css';
 import {
   CheckIcon,
+  buildApiTokenStatusVariants,
   buildBackupRunVariants,
   buildCostLineStateVariants,
   buildDiaryOutcomeVariants,
@@ -466,6 +468,14 @@ describe.each([
     'userAccountStatus',
     { active: 'Active', locked: 'Locked', deactivated: 'Deactivated' },
     { active: 'userActive', locked: 'warning', deactivated: 'userDeactivated' },
+  ],
+  [
+    'buildApiTokenStatusVariants (#2394)',
+    buildApiTokenStatusVariants,
+    API_TOKEN_STATUSES,
+    'apiTokenStatus',
+    { expired: 'Expired' },
+    { expired: 'warning' },
   ],
 ] as const)('%s', (_name, build, members, key, labels, classes) => {
   const variants = build(realT) as Record<string, { label: string; className?: string }>;

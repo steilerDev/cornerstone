@@ -778,6 +778,9 @@
     "locked": "Gesperrt",
     "deactivated": "Deaktiviert"
   },
+  "apiTokenStatus": {
+    "expired": "Abgelaufen"
+  },
   "integrationsLink": {
     "label": "Zu den Integrationen"
   },

@@ -138,5 +138,10 @@ describe('ErrorCode type', () => {
     it('includes REORDER_SET_MISMATCH for the reference-list reorder endpoints (#2215)', () => {
       expect(ERROR_CODES).toContain('REORDER_SET_MISMATCH');
     });
+
+    it('includes the personal API token codes', () => {
+      expect(ERROR_CODES).toContain('SESSION_REQUIRED');
+      expect(ERROR_CODES).toContain('API_TOKEN_LIMIT_REACHED');
+    });
   });
 });

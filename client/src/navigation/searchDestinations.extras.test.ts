@@ -54,6 +54,8 @@ describe('TERM_EXTRAS destinations', () => {
     ['Daily log', 'diary', { types: 'daily_log' }],
     ['Site visit', 'diary', { types: 'site_visit' }],
     ['Defect', 'diary', { types: 'issue' }],
+    ['API access', 'settingsProfile', undefined],
+    ['API token', 'settingsProfile', undefined],
   ] as const)('"%s" opens %s with %j', (word, route, query) => {
     const hit = realFinder(word).find((d) => d.term === word && d.route === route);
     expect(hit).toBeDefined();

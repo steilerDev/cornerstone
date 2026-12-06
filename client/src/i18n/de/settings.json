@@ -221,6 +221,55 @@
     "regenerateLead": "Apps, die das aktuelle Token verwenden, synchronisieren nicht mehr, bis du sie aktualisierst.",
     "regenerateAction": "Neues Token erstellen"
   },
+  "apiTokens": {
+    "heading": "API-Zugriff",
+    "description": "Mit einem Token kann ein Skript oder ein Agent in deinem Namen in Cornerstone arbeiten, ohne dass du dich anmeldest. Es kann alles lesen, ändern und löschen, was du auch kannst, aber nichts an Anmeldung, Benutzern oder Sicherungen ändern. Halte es geheim.",
+    "listTitle": "Tokens",
+    "newToken": "Neues Token",
+    "empty": "Noch keine API-Tokens. Erstelle eines, damit ein Skript oder ein Agent Cornerstone in deinem Namen nutzen kann.",
+    "created": "Erstellt am {{date}}",
+    "expires": "Läuft ab am {{date}}",
+    "expired": "Abgelaufen am {{date}}",
+    "lastUsed": "Zuletzt verwendet am {{date}}",
+    "noExpiry": "Kein Ablauf",
+    "neverUsed": "Nie verwendet",
+    "hint": "endet auf",
+    "limitReached": "Du hast das Limit von {{limit}} Tokens erreicht. Widerrufe eines, um ein neues zu erstellen.",
+    "loadFailed": "Deine Tokens konnten nicht geladen werden. Bitte versuche es erneut.",
+    "form": {
+      "title": "Neues API-Token",
+      "name": "Name",
+      "nameHint": "Damit du Tokens auseinanderhalten kannst, zum Beispiel den Namen des Skripts.",
+      "nameRequired": "Gib einen Namen ein.",
+      "nameTooLong": "Verwende höchstens {{max}} Zeichen.",
+      "expires": "Läuft ab",
+      "days30": "30 Tage",
+      "days90": "90 Tage",
+      "days365": "1 Jahr",
+      "none": "Kein Ablauf",
+      "expiresHint": "Das Token funktioniert ab {{date}} nicht mehr.",
+      "noExpiryHint": "Dieses Token funktioniert, bis du es widerrufst.",
+      "submit": "Token erstellen",
+      "submitting": "Wird erstellt…"
+    },
+    "secret": {
+      "warning": "Kopiere dieses Token jetzt. Es wird nur einmal angezeigt.",
+      "copy": "Kopieren",
+      "copied": "Kopiert",
+      "done": "Fertig",
+      "copyFailed": "Kopieren nicht möglich. Markiere das Token und kopiere es von Hand."
+    },
+    "createdAnnouncement": "Token {{name}} erstellt.",
+    "copiedAnnouncement": "Token kopiert.",
+    "revokedAnnouncement": "Token {{name}} widerrufen.",
+    "revoke": {
+      "action": "Widerrufen",
+      "busy": "Wird widerrufen…",
+      "title": "{{name}} widerrufen?",
+      "lead": "Alles, was dieses Token nutzt, funktioniert sofort nicht mehr.",
+      "failed": "Das Token konnte nicht widerrufen werden. Bitte versuche es erneut."
+    }
+  },
   "trades": {
     "plumbing": "Sanitär",
     "hvac": "Heizung, Klima, Lüftung",

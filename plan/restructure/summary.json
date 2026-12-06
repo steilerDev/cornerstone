@@ -1,16 +1,16 @@
 {
   "schemaVersion": 1,
   "capabilities": {
-    "total": 503,
+    "total": 507,
     "byChange": {
       "consolidated-entry-points": 14,
       "demoted": 19,
       "merged": 41,
       "moved": 47,
       "promoted": 48,
-      "same": 334
+      "same": 338
     },
-    "byGate": { "ai": 1, "none": 451, "oidc": 8, "paperless": 23, "paperless+ai": 20 },
+    "byGate": { "ai": 1, "none": 455, "oidc": 8, "paperless": 23, "paperless+ai": 20 },
     "byDestinationSection": {
       "404 page": 1,
       "All lists": 3,
@@ -41,7 +41,8 @@
       "Photos": 8,
       "Purchases": 53,
       "Router": 2,
-      "Settings": 48,
+      "Scripts and agents over /api/*; set up from Settings": 1,
+      "Settings": 51,
       "Site diary": 36,
       "System (no UI) -> Money": 2,
       "System (no UI) -> Tasks": 1,
@@ -68,7 +69,7 @@
       "Task / Purchase page": 7,
       "Tasks": 94
     },
-    "byDomain": { "household": 59, "journal": 88, "money": 130, "platform": 123, "work": 103 },
+    "byDomain": { "household": 59, "journal": 88, "money": 130, "platform": 127, "work": 103 },
     "clicksHistogram": { "0": 2, "1": 11, "2": 33 },
     "dailyWeeklyInSettings": 0
   },

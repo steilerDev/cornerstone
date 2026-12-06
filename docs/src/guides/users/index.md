@@ -39,3 +39,4 @@ Users can view and edit their profile:
 
 - [OIDC Setup](oidc-setup) -- Connect your identity provider
 - [Admin Panel](admin-panel) -- Manage users and roles
+- [Use the API with a token](api-tokens) -- Let a script or AI agent work in Cornerstone as you

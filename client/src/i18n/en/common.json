@@ -853,6 +853,9 @@
     "locked": "Locked",
     "deactivated": "Deactivated"
   },
+  "apiTokenStatus": {
+    "expired": "Expired"
+  },
   "integrationsLink": {
     "label": "See Integrations"
   },

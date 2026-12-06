@@ -886,3 +886,16 @@ export type {
   HomePreferenceKey,
   HomePreferenceInvalidReason,
 } from './lib/homePreferences.js';
+
+export {
+  API_TOKEN_EXPIRY_DAYS,
+  API_TOKEN_NAME_MAX_LENGTH,
+  API_TOKEN_LIMIT,
+} from './types/apiToken.js';
+export type {
+  ApiTokenExpiryDays,
+  ApiToken,
+  ApiTokenListResponse,
+  CreateApiTokenRequest,
+  CreateApiTokenResponse,
+} from './types/apiToken.js';

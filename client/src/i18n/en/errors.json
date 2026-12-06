@@ -57,5 +57,7 @@
   "INVALID_DEPOSIT_DATE_FOR_STATUS": "This date cannot be set for the progress payment's current status.",
   "OIDC_MISSING_EMAIL": "Your identity provider did not supply an email address.",
   "SUBMISSION_ALREADY_REVERTED": "This submission was already reverted.",
-  "SUBMISSION_CHANGED": "Some invoices changed since the submission, so it can't be reverted."
+  "SUBMISSION_CHANGED": "Some invoices changed since the submission, so it can't be reverted.",
+  "SESSION_REQUIRED": "Sign in with your browser to do this. An API token is not enough.",
+  "API_TOKEN_LIMIT_REACHED": "You have reached the token limit. Revoke one to create another."
 }

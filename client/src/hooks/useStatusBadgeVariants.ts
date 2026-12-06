@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
+  buildApiTokenStatusVariants,
   buildAttentionTierVariants,
   buildBackupRunVariants,
   buildBudgetVerdictVariants,
@@ -33,6 +34,7 @@ export function useStatusBadgeVariants() {
       integration: buildIntegrationStatusVariants(t),
       backupRun: buildBackupRunVariants(t),
       userAccount: buildUserAccountStatusVariants(t),
+      apiToken: buildApiTokenStatusVariants(t),
       invoice: buildInvoiceStatusVariants(t),
       costLine: buildCostLineStateVariants(t),
       progressPayment: buildProgressPaymentStatusVariants(t),

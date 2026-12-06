@@ -7,7 +7,12 @@ import { buildApp } from '../app.js';
 import * as userService from '../services/userService.js';
 import * as sessionService from '../services/sessionService.js';
 import { users } from '../db/schema.js';
+import Fastify from 'fastify';
 import type { FastifyInstance } from 'fastify';
+import configPlugin from '../plugins/config.js';
+import dbPlugin from '../plugins/db.js';
+import errorHandlerPlugin from '../plugins/errorHandler.js';
+import userRoutes from './users.js';
 import type { UserResponse, ApiErrorResponse } from '@cornerstone/shared';
 
 describe('User Routes', () => {
@@ -2086,5 +2091,63 @@ describe('User Routes', () => {
       // Then: Response is 401
       expect(response.statusCode).toBe(401);
     });
+  });
+});
+
+describe('GET /api/users handler without the authentication hook', () => {
+  let app: FastifyInstance;
+  let tempDir: string;
+  let originalEnv: NodeJS.ProcessEnv;
+
+  beforeEach(async () => {
+    originalEnv = { ...process.env };
+    tempDir = mkdtempSync(join(tmpdir(), 'cornerstone-users-bare-test-'));
+    process.env.DATABASE_URL = join(tempDir, 'test.db');
+    process.env.SECURE_COOKIES = 'false';
+
+    // Same plugins as the app, except the authentication plugin: only the route itself
+    // can decide here. request.user stays null, as it does for an unauthenticated request.
+    app = Fastify({ logger: false });
+    await app.register(configPlugin);
+    await app.register(dbPlugin);
+    await app.register(errorHandlerPlugin);
+    app.decorateRequest('user', null);
+    await app.register(userRoutes, { prefix: '/api/users' });
+    await app.ready();
+  });
+
+  afterEach(async () => {
+    if (app) {
+      await app.close();
+    }
+    process.env = originalEnv;
+    try {
+      rmSync(tempDir, { recursive: true, force: true });
+    } catch {
+      // Ignore cleanup errors
+    }
+  });
+
+  it('returns 401 when the request has no user', async () => {
+    await userService.createLocalUser(
+      app.db,
+      'listed@example.com',
+      'Listed User',
+      'password123456',
+      'member',
+    );
+
+    const response = await app.inject({ method: 'GET', url: '/api/users' });
+
+    expect(response.statusCode).toBe(401);
+    const body = JSON.parse(response.body) as ApiErrorResponse;
+    expect(body.error.code).toBe('UNAUTHORIZED');
+    expect(response.body).not.toContain('listed@example.com');
+  });
+
+  it('returns 401 for a search query without a user', async () => {
+    const response = await app.inject({ method: 'GET', url: '/api/users?q=a' });
+
+    expect(response.statusCode).toBe(401);
   });
 });

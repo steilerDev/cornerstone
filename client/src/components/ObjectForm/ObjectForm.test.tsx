@@ -326,6 +326,49 @@ describe('saving', () => {
     expect(onCreated).toHaveBeenCalledTimes(1);
   });
 
+  it('shows the schema submitLabel and submittingLabel instead of Save and Saving…', async () => {
+    const user = userEvent.setup();
+    let resolve!: (r: ObjectFormResult) => void;
+    const submit = jest.fn<SubmitFn>(
+      () =>
+        new Promise((r) => {
+          resolve = r;
+        }),
+    );
+    setup({
+      schema: makeSchema({ submit, submitLabel: 'Create token', submittingLabel: 'Creating…' }),
+    });
+    expect(save()).toHaveTextContent('Create token');
+    expect(save()).not.toHaveTextContent('Save');
+
+    await user.type(title(), 'Hello');
+    await user.click(save());
+
+    expect(save()).toHaveTextContent('Creating…');
+    expect(save()).not.toHaveTextContent('Create token');
+    await act(async () => {
+      resolve(RESULT);
+    });
+  });
+
+  it('uses submitLabel while idle and the default Saving… when only submitLabel is set', async () => {
+    const user = userEvent.setup();
+    let resolve!: (r: ObjectFormResult) => void;
+    const submit = jest.fn<SubmitFn>(
+      () =>
+        new Promise((r) => {
+          resolve = r;
+        }),
+    );
+    setup({ schema: makeSchema({ submit, submitLabel: 'Create token' }) });
+    await user.type(title(), 'Hello');
+    await user.click(save());
+    expect(save()).toHaveTextContent('Saving…');
+    await act(async () => {
+      resolve(RESULT);
+    });
+  });
+
   it('a select ignores changes while busy', async () => {
     const user = userEvent.setup();
     let resolve!: (r: ObjectFormResult) => void;

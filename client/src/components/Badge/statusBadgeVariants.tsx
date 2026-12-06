@@ -37,6 +37,8 @@ import type { BackupRunOutcome, IntegrationStatus } from '../../lib/integrationS
 import { BACKUP_RUN_OUTCOMES, INTEGRATION_STATUSES } from '../../lib/integrationStatus.js';
 import type { UserAccountStatus } from '../../lib/userAccountStatus.js';
 import { USER_ACCOUNT_STATUSES } from '../../lib/userAccountStatus.js';
+import type { ApiTokenStatus } from '../../lib/apiTokenStatus.js';
+import { API_TOKEN_STATUSES } from '../../lib/apiTokenStatus.js';
 import type { ScheduleSignalState, ShownScheduleSignal } from '../../lib/scheduleDates.js';
 import { I18N_UNION_KEYS } from '../../i18n/unionKeys.js';
 import { diaryEntryTypeLabelKey } from '../../lib/diaryEntryTypeLabel.js';
@@ -261,6 +263,22 @@ export function buildUserAccountStatusVariants(
     result[status] = {
       label: t(set.key(status), { ns: set.ns }),
       className: USER_ACCOUNT_STATUS_CLASS[status],
+    };
+  }
+  return result;
+}
+
+const API_TOKEN_STATUS_CLASS: Record<ApiTokenStatus, string> = {
+  expired: badgeStyles.warning!,
+};
+
+export function buildApiTokenStatusVariants(t: StatusLabelT): Record<ApiTokenStatus, BadgeVariant> {
+  const set = I18N_UNION_KEYS.apiTokenStatus;
+  const result = {} as Record<ApiTokenStatus, BadgeVariant>;
+  for (const status of API_TOKEN_STATUSES) {
+    result[status] = {
+      label: t(set.key(status), { ns: set.ns }),
+      className: API_TOKEN_STATUS_CLASS[status],
     };
   }
   return result;

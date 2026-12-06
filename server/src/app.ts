@@ -62,6 +62,7 @@ import householdItemSubsidyRoutes from './routes/householdItemSubsidies.js';
 import householdItemSubsidyPaybackRoutes from './routes/householdItemSubsidyPayback.js';
 import vendorContactRoutes from './routes/vendorContacts.js';
 import davTokenRoutes from './routes/davTokens.js';
+import apiTokenRoutes from './routes/apiTokens.js';
 import davRoutes from './routes/dav.js';
 import backupRoutes from './routes/backups.js';
 import undoRoutes from './routes/undo.js';
@@ -124,14 +125,14 @@ export async function buildApp(): Promise<FastifyInstance> {
   // Database connection & migrations
   await app.register(dbPlugin);
 
-  // Authentication & session management (after db, before routes)
-  await app.register(authPlugin);
-
   // Security headers (CSP, HSTS, X-Frame-Options, etc.)
   await app.register(helmetPlugin);
 
   // Rate limiting (global defaults, per-route overrides on auth endpoints)
   await app.register(rateLimitPlugin);
+
+  // Authentication & session management (after db and rate limiting, before routes)
+  await app.register(authPlugin);
 
   // Config routes (public — no auth required)
   await app.register(configRoutes, { prefix: '/api/config' });
@@ -147,6 +148,9 @@ export async function buildApp(): Promise<FastifyInstance> {
 
   // DAV token routes (nested under users)
   await app.register(davTokenRoutes, { prefix: '/api/users/me/dav' });
+
+  // Personal API token routes (nested under users)
+  await app.register(apiTokenRoutes, { prefix: '/api/users/me/api-tokens' });
 
   // Work item routes
   await app.register(workItemRoutes, { prefix: '/api/work-items' });

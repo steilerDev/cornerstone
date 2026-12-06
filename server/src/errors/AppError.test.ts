@@ -25,6 +25,8 @@ import {
   ReorderSetMismatchError,
   SubmissionAlreadyRevertedError,
   SubmissionChangedError,
+  SessionRequiredError,
+  ApiTokenLimitReachedError,
 } from './AppError.js';
 
 describe('AppError', () => {
@@ -383,6 +385,27 @@ describe('submission revert errors (#2243)', () => {
     expect(e.details).toEqual({ items });
     expect(new SubmissionChangedError('custom').message).toBe('custom');
   });
+
+  it('SessionRequiredError is a 403 SESSION_REQUIRED with an overridable message and details', () => {
+    const e = new SessionRequiredError();
+    expect(e).toBeInstanceOf(AppError);
+    expect(e.statusCode).toBe(403);
+    expect(e.code).toBe('SESSION_REQUIRED');
+    expect(e.name).toBe('SessionRequiredError');
+    expect(e.details).toBeUndefined();
+    const custom = new SessionRequiredError('custom', { a: 1 });
+    expect(custom.message).toBe('custom');
+    expect(custom.details).toEqual({ a: 1 });
+  });
+
+  it('ApiTokenLimitReachedError is a 409 API_TOKEN_LIMIT_REACHED carrying details.limit', () => {
+    const e = new ApiTokenLimitReachedError(20);
+    expect(e).toBeInstanceOf(AppError);
+    expect(e.statusCode).toBe(409);
+    expect(e.code).toBe('API_TOKEN_LIMIT_REACHED');
+    expect(e.name).toBe('ApiTokenLimitReachedError');
+    expect(e.details).toEqual({ limit: 20 });
+  });
 });
 
 describe('every AppError subclass', () => {
@@ -392,7 +415,7 @@ describe('every AppError subclass', () => {
   ) as [string, ErrorCtor][];
 
   it('is discovered (guards against the table silently becoming empty)', () => {
-    expect(subclasses).toHaveLength(47);
+    expect(subclasses).toHaveLength(49);
   });
 
   it.each(subclasses)(

@@ -7,7 +7,9 @@ import { buildApp } from '../app.js';
 import * as userService from '../services/userService.js';
 import * as sessionService from '../services/sessionService.js';
 import * as davTokenService from '../services/davTokenService.js';
-import { workItems, vendors } from '../db/schema.js';
+import * as apiTokenService from '../services/apiTokenService.js';
+import { eq } from 'drizzle-orm';
+import { workItems, vendors, users } from '../db/schema.js';
 
 describe('DAV Routes', () => {
   let app: FastifyInstance;
@@ -264,6 +266,55 @@ describe('DAV Routes', () => {
       });
 
       expect(response.statusCode).toBe(207);
+    });
+
+    it('returns 401 with WWW-Authenticate for the DAV token of a deactivated user', async () => {
+      const { userId, basicAuth } = await createUserWithToken('deactivated-dav@test.com');
+      const before = await davInject({
+        method: 'PROPFIND',
+        url: '/dav/',
+        headers: { Authorization: basicAuth },
+      });
+      expect(before.statusCode).toBe(207);
+
+      userService.deactivateUser(app.db, userId);
+
+      const response = await davInject({
+        method: 'PROPFIND',
+        url: '/dav/',
+        headers: { Authorization: basicAuth },
+      });
+      expect(response.statusCode).toBe(401);
+      expect(response.headers['www-authenticate']).toBe('Basic realm="Cornerstone DAV"');
+    });
+
+    it('accepts the DAV token again once deactivated_at is cleared in the database', async () => {
+      const { userId, basicAuth } = await createUserWithToken('cleared-dav@test.com');
+      userService.deactivateUser(app.db, userId);
+      app.db.update(users).set({ deactivatedAt: null }).where(eq(users.id, userId)).run();
+
+      const response = await davInject({
+        method: 'PROPFIND',
+        url: '/dav/',
+        headers: { Authorization: basicAuth },
+      });
+      expect(response.statusCode).toBe(207);
+    });
+
+    it('does not accept a personal API token as a Bearer credential', async () => {
+      const { userId } = await createUserWithToken('bearer-dav@test.com');
+      const { secret } = apiTokenService.createToken(app.db, userId, {
+        name: 'T',
+        expiresInDays: null,
+      });
+
+      const response = await davInject({
+        method: 'PROPFIND',
+        url: '/dav/',
+        headers: { Authorization: `Bearer ${secret}` },
+      });
+      expect(response.statusCode).toBe(401);
+      expect(response.headers['www-authenticate']).toBe('Basic realm="Cornerstone DAV"');
     });
 
     it('username part of Basic Auth is ignored (only token/password matters)', async () => {
