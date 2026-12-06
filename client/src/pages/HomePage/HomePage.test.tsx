@@ -215,6 +215,44 @@ describe('HomePage sections mode', () => {
     expect(screen.queryByTestId('home-setup')).toBeNull();
   });
 
+  describe('stacks (#2391)', () => {
+    const ids = (stack: HTMLElement) =>
+      Array.from(stack.children).map((el) => el.getAttribute('data-testid'));
+
+    it('groups Needs attention and Tidy up in stack 1, This week and Pulse in stack 2', async () => {
+      mockEverything();
+      await renderPage();
+      await sectionsShown();
+      await screen.findByTestId('home-latest');
+
+      const first = screen.getByTestId('home-stack-first');
+      const second = screen.getByTestId('home-stack-second');
+      expect(ids(first)).toEqual(['home-needs-attention', 'home-tidy-up']);
+      expect(ids(second)).toEqual(['home-this-week', 'home-pulse']);
+      expect(first).not.toContainElement(screen.getByTestId('home-latest'));
+      expect(second).not.toContainElement(screen.getByTestId('home-latest'));
+      expect(first).not.toContainElement(screen.getByTestId('home-footer-history'));
+      expect(second).not.toContainElement(screen.getByTestId('home-footer-history'));
+    });
+
+    it('leaves only Pulse in stack 2 when This week is hidden', async () => {
+      mockEverything([pref('home.hiddenSections', '["this-week"]')]);
+      await renderPage();
+      await sectionsShown();
+
+      expect(ids(screen.getByTestId('home-stack-second'))).toEqual(['home-pulse']);
+    });
+
+    it('does not render stack 2 when This week and Pulse are both hidden', async () => {
+      mockEverything([pref('home.hiddenSections', '["this-week","pulse"]')]);
+      await renderPage();
+      await sectionsShown();
+
+      expect(screen.getByTestId('home-stack-first')).toBeInTheDocument();
+      expect(screen.queryByTestId('home-stack-second')).toBeNull();
+    });
+  });
+
   it('mounts Tidy up only when there is something to tidy', async () => {
     mockEverything();
     mockGetAttention.mockResolvedValue(makeAttention([makeRow('N1')], []));
@@ -302,6 +340,8 @@ describe('HomePage set-up mode', () => {
 
     expect(await screen.findByTestId('home-setup')).toBeInTheDocument();
     expect(screen.queryByTestId('home-needs-attention')).toBeNull();
+    expect(screen.queryByTestId('home-stack-first')).toBeNull();
+    expect(screen.queryByTestId('home-stack-second')).toBeNull();
     // No Pulse in set-up mode: no verdict without data.
     expect(screen.queryByTestId('home-pulse')).toBeNull();
     expect(mockGetHomePulse).not.toHaveBeenCalled();

@@ -234,6 +234,20 @@ describe('ProfilePage', () => {
       expect(headings[0]).toBe('Your details');
     });
 
+    it('puts the four cards directly in one settings grid, in order (#2391)', () => {
+      renderPage();
+      const sections = [
+        'account-profile',
+        'account-sync',
+        'account-preferences',
+        'account-password',
+      ].map((id) => screen.getByTestId(id));
+      const grid = sections[0]!.parentElement as HTMLElement;
+      expect(grid).toHaveClass('settingsGrid');
+      expect(grid.parentElement).toHaveClass('settingsContainer');
+      expect(Array.from(grid.children)).toEqual(sections);
+    });
+
     it('labels each own section by its h2', () => {
       renderPage();
       for (const [testId, name] of [

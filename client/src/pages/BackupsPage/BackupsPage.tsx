@@ -164,14 +164,14 @@ export function BackupsPage() {
   // If restore has been initiated, show the restarting message
   if (restoreInitiated) {
     return (
-      <PageLayout maxWidth="narrow" title={pageTitle}>
+      <PageLayout title={pageTitle}>
         <EmptyState icon="⏳" message={t('backups.restartingMessage')} />
       </PageLayout>
     );
   }
 
   return (
-    <PageLayout maxWidth="narrow" title={pageTitle}>
+    <PageLayout title={pageTitle}>
       {/* Loading state */}
       {isLoading && <Skeleton lines={5} loadingLabel={t('backups.loading')} />}
 

@@ -134,3 +134,17 @@
     width: 100%;
   }
 }
+
+@container (min-width: 56rem) {
+  .form {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+  }
+
+  .success,
+  .error,
+  .actions {
+    grid-column: 1 / -1;
+  }
+}

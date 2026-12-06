@@ -336,22 +336,37 @@
   font-weight: var(--font-weight-semibold);
 }
 
+/* A list that holds entry rows. Compose it on the list element; it becomes a size container only
+   while it directly holds entry rows. Object rows open a non-portaled Sheet on tablets, which a
+   container would trap. */
 @media (min-width: 768px) {
-  .entryRow[data-has-strip='true'] {
-    display: grid;
-    grid-template-columns: auto 1fr;
-    gap: var(--spacing-4);
+  .entryList:has(> .entryRow) {
+    container: feed-entries / inline-size;
   }
 
-  .strip {
-    display: flex;
-    gap: var(--spacing-1);
-  }
+  /* Two aligned columns: the picture column is fixed and stays reserved without pictures. */
+  @container feed-entries (min-width: 32rem) {
+    .entryRow {
+      display: grid;
+      grid-template-columns: var(--feed-entry-strip-width) minmax(0, 1fr);
+      align-items: start;
+      column-gap: var(--spacing-4);
+    }
 
-  .thumb,
-  .thumbMore {
-    width: 3.5rem;
-    height: 3.5rem;
-    max-width: none;
+    .strip {
+      grid-column: 1;
+      grid-row: 1;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+
+    .entryBody {
+      grid-column: 2;
+      grid-row: 1;
+    }
+
+    .thumb,
+    .thumbMore {
+      max-width: none;
+    }
   }
 }

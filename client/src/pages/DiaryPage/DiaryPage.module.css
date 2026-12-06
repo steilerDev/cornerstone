@@ -126,15 +126,15 @@
   .skeletonRow {
     flex-direction: row;
     align-items: flex-start;
+    gap: var(--spacing-4);
   }
 
   .skeletonStrip {
-    display: flex;
+    flex: 0 0 var(--feed-entry-strip-width);
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 
   .skeletonCell {
-    width: 3.5rem;
-    height: 3.5rem;
     max-width: none;
   }
 }

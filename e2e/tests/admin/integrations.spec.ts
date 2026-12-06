@@ -472,7 +472,7 @@ test.describe('Integrations page: layout (Story #2217)', () => {
   const WIDTHS = [
     { width: 375, card: 343, padding: 16, stacked: true },
     { width: 768, card: 640, padding: 24, stacked: false },
-    { width: 1280, card: 640, padding: 24, stacked: false },
+    { width: 1200, card: 640, padding: 24, stacked: false },
   ] as const;
 
   for (const { width, card, padding, stacked } of WIDTHS) {
@@ -525,6 +525,34 @@ test.describe('Integrations page: layout (Story #2217)', () => {
       }
     });
   }
+
+  test('Layout at 1280px (two-up, #2391): cards 444px wide, side by side, equal height, last card full width', async ({
+    page,
+  }) => {
+    const integrations = new IntegrationsPage(page);
+    await integrations.mockStatus();
+    await integrations.mockProbe(PAPERLESS_PROBE.reachable);
+    await page.setViewportSize({ width: 1280, height: 900 });
+
+    await integrations.goto();
+    await waitForCards(integrations);
+
+    const first = await integrations.card('paperless').boundingBox();
+    const second = await integrations.card('ai').boundingBox();
+    if (!first || !second) throw new Error('cards have no box');
+    expect(Math.abs(first.width - 444)).toBeLessThanOrEqual(1);
+    expect(Math.abs(second.width - 444)).toBeLessThanOrEqual(1);
+    expect(Math.abs(first.y - second.y), 'same top').toBeLessThanOrEqual(1);
+    expect(Math.round(second.x - (first.x + first.width)), 'column gap').toBe(24);
+    // Cards of one row have the same height
+    expect(Math.abs(first.height - second.height), 'equal height').toBeLessThanOrEqual(1);
+
+    // The last card (public address) spans both columns: the grid's left edge, 912px wide
+    const last = await integrations.card('public-address').boundingBox();
+    if (!last) throw new Error('last card has no box');
+    expect(Math.abs(last.x - first.x), 'left edge').toBeLessThanOrEqual(1);
+    expect(Math.abs(last.width - 912), 'full width').toBeLessThanOrEqual(1);
+  });
 
   for (const width of [320, 375]) {
     test(`No horizontal overflow at ${width}px, even with long values`, async ({ page }) => {

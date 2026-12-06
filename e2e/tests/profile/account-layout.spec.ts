@@ -118,7 +118,20 @@ test.describe('Account page layout', { tag: '@responsive' }, () => {
       tops.push(box.y);
     }
     expect(tops).toEqual([...tops].sort((a, b) => a - b));
-    expect(new Set(tops).size).toBe(4);
+    const width = page.viewportSize()?.width ?? 0;
+    if (width >= 1264) {
+      // Two-up (#2391): Profile and sync share a top, Preferences and Password a lower one
+      expect(Math.abs((tops[0] ?? 0) - (tops[1] ?? 1)), 'Profile / sync top').toBeLessThanOrEqual(
+        1,
+      );
+      expect(
+        Math.abs((tops[2] ?? 0) - (tops[3] ?? 1)),
+        'Preferences / Password top',
+      ).toBeLessThanOrEqual(1);
+      expect(tops[2] ?? 0, 'second row is lower').toBeGreaterThan((tops[0] ?? 0) + 1);
+    } else {
+      expect(new Set(tops).size).toBe(4);
+    }
 
     // One labelled h2 per section, in the same order
     await expect(page.locator('main h2')).toHaveText([
@@ -294,7 +307,8 @@ test.describe('Account page responsive sizes (UX spec section 10)', { tag: '@res
   for (const [width, expected] of [
     [375, 343],
     [768, 640],
-    [1280, 640],
+    [900, 640],
+    [1200, 640],
   ] as const) {
     test(`the sections column is ${expected}px wide at ${width}px`, async ({ page }) => {
       await page.setViewportSize({ width, height: 900 });
@@ -393,8 +407,9 @@ test.describe('Account page responsive sizes (UX spec section 10)', { tag: '@res
     }
   });
 
-  test('desktop and tablet: sync actions sit in one row, not stacked', async ({ page }) => {
-    await page.setViewportSize({ width: 1280, height: 900 });
+  test('one-column widths: sync actions sit in one row, not stacked', async ({ page }) => {
+    // 1200px: a 832px page, below the two-up width, so the card is 640px wide
+    await page.setViewportSize({ width: 1200, height: 900 });
     const profilePage = new ProfilePage(page);
     await profilePage.mockTokenEndpoints('e2e-synthetic-token-0001', true);
     await profilePage.goto();
@@ -404,6 +419,41 @@ test.describe('Account page responsive sizes (UX spec section 10)', { tag: '@res
     if (!regenerate || !revoke) throw new Error('action buttons have no box');
     expect(Math.abs(regenerate.y - revoke.y)).toBeLessThanOrEqual(1);
     expect(revoke.x).toBeGreaterThan(regenerate.x);
+  });
+
+  test('two-up (#2391): the sync card is 444px wide, equal in height to its neighbour, actions stay inside', async ({
+    page,
+  }) => {
+    // 1280px: a 912px page, two columns of 444px
+    await page.setViewportSize({ width: 1280, height: 900 });
+    const profilePage = new ProfilePage(page);
+    await profilePage.mockTokenEndpoints('e2e-synthetic-token-0001', true);
+    await profilePage.goto();
+
+    const profile = await profilePage.profileSection.boundingBox();
+    const sync = await profilePage.syncSection.boundingBox();
+    if (!profile || !sync) throw new Error('sections have no box');
+    expect(Math.abs(sync.width - 444)).toBeLessThanOrEqual(1);
+    expect(Math.abs(profile.width - 444)).toBeLessThanOrEqual(1);
+    expect(Math.abs(profile.y - sync.y)).toBeLessThanOrEqual(1);
+    // Cards of one row have the same height (grid stretch)
+    expect(Math.abs(profile.height - sync.height)).toBeLessThanOrEqual(1);
+
+    // The actions wrap inside the card instead of spilling out of it
+    for (const action of [
+      profilePage.downloadProfileLink,
+      profilePage.regenerateTokenButton,
+      profilePage.revokeTokenButton,
+    ]) {
+      const box = await action.boundingBox();
+      if (!box) throw new Error('action has no box');
+      expect(box.x).toBeGreaterThanOrEqual(sync.x - 1);
+      expect(box.x + box.width).toBeLessThanOrEqual(sync.x + sync.width + 1);
+    }
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    );
+    expect(overflow).toBeLessThanOrEqual(0);
   });
 });
 

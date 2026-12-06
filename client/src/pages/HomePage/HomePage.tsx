@@ -122,7 +122,6 @@ export function HomePage() {
   return (
     <PageLayout
       title={tCommon('navigation.home')}
-      maxWidth="column"
       subtitle={subtitle}
       action={
         <OverflowMenu
@@ -136,45 +135,53 @@ export function HomePage() {
       testId="home-page"
     >
       <div className={styles.column}>
-        {!isDesktop ? <WhereAreYou /> : null}
-        {prefs.loaded && !prefs.failed && !prefs.noticeSeen ? (
-          <MovedNotice onDismiss={prefs.markNoticeSeen} />
-        ) : null}
-        {mode === 'loading' ? <Skeleton lines={6} /> : null}
-        {mode === 'setup' && setup.data ? (
-          <SetupChecklist
-            setup={setup.data}
-            onRefetch={setup.refresh}
-            onSkip={prefs.dismissSetup}
-          />
-        ) : null}
-        {mode === 'sections' ? (
-          <>
-            <AttentionSection attention={attention} headingRef={attentionHeadingRef} />
-            {!isHidden('tidy-up') ? (
-              <TidyUpSection
-                attention={attention}
-                open={tidyOpen}
-                onToggle={() => prefs.setCollapsed(tidyOpen ? ['tidy-up'] : [])}
-                fallbackFocusRef={attentionHeadingRef}
-              />
-            ) : null}
-            {!isHidden('this-week') ? <ThisWeekSection attention={attention} /> : null}
-            {!isHidden('pulse') ? <PulseSection /> : null}
-            {!isHidden('latest-from-site') ? <LatestSection /> : null}
-          </>
-        ) : null}
-        <div className={styles.footer}>
-          <NavAnchor
-            to={routeUrl('history')}
-            state={originState}
-            className={styles.footerLink}
-            data-testid="home-footer-history"
-          >
-            {t('footer.history')}
-            <span aria-hidden="true"> → </span>
-            <span className={styles.muted}>{t('footer.historyTo')}</span>
-          </NavAnchor>
+        <div className={styles.layout}>
+          {!isDesktop ? <WhereAreYou /> : null}
+          {prefs.loaded && !prefs.failed && !prefs.noticeSeen ? (
+            <MovedNotice onDismiss={prefs.markNoticeSeen} />
+          ) : null}
+          {mode === 'loading' ? <Skeleton lines={6} /> : null}
+          {mode === 'setup' && setup.data ? (
+            <SetupChecklist
+              setup={setup.data}
+              onRefetch={setup.refresh}
+              onSkip={prefs.dismissSetup}
+            />
+          ) : null}
+          {mode === 'sections' ? (
+            <>
+              <div className={styles.stack} data-testid="home-stack-first">
+                <AttentionSection attention={attention} headingRef={attentionHeadingRef} />
+                {!isHidden('tidy-up') ? (
+                  <TidyUpSection
+                    attention={attention}
+                    open={tidyOpen}
+                    onToggle={() => prefs.setCollapsed(tidyOpen ? ['tidy-up'] : [])}
+                    fallbackFocusRef={attentionHeadingRef}
+                  />
+                ) : null}
+              </div>
+              {!isHidden('this-week') || !isHidden('pulse') ? (
+                <div className={styles.stack} data-testid="home-stack-second">
+                  {!isHidden('this-week') ? <ThisWeekSection attention={attention} /> : null}
+                  {!isHidden('pulse') ? <PulseSection /> : null}
+                </div>
+              ) : null}
+              {!isHidden('latest-from-site') ? <LatestSection /> : null}
+            </>
+          ) : null}
+          <div className={styles.footer}>
+            <NavAnchor
+              to={routeUrl('history')}
+              state={originState}
+              className={styles.footerLink}
+              data-testid="home-footer-history"
+            >
+              {t('footer.history')}
+              <span aria-hidden="true"> → </span>
+              <span className={styles.muted}>{t('footer.historyTo')}</span>
+            </NavAnchor>
+          </div>
         </div>
       </div>
       {customizeOpen ? (

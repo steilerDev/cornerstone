@@ -1,11 +1,13 @@
-.column {
+.layout,
+.stack {
   display: flex;
   flex-direction: column;
   gap: var(--spacing-6);
   min-width: 0;
 }
 
-.column > section {
+.layout > section,
+.stack > section {
   margin-bottom: 0;
 }
 
@@ -30,6 +32,11 @@
   margin: 0;
   padding: 0;
   list-style: none;
+}
+
+.latestList {
+  composes: plainList;
+  composes: entryList from '../../components/FeedRow/FeedRow.module.css';
 }
 
 .inlineLink {
@@ -423,7 +430,8 @@
 }
 
 @media (min-width: 768px) {
-  .column {
+  .layout,
+  .stack {
     gap: var(--spacing-8);
   }
 }
@@ -435,4 +443,39 @@
   min-height: var(--touch-target-min);
   font-size: var(--font-size-2xl);
   line-height: 1;
+}
+
+@media (min-width: 1024px) {
+  .column {
+    container-type: inline-size;
+  }
+}
+
+/* Split: needs attention beside this week; everything else spans the page. */
+@container (min-width: 64rem) {
+  .layout {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+    column-gap: var(--spacing-6);
+  }
+
+  .layout > * {
+    grid-column: 1 / -1;
+  }
+
+  .layout > .stack {
+    grid-column: auto;
+  }
+
+  .tiles {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* Each half is at least 640px again: three tiles fit side by side. */
+@container (min-width: 82rem) {
+  .tiles {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
 }

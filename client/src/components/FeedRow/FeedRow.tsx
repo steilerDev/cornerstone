@@ -50,6 +50,7 @@ export interface FeedRowEntryProps {
 }
 
 const MAX_THUMBNAILS = 5;
+const MAX_THUMBNAILS_MORE = 99;
 const MAX_AREA_CHIPS = 3;
 
 export interface FeedRowEventProps {
@@ -221,11 +222,7 @@ function EntryFeedRow({
   const hasFacts = facts.length > 0 || Boolean(signedLabel);
 
   return (
-    <Root
-      className={styles.entryRow}
-      data-has-strip={shownThumbs.length > 0 ? 'true' : undefined}
-      data-testid={testId}
-    >
+    <Root className={styles.entryRow} data-testid={testId}>
       {shownThumbs.length > 0 ? (
         <div className={styles.strip} aria-hidden="true" data-testid={`${testId}-thumbs`}>
           {shownThumbs.map((thumb) => (
@@ -240,7 +237,11 @@ function EntryFeedRow({
           ))}
           {thumbnailsMore > 0 ? (
             <span className={styles.thumbMore} data-testid={`${testId}-thumbs-more`}>
-              {thumbnailsMoreLabel ? thumbnailsMoreLabel(thumbnailsMore) : `+${thumbnailsMore}`}
+              {thumbnailsMore > MAX_THUMBNAILS_MORE
+                ? `${MAX_THUMBNAILS_MORE}+`
+                : thumbnailsMoreLabel
+                  ? thumbnailsMoreLabel(thumbnailsMore)
+                  : `+${thumbnailsMore}`}
             </span>
           ) : null}
         </div>

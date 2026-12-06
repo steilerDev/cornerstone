@@ -578,12 +578,13 @@ export function IntegrationsPage() {
         hint={t('integrations.publicAddress.hint')}
         loading={data === null}
         loadingLabel={loadingLabel(t('integrations.publicAddress.title'))}
+        wide
       />
     );
   };
 
   return (
-    <PageLayout maxWidth="narrow" title={pageTitle}>
+    <PageLayout title={pageTitle}>
       <p className={styles.intro} data-testid="integrations-intro">
         {t('integrations.intro')}
       </p>
@@ -600,16 +601,18 @@ export function IntegrationsPage() {
           }}
         />
       ) : (
-        <div className={styles.sections}>
-          {renderPaperless()}
-          {renderAi()}
-          {renderSingleSignOn()}
-          {renderCalendarContacts()}
-          {renderBackups()}
-          {renderHistory()}
-          {renderMoney()}
-          {renderPhotos()}
-          {renderPublicAddress()}
+        <div className={sharedStyles.settingsContainer}>
+          <div className={sharedStyles.settingsGrid}>
+            {renderPaperless()}
+            {renderAi()}
+            {renderSingleSignOn()}
+            {renderCalendarContacts()}
+            {renderBackups()}
+            {renderHistory()}
+            {renderMoney()}
+            {renderPhotos()}
+            {renderPublicAddress()}
+          </div>
         </div>
       )}
 

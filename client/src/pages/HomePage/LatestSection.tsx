@@ -49,7 +49,7 @@ export function LatestSection() {
       ) : null}
       {entries.length > 0 ? (
         <>
-          <ul className={styles.plainList}>
+          <ul className={styles.latestList}>
             {entries.map((entry) => (
               <DiaryEntryFeedRow key={entry.id} entry={entry} as="li" />
             ))}

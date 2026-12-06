@@ -305,6 +305,8 @@
   --touch-target-min: 2.75rem; /* 44px — minimum touch target */
   --side-sheet-width: 30rem; /* 480px — Sheet variant="side" (Documents panel) */
   --side-panel-width: 22rem; /* 352px — docked SidePanel (Schedule task panel, 1440px and wider) */
+  --page-side-column-width: 18rem; /* 288px — side column of a split page (History filters) */
+  --feed-entry-strip-width: 11rem; /* 176px — picture column of a diary row: 3 x 3.5rem tiles + 2 x --spacing-1 */
 
   /* ============================================================
    * LAYER 2 — BORDER RADIUS

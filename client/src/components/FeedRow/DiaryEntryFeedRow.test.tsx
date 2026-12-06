@@ -206,6 +206,12 @@ describe('DiaryEntryFeedRow', () => {
       expect(screen.getByTestId('diary-entry-e1-thumbs-more')).toHaveTextContent('+7');
     });
 
+    it('caps the +n tile at "99+" and keeps the exact count in the hidden text', () => {
+      const { root } = setup(makeEntry({ photoCount: 120, thumbnails: thumbs(5) }));
+      expect(screen.getByTestId('diary-entry-e1-thumbs-more').textContent).toBe('99+');
+      expect(root).toHaveTextContent('120 photos');
+    });
+
     it('never uses more than five thumbnails even if the server sends more', () => {
       setup(makeEntry({ photoCount: 7, thumbnails: thumbs(7) }));
       expect(screen.getByTestId('diary-entry-e1-thumbs').querySelectorAll('img')).toHaveLength(5);

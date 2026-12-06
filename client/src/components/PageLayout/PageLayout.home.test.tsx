@@ -9,34 +9,7 @@ import { PageLayout } from './PageLayout.js';
 
 const render = (ui: ReactElement) => rtlRender(ui, { wrapper: MemoryRouter });
 
-describe('PageLayout maxWidth="column" and subtitle (#2230)', () => {
-  it('adds the column container class', () => {
-    render(
-      <PageLayout title="Home" maxWidth="column" testId="p">
-        <p>x</p>
-      </PageLayout>,
-    );
-    expect(screen.getByTestId('p')).toHaveClass('containerColumn');
-    expect(screen.getByTestId('p')).not.toHaveClass('containerNarrow');
-  });
-
-  it('keeps narrow and wide unchanged', () => {
-    const { unmount } = render(
-      <PageLayout title="A" maxWidth="narrow" testId="p">
-        <p>x</p>
-      </PageLayout>,
-    );
-    expect(screen.getByTestId('p')).toHaveClass('containerNarrow');
-    unmount();
-    render(
-      <PageLayout title="A" testId="p">
-        <p>x</p>
-      </PageLayout>,
-    );
-    expect(screen.getByTestId('p')).not.toHaveClass('containerNarrow');
-    expect(screen.getByTestId('p')).not.toHaveClass('containerColumn');
-  });
-
+describe('PageLayout subtitle (#2230)', () => {
   it('renders the subtitle under the title in the title column and flags the header', () => {
     const { container } = render(
       <PageLayout

@@ -85,3 +85,9 @@
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 }
+
+@container (min-width: 64rem) {
+  .panel {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

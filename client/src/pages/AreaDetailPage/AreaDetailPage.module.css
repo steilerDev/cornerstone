@@ -27,6 +27,7 @@
 }
 
 .feedList {
+  composes: entryList from '../../components/FeedRow/FeedRow.module.css';
   display: flex;
   flex-direction: column;
   gap: var(--spacing-3);
