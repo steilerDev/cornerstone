@@ -392,6 +392,74 @@ describe('grants (formula 4)', () => {
       expect(result.grants[0]!.payout.expected).toBe(12000);
     });
 
+    it('includesNoCategoryItems alone (no categories) makes only the uncategorised lines eligible (#2395, AC 2.1)', () => {
+      const result = computeMoney(
+        input({ lines, grants: [grant('g1', { includesNoCategoryItems: true })] }),
+      );
+      const g = result.grants[0]!;
+      expect(g.eligibleCost.expected).toBe(20000);
+      expect(g.payout.expected).toBe(2000);
+      expect([...g.lineShares.keys()]).toEqual(['c']);
+      expect(result.expectedGrants.expected).toBe(2000);
+    });
+
+    it('named categories plus the flag exclude a line of any other category (AC 2.2)', () => {
+      const result = computeMoney(
+        input({
+          lines: [...lines, line('d', { budgetCategoryId: 'c3', plannedAmount: 700 })],
+          grants: [grant('g1', { categoryIds: ['c1', 'c2'], includesNoCategoryItems: true })],
+        }),
+      );
+      const g = result.grants[0]!;
+      expect(g.eligibleCost.expected).toBe(170000);
+      expect([...g.lineShares.keys()].sort()).toEqual(['a', 'b', 'c']);
+    });
+
+    it('an empty list with the flag off still counts every line (AC 2.3)', () => {
+      const result = computeMoney(
+        input({
+          lines: [...lines, line('d', { budgetCategoryId: 'c3', plannedAmount: 700 })],
+          grants: [grant('g1', { categoryIds: [], includesNoCategoryItems: false })],
+        }),
+      );
+      expect(result.grants[0]!.eligibleCost.expected).toBe(170000 + 70000);
+      expect([...result.grants[0]!.lineShares.keys()].sort()).toEqual(['a', 'b', 'c', 'd']);
+    });
+
+    it('the flag alone pays nothing when no linked line is uncategorised', () => {
+      const result = computeMoney(
+        input({
+          lines: lines.filter((l) => l.budgetCategoryId !== null),
+          grants: [grant('g1', { includesNoCategoryItems: true })],
+        }),
+      );
+      const g = result.grants[0]!;
+      expect(g.eligibleCost.expected).toBe(0);
+      expect(cents(g.payout)).toEqual([0, 0, 0]);
+      expect(g.lineShares.size).toBe(0);
+      expect(result.expectedGrants).toEqual({ expected: 0, best: 0, worst: 0 });
+    });
+
+    it('a fixed grant with the flag alone is paid only over the uncategorised lines', () => {
+      const result = computeMoney(
+        input({
+          lines,
+          grants: [
+            grant('fx', {
+              reductionType: 'fixed',
+              reductionValue: 50,
+              includesNoCategoryItems: true,
+            }),
+          ],
+        }),
+      );
+      const g = result.grants[0]!;
+      // min(50.00, cost of the one uncategorised line 200.00) = 50.00, all on line c
+      expect(cents(g.payout)).toEqual([5000, 5000, 5000]);
+      expect([...g.lineShares.keys()]).toEqual(['c']);
+      expect(g.lineShares.get('c')!.expected).toBe(5000);
+    });
+
     it('a line of another item is never eligible', () => {
       const result = computeMoney(
         input({

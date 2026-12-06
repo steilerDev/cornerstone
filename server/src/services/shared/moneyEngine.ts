@@ -286,7 +286,7 @@ function computeGrant(
   const categories = new Set(grant.categoryIds);
 
   const passesCategory = (line: MoneyLineInput): boolean => {
-    if (categories.size === 0) return true;
+    if (categories.size === 0 && !grant.includesNoCategoryItems) return true;
     return line.budgetCategoryId === null
       ? grant.includesNoCategoryItems
       : categories.has(line.budgetCategoryId);

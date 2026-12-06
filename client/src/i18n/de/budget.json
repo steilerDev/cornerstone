@@ -12,7 +12,8 @@
       "range": "Spanne {{from}} bis {{to}}",
       "howCalculated": "Wie wird das berechnet?",
       "formula": "Finanzierung gesamt plus erwartete Förderung minus erwartete Kosten.",
-      "cappedLead": "Diese Förderungen zählen nur bis zu ihrer Obergrenze für förderfähige Kosten:"
+      "grantsCounted": "Nur genehmigte und erhaltene Förderprogramme zählen zu „Noch verfügbar“.",
+      "cappedLead": "Diese Förderprogramme zählen nur bis zu ihrer Obergrenze:"
     },
     "facts": {
       "fundingTotal": "Finanzierung gesamt",
@@ -1100,6 +1101,11 @@
     },
     "grant": {
       "cap": "Förderfähig bis",
+      "payoutCap": "Zahlt höchstens",
+      "countNote": {
+        "notYet": "Dieses Förderprogramm zählt noch nicht zu „Noch verfügbar“. Nur genehmigte und erhaltene Förderprogramme zählen.",
+        "rejected": "Dieses Förderprogramm wurde abgelehnt. Es zählt nicht zu „Noch verfügbar“."
+      },
       "noCap": "Ohne Obergrenze",
       "expected": "Erwartet",
       "covered": "Abgedeckte Posten",
@@ -1152,6 +1158,7 @@
       "categories": "Kostenkategorien",
       "noCategory": "Ohne Kategorie",
       "includesNoCategory": "Schließt Kosten ohne Kategorie ein",
+      "onlyNoCategory": "Nur Kosten ohne Kategorie",
       "description": "Beschreibung",
       "eligibility": "Förderfähigkeit",
       "deadline": "Frist"
@@ -1159,7 +1166,8 @@
     "hints": {
       "rate": "Anteil der abgedeckten Kosten, den das Förderprogramm übernimmt",
       "categories": "Nur Kosten in diesen Kategorien zählen",
-      "cap": "Nur Kosten bis zu diesem Betrag zählen. Ohne Eintrag gibt es keine Obergrenze."
+      "cap": "Nur Kosten bis zu diesem Betrag zählen. Ohne Eintrag gibt es keine Obergrenze.",
+      "payoutCap": "Die Förderung zahlt nie mehr als diesen Betrag. Ohne Eintrag gibt es keine Obergrenze."
     },
     "errors": {
       "itemsRequired": "Wähle mindestens eine Aufgabe oder Anschaffung.",

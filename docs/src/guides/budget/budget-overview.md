@@ -17,7 +17,7 @@ The headline is **Left to spend**. It is the money still free for the whole proj
 
 - The figure is shown in large type, with a verdict beside it. The verdict reads **On budget** when money is left, and **Over budget** when the figure is below zero.
 - Under the figure, a **range** runs from the lowest to the highest estimate. It reads "Range ... to ...".
-- Select **How is this calculated?** to see the formula again. If any grants count only up to their eligible-costs cap, the disclosure lists them under "These grants count only up to their eligible-costs cap."
+- Select **How is this calculated?** to see the formula again. The disclosure also says that only Approved and Received grants count towards Left to spend. If any grants count only up to their limit, the disclosure lists them under "These grants count only up to their limit."
 
 The headline is the same figure and verdict as the **Left to spend** tile on [Home](/guides/home), so the two pages always agree.
 
@@ -147,7 +147,7 @@ Linked offers count at their face value on Money > Overview, the same as on the 
 
 ## Grants
 
-Only approved or received [grants](subsidies) count toward Expected grants and the headline. Eligible, applied and rejected grants are tracked but do not change the figures. A grant counts only the tasks and purchases linked to it.
+Only Approved and Received [grants](subsidies) count towards Left to spend and Expected grants. Eligible, applied and rejected grants are tracked but do not change the figures. A grant counts only the tasks and purchases linked to it. A grant with only **No category** ticked counts only the costs without a category. See [Cost categories and No category](subsidies#cost-categories-and-no-category).
 
 ## Related Pages
 

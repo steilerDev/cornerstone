@@ -10,6 +10,7 @@ import type {
 } from '@cornerstone/shared';
 import { buildTree } from '../../lib/areaTreeUtils.js';
 import { getCategoryDisplayName } from '../../lib/categoryUtils.js';
+import { fetchBudgetCategories } from '../../lib/budgetCategoriesApi.js';
 import { fetchHouseholdItemCategories } from '../../lib/householdItemCategoriesApi.js';
 import { listPaperlessDocuments } from '../../lib/paperlessApi.js';
 import { listMilestones } from '../../lib/milestonesApi.js';
@@ -28,7 +29,10 @@ export const ENTITY_PICKER_KINDS = [
   'area',
   'orientation',
   'trade',
+  // `category` = purchase categories; `costCategory` = cost categories of Project setup (PLT-105:
+  // created only there, so never in ENTITY_CREATE_KINDS).
   'category',
+  'costCategory',
   'task',
   'taskOrPurchase',
   'taskOrMilestone',
@@ -300,6 +304,15 @@ export async function loadTradeEntries(translate: Translate): Promise<NamedEntry
 export async function loadCategoryEntries(translate: Translate): Promise<NamedEntry[]> {
   const response = await fetchHouseholdItemCategories();
   return response.categories.map((category: HouseholdItemCategoryEntity) => ({
+    option: { id: category.id, label: tradeName(translate, category) },
+    rawName: category.name,
+  }));
+}
+
+/** Cost categories (Project setup), for the grant form's Cost categories picker. */
+export async function loadCostCategoryEntries(translate: Translate): Promise<NamedEntry[]> {
+  const response = await fetchBudgetCategories();
+  return response.categories.map((category) => ({
     option: { id: category.id, label: tradeName(translate, category) },
     rawName: category.name,
   }));

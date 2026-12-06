@@ -78,6 +78,40 @@ describe('useDeleteImpact', () => {
     await waitFor(() => expect(result.current).toEqual({ status: 'ready', items: [] }));
   });
 
+  it('passes the response blockers on, next to the items (#2395, D3)', async () => {
+    mockFetch.mockResolvedValue({
+      entityType: 'subsidy_program',
+      id: 'sp-1',
+      effects: [{ kind: 'purchasesUnlinked', count: 2 }],
+      blockers: [{ kind: 'grantTasks', count: 3 }],
+    });
+    const { result } = render('subsidy_program', 'sp-1');
+    await waitFor(() => expect(result.current.status).toBe('ready'));
+
+    expect(result.current).toEqual({
+      status: 'ready',
+      items: [expect.objectContaining({ count: 2 })],
+      blockers: [{ kind: 'grantTasks', count: 3 }],
+    });
+  });
+
+  it('sets no blockers key when the response has none or an empty list', async () => {
+    mockFetch.mockResolvedValueOnce({
+      entityType: 'subsidy_program',
+      id: 'sp-1',
+      effects: [],
+      blockers: [],
+    });
+    const first = render('subsidy_program', 'sp-1');
+    await waitFor(() => expect(first.result.current.status).toBe('ready'));
+    expect('blockers' in first.result.current).toBe(false);
+
+    mockFetch.mockResolvedValueOnce({ entityType: 'subsidy_program', id: 'sp-2', effects: [] });
+    const second = render('subsidy_program', 'sp-2');
+    await waitFor(() => expect(second.result.current.status).toBe('ready'));
+    expect('blockers' in second.result.current).toBe(false);
+  });
+
   it('reports an error with a Retry that refetches', async () => {
     mockFetch.mockRejectedValueOnce(new Error('offline'));
     const { result } = render('vendor', '1');

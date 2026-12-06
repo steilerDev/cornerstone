@@ -574,6 +574,79 @@ describe('FinancingPage', () => {
       expect(card).toHaveTextContent('Fixed reduction');
     });
 
+    it('a fixed grant labels its maximum "Pays at most", with and without one (#2395, D4)', async () => {
+      mockFetchFinancing.mockResolvedValue(
+        response({
+          grants: [
+            grant({ id: 'sp-1', reductionType: 'fixed', rate: 1500, eligibleCostCap: 700 }),
+            grant({
+              id: 'sp-2',
+              name: 'Other grant',
+              reductionType: 'fixed',
+              eligibleCostCap: null,
+            }),
+          ],
+        }),
+      );
+      renderPage();
+      const withCap = within(await screen.findByTestId('financing-grant-sp-1'));
+      const noCap = within(screen.getByTestId('financing-grant-sp-2'));
+
+      expect(withCap.getByText('Pays at most')).toBeInTheDocument();
+      expect(withCap.getByText('€700.00')).toBeInTheDocument();
+      expect(withCap.queryByText('Eligible costs up to')).toBeNull();
+      expect(noCap.getByText('Pays at most')).toBeInTheDocument();
+      expect(noCap.getByText('No cap')).toBeInTheDocument();
+    });
+
+    it('a percentage grant keeps "Eligible costs up to", with and without a maximum', async () => {
+      mockFetchFinancing.mockResolvedValue(
+        response({
+          grants: [
+            grant({ id: 'sp-1' }),
+            grant({ id: 'sp-2', name: 'Other grant', eligibleCostCap: null }),
+          ],
+        }),
+      );
+      renderPage();
+      await screen.findByTestId('financing-grant-sp-1');
+
+      for (const id of ['sp-1', 'sp-2']) {
+        const card = within(screen.getByTestId(`financing-grant-${id}`));
+        expect(card.getByText('Eligible costs up to')).toBeInTheDocument();
+        expect(card.queryByText('Pays at most')).toBeNull();
+      }
+    });
+
+    it.each([
+      [
+        'eligible',
+        'This grant does not count towards Left to spend yet. Only Approved and Received grants count.',
+      ],
+      [
+        'applied',
+        'This grant does not count towards Left to spend yet. Only Approved and Received grants count.',
+      ],
+      ['rejected', 'This grant was rejected. It does not count towards Left to spend.'],
+    ] as const)('a %s grant carries the count note (#2395, D6)', async (status, note) => {
+      mockFetchFinancing.mockResolvedValue(response({ grants: [grant({ status })] }));
+      renderPage();
+      await screen.findByTestId('financing-grant-sp-1');
+
+      expect(screen.getByTestId('financing-grant-note-sp-1')).toHaveTextContent(note);
+      // The grant's own Expected figure stays on the card
+      expect(screen.getByTestId('financing-grant-expected-sp-1')).toHaveTextContent('€3,600.00');
+    });
+
+    it.each(['approved', 'received'] as const)('a %s grant has no count note', async (status) => {
+      mockFetchFinancing.mockResolvedValue(response({ grants: [grant({ status })] }));
+      renderPage();
+      await screen.findByTestId('financing-grant-sp-1');
+
+      expect(screen.queryByTestId('financing-grant-note-sp-1')).toBeNull();
+      expect(screen.getByTestId('financing-grant-expected-sp-1')).toHaveTextContent('€3,600.00');
+    });
+
     it.each([
       ['eligible', true],
       ['applied', true],

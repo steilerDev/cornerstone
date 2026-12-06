@@ -4,7 +4,7 @@
     "schemaVersion": 2,
     "glossaryVersion": "v1",
     "locales": ["de"],
-    "lastUpdated": "2026-11-25",
+    "lastUpdated": "2026-12-06",
     "approval": {
       "owner": {
         "decision": "Q12 (glossary v1) and the approved status and money vocabulary",
@@ -1965,6 +1965,20 @@
       },
       "deSource": "approved",
       "definition": "A grant's cap on eligible costs, as in the grant letter.",
+      "doNotUse": [],
+      "formerly": []
+    },
+    "Pays at most": {
+      "groups": ["figureWord"],
+      "en": {
+        "singular": "Pays at most"
+      },
+      "de": {
+        "singular": "Zahlt höchstens",
+        "note": "Approved by the product owner on #2395 (2026-12-06). Label of a fixed-amount grant: the most the grant pays out."
+      },
+      "deSource": "approved",
+      "definition": "The most a fixed-amount grant pays out.",
       "doNotUse": [],
       "formerly": []
     },

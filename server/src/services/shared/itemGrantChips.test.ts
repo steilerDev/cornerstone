@@ -1,7 +1,7 @@
 /**
  * loadGrantChips (#2242, AC6): batched grant chips for task / purchase list pages.
  *
- * Mutations these tests catch: rejected grants kept; chips unsorted; an id without grants missing
+ * Mutations these tests catch: rejected grants dropped or not sorted last; the status missing; chips unsorted; an id without grants missing
  * from the map; the wrong link table queried per kind; ids of another page leaking in.
  */
 
@@ -31,6 +31,9 @@ describe('loadGrantChips', () => {
     seed.grant('sp-2', { value: 20, workItems: ['wi-1'], householdItems: ['hi-1'] });
     seed.grant('sp-1', { value: 10, type: 'fixed', workItems: ['wi-1', 'wi-3'] });
     seed.grant('sp-x', { status: 'rejected', workItems: ['wi-1'] });
+    // Sorts before every other grant by name, so only the rejected-last rule can put it last.
+    seed.grant('sp-0', { status: 'rejected', workItems: ['wi-1'] });
+    seed.grant('sp-e', { status: 'eligible', workItems: ['wi-3'] });
   });
 
   afterEach(() => {
@@ -41,19 +44,29 @@ describe('loadGrantChips', () => {
     expect(loadGrantChips(db, 'work_item', []).size).toBe(0);
   });
 
-  it('gives every requested id an entry, sorted by grant name, rejected grants excluded', () => {
+  it('gives every requested id an entry, sorted by grant name with rejected grants last', () => {
     const chips = loadGrantChips(db, 'work_item', ['wi-1', 'wi-2']);
 
     expect([...chips.keys()]).toEqual(['wi-1', 'wi-2']);
     expect(chips.get('wi-1')).toEqual([
-      { id: 'sp-1', name: 'Grant sp-1', reductionType: 'fixed', rate: 10 },
-      { id: 'sp-2', name: 'Grant sp-2', reductionType: 'percentage', rate: 20 },
+      { id: 'sp-1', name: 'Grant sp-1', reductionType: 'fixed', rate: 10, status: 'approved' },
+      { id: 'sp-2', name: 'Grant sp-2', reductionType: 'percentage', rate: 20, status: 'approved' },
+      { id: 'sp-0', name: 'Grant sp-0', reductionType: 'percentage', rate: 10, status: 'rejected' },
+      { id: 'sp-x', name: 'Grant sp-x', reductionType: 'percentage', rate: 10, status: 'rejected' },
     ]);
     expect(chips.get('wi-2')).toEqual([]);
   });
 
+  it('carries the application status of every chip, not only rejected', () => {
+    const chips = loadGrantChips(db, 'work_item', ['wi-3']).get('wi-3');
+    expect(chips?.map((c) => [c.id, c.status])).toEqual([
+      ['sp-1', 'approved'],
+      ['sp-e', 'eligible'],
+    ]);
+  });
+
   it('only loads the requested page of ids', () => {
-    expect(loadGrantChips(db, 'work_item', ['wi-3']).get('wi-3')).toHaveLength(1);
+    expect(loadGrantChips(db, 'work_item', ['wi-3']).get('wi-3')).toHaveLength(2);
     expect(loadGrantChips(db, 'work_item', ['wi-3']).has('wi-1')).toBe(false);
   });
 

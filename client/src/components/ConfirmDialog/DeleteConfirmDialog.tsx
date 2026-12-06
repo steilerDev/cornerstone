@@ -1,8 +1,13 @@
 import type { RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
-import type { DeleteImpactEntityType } from '@cornerstone/shared';
+import type { DeleteBlockerKind, DeleteImpactEntityType } from '@cornerstone/shared';
 import { useDeleteImpact } from '../../hooks/useDeleteImpact.js';
 import { ConfirmDialog } from './ConfirmDialog.js';
+
+/** Plural keys, so a literal map (not `I18N_UNION_KEYS`). */
+const BLOCKER_KEYS: Record<DeleteBlockerKind, string> = {
+  grantTasks: 'confirmDialog.blocker.grantTasks',
+};
 
 export interface DeleteConfirmDialogProps {
   readonly entityType: DeleteImpactEntityType;
@@ -40,11 +45,16 @@ export function DeleteConfirmDialog({
 }: DeleteConfirmDialogProps) {
   const { t } = useTranslation('common');
   const consequences = useDeleteImpact(entityType, id);
+  const blocker = consequences.status === 'ready' ? consequences.blockers?.[0] : undefined;
+  const blockedText =
+    blocker === undefined ? undefined : t(BLOCKER_KEYS[blocker.kind], { count: blocker.count });
   return (
     <ConfirmDialog
       title={t('confirmDialog.deleteTitle', { name })}
+      lead={blockedText}
+      actionDisabledReason={blockedText}
       consequences={consequences}
-      irreversible={irreversible}
+      irreversible={irreversible && blockedText === undefined}
       tone="danger"
       confirmLabel={t('button.delete')}
       busyLabel={t('confirmDialog.deleting')}

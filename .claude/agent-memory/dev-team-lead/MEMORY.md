@@ -98,3 +98,4 @@ You operate in three modes: `[MODE: spec]`, `[MODE: review]`, `[MODE: commit]`. 
 - [Clean-repo sweep specs](clean-repo-sweep-specs.md) — scan recipe for repo/issues/PRs, memory-file identities, scanner-safe fake addresses, `[]` not deleted allowances
 - [Refinement pass specs](refinement-pass-specs.md) — old review items may be fixed already (git log -S) or moved; map deleted helpers to successors
 - [Page width specs](page-width-specs.md) — tablet has no sidebar (wrapper up to 895px), Sheet not portaled vs containers, inner media rules in half columns
+- [Picker kind mix-ups](picker-kind-mixups.md) — cost vs purchase categories, stubbed-picker tests pin the bug, `blockers` vs effects, plural union texts

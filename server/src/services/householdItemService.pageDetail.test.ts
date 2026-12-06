@@ -6,7 +6,7 @@
  * Mutations these tests catch:
  *  - expected cost or grants computed apart from the list helper (the strip would disagree
  *    with the Purchases list);
- *  - a rejected grant shown; a purchase without cost lines showing 0 instead of not set (null);
+ *  - a rejected grant dropped, not last, or a chip without its status; a purchase without cost lines showing 0 instead of not set (null);
  *  - the company phone missing or taken from another company;
  *  - a completed milestone or task still reported as waiting.
  */
@@ -136,13 +136,16 @@ describe('getHouseholdItemPageDetail (#2249)', () => {
       expect(detail.budgets.map((line) => line.id).sort()).toEqual(['l-1', 'l-2']);
     });
 
-    it('shows the grants that cover it and leaves out a rejected one', () => {
+    it('shows every grant with its status, a rejected one last', () => {
       seed.householdItem('hi-1', null, 'Oven');
       seed.hiLine('l-1', 'hi-1', { planned: 500, confidence: 'own_estimate' });
       seed.grant('g-b', { value: 10, householdItems: ['hi-1'] });
       seed.grant('g-a', { value: 15, householdItems: ['hi-1'] });
-      seed.grant('g-rej', { status: 'rejected', value: 50, householdItems: ['hi-1'] });
-      expect(page('hi-1').grants.map((g) => g.name)).toEqual(['Grant g-a', 'Grant g-b']);
+      // sorts first by name, so only the rejected-last rule puts it last
+      seed.grant('g-0rej', { status: 'rejected', value: 50, householdItems: ['hi-1'] });
+      const grants = page('hi-1').grants;
+      expect(grants.map((g) => g.name)).toEqual(['Grant g-a', 'Grant g-b', 'Grant g-0rej']);
+      expect(grants.map((g) => g.status)).toEqual(['approved', 'approved', 'rejected']);
     });
 
     it('matches the Purchases list row for expected cost, grants and invoiced', () => {

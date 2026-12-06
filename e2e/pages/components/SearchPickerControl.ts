@@ -61,12 +61,17 @@ export class SearchPickerControl {
 
   /**
    * Search `text`, move to the single matching row with ArrowDown (never `.focus()`: the keyboard
-   * path is what users take) and activate it with Enter. `rowText` defaults to `text`. See
+   * path is what users take) and activate it with Enter. `rowText` defaults to `text`. `ignore`
+   * names rows that always stay in the list (a special option such as "No category"). See
    * `pickByKeyboard`.
    */
-  async pick(text: string, rowText: string | RegExp = text): Promise<void> {
+  async pick(
+    text: string,
+    rowText: string | RegExp = text,
+    ignore?: string | RegExp,
+  ): Promise<void> {
     await this.type(text);
-    await pickByKeyboard(this.page, this.input, rowText);
+    await pickByKeyboard(this.page, this.input, rowText, ignore);
   }
 }
 

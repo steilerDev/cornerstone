@@ -1,6 +1,7 @@
 import { useId, useRef } from 'react';
 import type { ReactNode, RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
+import type { DeleteBlocker } from '@cornerstone/shared';
 import { Modal } from '../Modal/Modal.js';
 import { Skeleton } from '../Skeleton/Skeleton.js';
 import { FormError } from '../FormError/FormError.js';
@@ -14,7 +15,12 @@ export interface ConfirmDialogConsequence {
 export type ConfirmDialogConsequences =
   | { readonly status: 'loading' }
   | { readonly status: 'error'; readonly onRetry: () => void }
-  | { readonly status: 'ready'; readonly items: readonly ConfirmDialogConsequence[] };
+  | {
+      readonly status: 'ready';
+      readonly items: readonly ConfirmDialogConsequence[];
+      /** What makes the action fail; absent when nothing blocks it (from `useDeleteImpact`). */
+      readonly blockers?: readonly DeleteBlocker[];
+    };
 
 export interface ConfirmDialogProps {
   /** The full question, e.g. "Delete Kitchen?". */

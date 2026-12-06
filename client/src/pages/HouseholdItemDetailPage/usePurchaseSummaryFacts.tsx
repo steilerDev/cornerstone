@@ -152,14 +152,16 @@ export function usePurchaseSummaryFacts({
     );
   }
 
-  const [grant] = purchase.grants;
+  // The remark names what covers the cost, so rejected grants stay out of it.
+  const coveringGrants = purchase.grants.filter((g) => g.status !== 'rejected');
+  const [grant] = coveringGrants;
   let grantRemark: string | null = null;
   if (grant) {
     grantRemark =
-      purchase.grants.length > 1
+      coveringGrants.length > 1
         ? t('purchasePage.strip.grantsMore', {
             name: grant.name,
-            count: purchase.grants.length - 1,
+            count: coveringGrants.length - 1,
           })
         : grant.name;
   }

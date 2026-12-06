@@ -19,6 +19,7 @@ import {
   filterOptionsByLabel,
   loadGrantOptions,
   loadCategoryEntries,
+  loadCostCategoryEntries,
   loadMilestoneOptions,
   loadTradeEntries,
   notExcluded,
@@ -130,7 +131,12 @@ export function EntityPicker(props: EntityPickerProps) {
 
   const loadEntries = (): Promise<NamedEntry[]> => {
     if (entriesRef.current === null) {
-      const load = kind === 'trade' ? loadTradeEntries : loadCategoryEntries;
+      const load =
+        kind === 'trade'
+          ? loadTradeEntries
+          : kind === 'costCategory'
+            ? loadCostCategoryEntries
+            : loadCategoryEntries;
       const pending = load(tSettings);
       entriesRef.current = pending;
       pending.catch(() => {
@@ -187,6 +193,7 @@ export function EntityPicker(props: EntityPickerProps) {
         return searchOrientationOptions(query);
       case 'trade':
       case 'category':
+      case 'costCategory':
         return filterNamedEntries(await loadEntries(), query);
       case 'task':
         return searchTaskOptions(query, statusWord);
@@ -286,6 +293,7 @@ export function EntityPicker(props: EntityPickerProps) {
     orientation: t('aria.selectOrientation'),
     trade: t('aria.selectTrade'),
     category: t('entityPicker.placeholder.category'),
+    costCategory: t('entityPicker.placeholder.category'),
     task: t('entityPicker.task.placeholder'),
     taskOrPurchase: t('entityPicker.placeholder.taskOrPurchase'),
     taskOrMilestone: t('entityPicker.placeholder.taskOrMilestone'),

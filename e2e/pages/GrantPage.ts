@@ -63,6 +63,8 @@ export class GrantPage {
   readonly notesInput: Locator;
   /** The Rate field's hint ("Share of the covered costs the grant pays"); absent on a fixed grant. */
   readonly rateHint: Locator;
+  /** The payout-cap hint of a fixed-amount grant ("The grant never pays more ..."). */
+  readonly payoutCapHint: Locator;
   /** The cap field's hint ("Only costs up to this amount count. Leave empty for no limit."). */
   readonly capHint: Locator;
   /** Any type selector or radio inside the Details card form (there must be none). */
@@ -74,6 +76,14 @@ export class GrantPage {
   readonly eligibilityInput: Locator;
   /** The Cost categories multi-picker input, reached by its label (edit mode of the Eligibility card). */
   readonly categoriesInput: Locator;
+  readonly categoriesPicker: EntityPickerControl;
+  /** Cost categories chips of the Eligibility card's edit mode (`grant-field-categories-chips`). */
+  readonly categoryChips: Locator;
+  /** Read rows of the Eligibility card: named categories and the "No category" note. */
+  readonly detailCategories: Locator;
+  readonly detailNoCategory: Locator;
+  /** The "does this grant count" note under the strip (#2395); absent for Approved and Received. */
+  readonly countNote: Locator;
   readonly explanation: Locator;
   readonly explanationText: Locator;
 
@@ -118,6 +128,9 @@ export class GrantPage {
     this.capHint = this.detailsCard.getByText(
       'Only costs up to this amount count. Leave empty for no limit.',
     );
+    this.payoutCapHint = this.detailsCard.getByText(
+      'The grant never pays more than this amount. Leave empty for no limit.',
+    );
     this.typeControls = this.detailsCard.locator('select, [type="radio"]');
     this.eligibilityCard = page.getByTestId('grant-eligibility');
     this.eligibilityEdit = page.getByTestId('grant-eligibility-edit');
@@ -125,6 +138,11 @@ export class GrantPage {
     this.eligibilityCancel = page.getByTestId('grant-eligibility-cancel');
     this.eligibilityInput = page.getByTestId('grant-field-eligibility');
     this.categoriesInput = this.eligibilityCard.getByLabel('Cost categories');
+    this.categoriesPicker = new EntityPickerControl(page, this.categoriesInput);
+    this.categoryChips = page.getByTestId('grant-field-categories-chips');
+    this.detailCategories = page.getByTestId('grant-detail-categories');
+    this.detailNoCategory = page.getByTestId('grant-detail-no-category');
+    this.countNote = page.getByTestId('grant-count-note');
     this.explanation = page.getByTestId('grant-explanation');
     this.explanationText = page.getByTestId('grant-explanation-text');
 

@@ -156,6 +156,11 @@ export class FinancingPage {
     return this.page.getByTestId(`financing-grant-rate-${id}`);
   }
 
+  /** The "does this grant count" note of a grant card (#2395); absent for Approved and Received. */
+  grantNote(id: string): Locator {
+    return this.page.getByTestId(`financing-grant-note-${id}`);
+  }
+
   grantExpected(id: string): Locator {
     return this.page.getByTestId(`financing-grant-expected-${id}`);
   }

@@ -922,3 +922,10 @@
     min-height: var(--touch-target-min);
   }
 }
+
+/* The one-line "does this count" note under a figure block (grant card, grant page). */
+.countNote {
+  margin: 0;
+  font-size: var(--font-size-sm);
+  color: var(--color-text-secondary);
+}

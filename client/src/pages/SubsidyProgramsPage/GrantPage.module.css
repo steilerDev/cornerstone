@@ -102,3 +102,8 @@
 .linkCancel {
   composes: btnText from '../../styles/shared.module.css';
 }
+
+.countNote {
+  composes: countNote from '../../styles/shared.module.css';
+  margin-bottom: var(--spacing-4);
+}

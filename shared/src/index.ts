@@ -750,12 +750,18 @@ export type {
 } from './types/undo.js';
 
 // Delete impact (story 1.3)
-export { DELETE_IMPACT_ENTITY_TYPES, DELETE_IMPACT_KINDS } from './types/deleteImpact.js';
+export {
+  DELETE_IMPACT_ENTITY_TYPES,
+  DELETE_IMPACT_KINDS,
+  DELETE_BLOCKER_KINDS,
+} from './types/deleteImpact.js';
 export type {
   DeleteImpactEntityType,
   DeleteImpactKind,
   DeleteImpactEffect,
   DeleteImpactResponse,
+  DeleteBlockerKind,
+  DeleteBlocker,
 } from './types/deleteImpact.js';
 
 // Status transition maps (story 1.3)

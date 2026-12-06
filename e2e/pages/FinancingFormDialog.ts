@@ -39,6 +39,8 @@ export class FinancingFormDialog extends ObjectFormDialog {
   readonly itemChips: Locator;
   readonly itemsStatus: Locator;
   readonly categories: EntityPickerControl;
+  /** Chips of the Cost categories multi-picker (`grant-form-categories-chips`). */
+  readonly categoryChips: Locator;
   readonly grantStatus: Locator;
   readonly deadline: Locator;
 
@@ -60,6 +62,7 @@ export class FinancingFormDialog extends ObjectFormDialog {
     this.itemChips = this.dialog.getByTestId('grant-form-items-chips');
     this.itemsStatus = this.dialog.getByTestId('grant-form-items-status');
     this.categories = new EntityPickerControl(page, 'categories', this.dialog);
+    this.categoryChips = this.dialog.getByTestId('grant-form-categories-chips');
     this.grantStatus = this.dialog.locator('#applicationStatus');
     this.deadline = this.dialog.locator('#applicationDeadline');
   }

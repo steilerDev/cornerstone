@@ -143,7 +143,7 @@ export function GrantEligibilitySection({ grant, onSaved }: GrantEligibilitySect
           <dd data-testid="grant-detail-categories">
             {readNames.length > 0 ? (
               readNames.join(', ')
-            ) : (
+            ) : grant.includesNoCategoryItems ? null : (
               <>
                 <span aria-hidden="true">–</span>
                 <span className={sharedStyles.srOnly}>{tc('summaryStrip.notSet')}</span>
@@ -152,7 +152,9 @@ export function GrantEligibilitySection({ grant, onSaved }: GrantEligibilitySect
             {grant.includesNoCategoryItems && (
               <span className={styles.noCategory} data-testid="grant-detail-no-category">
                 {readNames.length > 0 ? ' · ' : ''}
-                {t('financing.fields.includesNoCategory')}
+                {readNames.length > 0
+                  ? t('financing.fields.includesNoCategory')
+                  : t('financing.fields.onlyNoCategory')}
               </span>
             )}
           </dd>

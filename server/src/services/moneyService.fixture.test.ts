@@ -1383,3 +1383,109 @@ describe('money service: AC8 step 2 (Loan Alpha reduced to 57,000.00)', () => {
 
   describeConsistency(() => ctx);
 });
+
+describe('money service: grant with only "No category" (#2395, AC 2.4)', () => {
+  let ctx: Ctx;
+  let tempDir: string;
+  let env: NodeJS.ProcessEnv;
+
+  beforeAll(async () => {
+    ({ ctx, tempDir, env } = await createCtx());
+    seedFixture(ctx.app);
+    const db = ctx.app.db;
+    const ts = { createdAt: NOW, updatedAt: NOW };
+    // An isolated task: one categorised line (1,000.00) and one uncategorised line (200.00),
+    // both gross and invoiced (no margin), covered by one approved 10% grant that has the
+    // "No category" flag and no named category.
+    db.insert(schema.workItems)
+      .values({ id: 'wi-nc', title: 'Task No Category', status: 'not_started', ...ts })
+      .run();
+    for (const [id, plannedAmount, cat] of [
+      ['l-nc-1', 1000, 'bc-1'],
+      ['l-nc-2', 200, null],
+    ] as const) {
+      db.insert(schema.workItemBudgets)
+        .values({
+          id,
+          workItemId: 'wi-nc',
+          plannedAmount,
+          includesVat: true,
+          confidence: 'invoice',
+          budgetCategoryId: cat,
+          budgetSourceId: null,
+          ...ts,
+        })
+        .run();
+    }
+    db.insert(schema.subsidyPrograms)
+      .values({
+        id: 'sp-nc',
+        name: 'Grant No Category',
+        reductionType: 'percentage',
+        reductionValue: 10,
+        maximumAmount: null,
+        applicationStatus: 'approved',
+        includesNoCategoryItems: 1,
+        ...ts,
+      })
+      .run();
+    db.insert(schema.workItemSubsidies)
+      .values({ workItemId: 'wi-nc', subsidyProgramId: 'sp-nc' })
+      .run();
+  });
+
+  afterAll(async () => {
+    await ctx.app.close();
+    process.env = env;
+    rmSync(tempDir, { recursive: true, force: true });
+  });
+
+  it('pays 10% of the uncategorised line only (20.00), not of the 1,200.00 of both lines', () => {
+    const grant = computeProjectMoney(ctx.app.db, VAT).summary.grants.find(
+      (g) => g.id === 'sp-nc',
+    )!;
+    expect(grant.counted).toBe(true);
+    expect(range(grant.eligibleCost)).toEqual([200, 200, 200]);
+    expect(range(grant.expected)).toEqual([20, 20, 20]);
+  });
+
+  it('shows the same grant figure on the overview, the grant page, Financing and covered items', async () => {
+    const overview = await getJson<BudgetOverviewResponse>(ctx, '/api/budget/overview');
+    const onOverview = overview.money.grants.find((g) => g.id === 'sp-nc')!;
+    const onPage = await getJson<{ money: ReturnType<typeof getGrantMoney> }>(
+      ctx,
+      '/api/subsidy-programs/sp-nc',
+    );
+    const financing = await getJson<ReturnType<typeof getFinancing>>(ctx, '/api/budget/financing');
+    const onFinancing = financing.grants.find((g) => g.id === 'sp-nc')!;
+    const { items } = getGrantCoveredItems(ctx.app.db, VAT, 'sp-nc');
+
+    expect(range(onOverview.expected)).toEqual([20, 20, 20]);
+    expect(onPage.money.expected).toEqual(onOverview.expected);
+    expect(onPage.money.eligibleCost).toEqual(onOverview.eligibleCost);
+    expect(onFinancing.expected).toEqual(onOverview.expected);
+    expect(items.map((i) => i.covered)).toEqual([20]);
+  });
+
+  it('keeps the breakdown total of grants equal to the money service, and the task row at 20.00', async () => {
+    const ctx_ = ctx;
+    const b = await getBreakdown(ctx_);
+    const money = computeProjectMoney(ctx_.app.db, VAT).summary;
+    expect(b.total.expectedGrants).toEqual(money.expectedGrants);
+    expect(b.total.afterGrants).toEqual(money.afterGrants);
+    expect(b.items.find((i) => i.id === 'wi-nc')!.figures.expectedGrants.expected).toBe(20);
+    expect(b.lines.find((l) => l.id === 'l-nc-1')!.figures.expectedGrants.expected).toBe(0);
+    expect(b.lines.find((l) => l.id === 'l-nc-2')!.figures.expectedGrants.expected).toBe(20);
+    const sums = viewSums(b);
+    for (const view of Object.values(sums)) {
+      for (const scen of SCENARIOS) {
+        expect(view[`expectedGrants.${scen}`]).toBe(cents(b.total.expectedGrants[scen]));
+      }
+    }
+  });
+
+  it('adds exactly the 20.00 to the pinned fixture grants (7,200.00 expected)', () => {
+    const money = computeProjectMoney(ctx.app.db, VAT).summary;
+    expect(money.expectedGrants.expected).toBe(7220);
+  });
+});

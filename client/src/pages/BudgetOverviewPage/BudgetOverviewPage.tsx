@@ -358,6 +358,7 @@ export function BudgetOverviewPage() {
             content: (
               <>
                 <p>{t('overview.headline.formula')}</p>
+                <p>{t('overview.headline.grantsCounted')}</p>
                 <p>{tCommon(I18N_UNION_KEYS.termHintDefinition.key('range'))}</p>
                 {cappedGrants.length > 0 ? (
                   <>

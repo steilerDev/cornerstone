@@ -283,7 +283,15 @@ describe('useTaskSummaryFacts', () => {
       const { facts } = renderFacts(
         makeTaskPage({
           expectedCost: 900,
-          grants: [{ id: 'g-1', name: 'Energy grant', reductionType: 'percentage', rate: 10 }],
+          grants: [
+            {
+              id: 'g-1',
+              name: 'Energy grant',
+              reductionType: 'percentage',
+              rate: 10,
+              status: 'approved',
+            },
+          ],
         }),
       );
       expect(fact('cost')).toHaveTextContent(/900.* · Energy grant$/);
@@ -295,19 +303,109 @@ describe('useTaskSummaryFacts', () => {
         makeTaskPage({
           expectedCost: 900,
           grants: [
-            { id: 'g-1', name: 'Energy grant', reductionType: 'percentage', rate: 10 },
-            { id: 'g-2', name: 'Heat grant', reductionType: 'fixed', rate: 100 },
-            { id: 'g-3', name: 'Roof grant', reductionType: 'fixed', rate: 50 },
+            {
+              id: 'g-1',
+              name: 'Energy grant',
+              reductionType: 'percentage',
+              rate: 10,
+              status: 'approved',
+            },
+            {
+              id: 'g-2',
+              name: 'Heat grant',
+              reductionType: 'fixed',
+              rate: 100,
+              status: 'approved',
+            },
+            { id: 'g-3', name: 'Roof grant', reductionType: 'fixed', rate: 50, status: 'approved' },
           ],
         }),
       );
       expect(fact('cost')).toHaveTextContent('Energy grant and 2 more');
     });
 
+    it('leaves rejected grants out of the remark: they do not cover the cost (#2395, D5)', () => {
+      renderFacts(
+        makeTaskPage({
+          expectedCost: 900,
+          grants: [
+            {
+              id: 'g-1',
+              name: 'Energy grant',
+              reductionType: 'percentage',
+              rate: 10,
+              status: 'approved',
+            },
+            {
+              id: 'g-2',
+              name: 'Old grant',
+              reductionType: 'percentage',
+              rate: 20,
+              status: 'rejected',
+            },
+          ],
+        }),
+      );
+      expect(fact('cost')).toHaveTextContent(/900.* · Energy grant$/);
+      expect(fact('cost')).not.toHaveTextContent('Old grant');
+      expect(fact('cost')).not.toHaveTextContent('more');
+    });
+
+    it('counts only the covering grants in "and n more"', () => {
+      renderFacts(
+        makeTaskPage({
+          expectedCost: 900,
+          grants: [
+            {
+              id: 'g-1',
+              name: 'Energy grant',
+              reductionType: 'percentage',
+              rate: 10,
+              status: 'approved',
+            },
+            { id: 'g-2', name: 'Heat grant', reductionType: 'fixed', rate: 100, status: 'applied' },
+            { id: 'g-3', name: 'Old grant', reductionType: 'fixed', rate: 50, status: 'rejected' },
+          ],
+        }),
+      );
+      expect(fact('cost')).toHaveTextContent('Energy grant and 1 more');
+    });
+
+    it('shows no grant remark and no wide fact when every grant is rejected', () => {
+      const { facts } = renderFacts(
+        makeTaskPage({
+          expectedCost: 900,
+          grants: [
+            {
+              id: 'g-1',
+              name: 'Old grant',
+              reductionType: 'percentage',
+              rate: 10,
+              status: 'rejected',
+            },
+          ],
+        }),
+      );
+      expect(fact('cost')).not.toHaveTextContent('Old grant');
+      expect(fact('cost')).not.toHaveTextContent('·');
+      expect(facts().find((f) => f.id === 'cost') as { wide?: boolean }).not.toHaveProperty(
+        'wide',
+        true,
+      );
+    });
+
     it('does not show the grant when there is no expected cost', () => {
       renderFacts(
         makeTaskPage({
-          grants: [{ id: 'g-1', name: 'Energy grant', reductionType: 'percentage', rate: 10 }],
+          grants: [
+            {
+              id: 'g-1',
+              name: 'Energy grant',
+              reductionType: 'percentage',
+              rate: 10,
+              status: 'approved',
+            },
+          ],
         }),
       );
       expect(fact('cost')).not.toHaveTextContent('Energy grant');

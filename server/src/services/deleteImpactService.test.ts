@@ -15,7 +15,7 @@ import { DELETE_IMPACT_ENTITY_TYPES } from '@cornerstone/shared';
 import type { DeleteImpactEffect } from '@cornerstone/shared';
 import { runMigrations } from '../db/migrate.js';
 import * as schema from '../db/schema.js';
-import { NotFoundError } from '../errors/AppError.js';
+import { NotFoundError, SubsidyProgramInUseError } from '../errors/AppError.js';
 import { getDeleteImpact } from './deleteImpactService.js';
 import * as areaService from './areaService.js';
 import * as orientationService from './orientationService.js';
@@ -401,6 +401,58 @@ describe('deleteImpactService', () => {
         purchasesUnlinked: 2,
         documentLinks: 3,
       });
+    });
+
+    it('reports linked tasks as a grantTasks blocker, never as an effect', () => {
+      const s = seedSubsidy();
+      for (let i = 0; i < 3; i++) {
+        ins('work_item_subsidies', { work_item_id: newWorkItem(), subsidy_program_id: s });
+      }
+      const impact = getDeleteImpact(db, 'subsidy_program', s);
+      expect(impact.blockers).toEqual([{ kind: 'grantTasks', count: 3 }]);
+      expect(impact.effects.map((e) => e.kind)).not.toContain('grantTasks');
+      expect(kinds(impact.effects)).toEqual({ purchasesUnlinked: 2, documentLinks: 3 });
+    });
+
+    it('has no blockers key for a grant with only purchases', () => {
+      const s = seedSubsidy();
+      const impact = getDeleteImpact(db, 'subsidy_program', s);
+      expect('blockers' in impact).toBe(false);
+    });
+
+    it('has no blockers key for a grant with no links at all', () => {
+      const s = subsidyProgramService.createSubsidyProgram(
+        db,
+        { name: 'Bare grant', reductionType: 'fixed', reductionValue: 100 },
+        userId,
+      ).id;
+      const impact = getDeleteImpact(db, 'subsidy_program', s);
+      expect(impact.effects).toEqual([]);
+      expect('blockers' in impact).toBe(false);
+    });
+
+    it('parity: blockers are present exactly when the real delete throws, with the same count', () => {
+      const blocked = seedSubsidy();
+      for (let i = 0; i < 2; i++) {
+        ins('work_item_subsidies', { work_item_id: newWorkItem(), subsidy_program_id: blocked });
+      }
+      const free = seedSubsidy();
+
+      const blockedImpact = getDeleteImpact(db, 'subsidy_program', blocked);
+      let thrown: unknown;
+      try {
+        subsidyProgramService.deleteSubsidyProgram(db, blocked);
+      } catch (e) {
+        thrown = e;
+      }
+      expect(thrown).toBeInstanceOf(SubsidyProgramInUseError);
+      expect((thrown as SubsidyProgramInUseError).details).toEqual({
+        workItemCount: blockedImpact.blockers![0]!.count,
+      });
+      expect(count('subsidy_programs', 'id = ?', blocked)).toBe(1);
+
+      expect('blockers' in getDeleteImpact(db, 'subsidy_program', free)).toBe(false);
+      expect(() => subsidyProgramService.deleteSubsidyProgram(db, free)).not.toThrow();
     });
 
     it('404 for a missing program', () => {

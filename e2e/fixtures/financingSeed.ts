@@ -49,6 +49,8 @@ export async function createGrant(
     applicationStatus?: string;
     applicationDeadline?: string | null;
     categoryIds?: string[];
+    /** The "No category" choice: with no `categoryIds` the grant covers only uncategorised lines. */
+    includesNoCategoryItems?: boolean;
     items?: readonly GrantItemRef[];
   },
 ): Promise<string> {

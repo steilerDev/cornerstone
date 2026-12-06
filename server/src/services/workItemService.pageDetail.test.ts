@@ -7,7 +7,7 @@
  *  - a missing task answering 200 instead of 404;
  *  - the phone dropped, or read from the wrong company;
  *  - a task without cost lines showing 0 instead of null;
- *  - a rejected grant shown by name;
+ *  - a rejected grant dropped, not last, or a chip without its status;
  *  - a completed task still showing waits-for / holds-up;
  *  - `now` ignored (holds-up window depends on today).
  */
@@ -102,12 +102,15 @@ describe('workItemService.getWorkItemPageDetail', () => {
   });
 
   describe('grants', () => {
-    it('lists non-rejected grants by name and leaves rejected ones out', () => {
+    it('lists grants by name with their status, rejected ones last', () => {
       seed.workItem('wi-1');
       seed.grant('sp-b', { value: 20, workItems: ['wi-1'] });
       seed.grant('sp-a', { value: 15, workItems: ['wi-1'] });
-      seed.grant('sp-rej', { status: 'rejected', workItems: ['wi-1'] });
-      expect(page('wi-1').grants.map((g) => g.name)).toEqual(['Grant sp-a', 'Grant sp-b']);
+      // sorts first by name, so only the rejected-last rule puts it last
+      seed.grant('sp-0rej', { status: 'rejected', workItems: ['wi-1'] });
+      const grants = page('wi-1').grants;
+      expect(grants.map((g) => g.name)).toEqual(['Grant sp-a', 'Grant sp-b', 'Grant sp-0rej']);
+      expect(grants.map((g) => g.status)).toEqual(['approved', 'approved', 'rejected']);
     });
 
     it('is an empty list without grants', () => {
