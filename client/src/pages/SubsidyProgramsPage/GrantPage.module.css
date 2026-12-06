@@ -102,3 +102,9 @@
 .linkCancel {
   composes: btnText from '../../styles/shared.module.css';
 }
+
+.countNote {
+  margin: 0;
+  font-size: var(--font-size-sm);
+  color: var(--color-text-secondary);
+}

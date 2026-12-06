@@ -9,25 +9,34 @@
  * F10 (AC11)                  a category-only grant (API-seeded, nothing linked): Expected €0.00 on the card,
  *                             the strip and the money service's overview figure; no banner
  * F9b                         Details edit (explicit Save, validation, persistence), the cap and the
- *                             explanation sentence, the Eligibility text, Delete (blocked while tasks are
- *                             linked), an unknown id shows the not-found alert
+ *                             explanation sentence, the Eligibility text, Delete (blocked before the click
+ *                             while tasks are linked, #2395 D3), an unknown id shows the not-found alert
+ * F11 (#2395 D1/D2)           the real backend: a cost category picked on the Eligibility card is saved and
+ *                             survives a reload; "No category" alone is saved (flag on, no categories) and
+ *                             reads "Only costs without a category"; with it a grant covers only the
+ *                             uncategorised lines (Expected 20.00 of 1200.00 of lines at 10%)
+ * F12 (#2395 D6)              the "does not count" note on the card and the page: Eligible and Applied
+ *                             "not yet", Rejected "counts 0", none for Approved and Received
  * E5  (#2255 AC4, AC3b)       the Details card carries the New grant dialog's fields, labels and hints
  *                             (no type control, no Status); the Eligibility card reaches Cost categories
  *                             by label; an existing fixed-amount grant shows "Fixed reduction" and
- *                             stays editable
+ *                             stays editable; its maximum reads "Pays at most" (#2395 D4)
  *
  * Ported from subsidy-programs / subsidy-max-amount (the old page). Real data through the API.
  */
 
+import type { Page } from '@playwright/test';
 import { test, expect } from '../../fixtures/auth.js';
 import { routeUrl } from '../../../shared/src/routes/index.js';
 import {
   createCostLine,
+  createFundingSource,
   createPurchase,
   createTask,
   newCleanup,
   runCleanup,
 } from '../../fixtures/costLineSeed.js';
+import type { BudgetCategory } from '../../../shared/src/types/budgetCategory.js';
 import { createGrant, findOwnFundsId } from '../../fixtures/financingSeed.js';
 import { mockPaperlessConfigured } from '../../fixtures/paperlessMocks.js';
 import { API } from '../../fixtures/testData.js';
@@ -304,9 +313,25 @@ test.describe('Grant page: quick-create schema parity (#2255)', { tag: '@respons
         name: `${testPrefix} E5b Fixed`,
         reductionType: 'fixed',
         reductionValue: 750,
+        maximumAmount: 400,
       });
       await grant.goto(grantId);
+
+      // The maximum of a fixed grant limits the payout: "Pays at most", never "Eligible costs up to"
+      await expect(grant.summary.label('cap')).toHaveText('Pays at most');
+      await expect(grant.detailsCard).toContainText('Pays at most');
+      await expect(grant.detailsCard).not.toContainText('Eligible costs up to');
+      const financing = new FinancingPage(page);
+      await financing.goto();
+      await expect(financing.grantCard(grantId)).toContainText('Pays at most');
+      await expect(financing.grantCard(grantId)).not.toContainText('Eligible costs up to');
+      await grant.goto(grantId);
+
       await grant.detailsEdit.click();
+      await expect(grant.detailsCard.getByLabel('Pays at most')).toHaveValue('400');
+      await expect(grant.payoutCapHint).toBeVisible();
+      await expect(grant.capHint).toHaveCount(0);
+      await expect(grant.detailsCard.getByLabel('Eligible costs up to')).toHaveCount(0);
 
       const fixedField = grant.detailsCard.getByLabel('Fixed reduction');
       await expect(fixedField).toBeVisible();
@@ -428,7 +453,7 @@ test.describe('Grant page: details and delete', () => {
     }
   });
 
-  test('F9b: Delete is blocked while tasks are linked and works once they are removed', async ({
+  test('F9b: Delete is blocked before the click while tasks are linked and works once they are removed', async ({
     page,
     testPrefix,
   }) => {
@@ -443,9 +468,24 @@ test.describe('Grant page: details and delete', () => {
     try {
       await grant.goto(grantId);
       await grant.openDelete();
-      await grant.deleteDialog.confirm();
-      // 409 SUBSIDY_PROGRAM_IN_USE: the dialog stays open and says why
-      await expect(grant.deleteDialog.dialog.getByRole('alert')).toBeVisible();
+
+      // Before any click the dialog names the task and the Work tab; Delete is aria-disabled
+      // and described by the same sentence
+      const reason = 'This grant covers 1 task. Remove it on the Work tab first.';
+      await expect(grant.deleteDialog.dialog).toContainText(reason);
+      await expect(grant.deleteDialog.confirmButton).toHaveAttribute('aria-disabled', 'true');
+      await expect(grant.deleteDialog.confirmButton).toHaveAccessibleDescription(reason);
+      await expect(grant.deleteDialog.dialog).not.toContainText("can't be undone");
+
+      // A forced click sends nothing
+      const deletes: string[] = [];
+      page.on('request', (request) => {
+        if (request.method() === 'DELETE') deletes.push(request.url());
+      });
+      await grant.deleteDialog.confirmButton.click({ force: true });
+      await expect(grant.deleteDialog.dialog).toBeVisible();
+      await expect(grant.deleteDialog.dialog.getByRole('alert')).toHaveCount(0);
+      expect(deletes).toEqual([]);
       await expect(page).toHaveURL((url) => url.pathname === routeUrl('grant', { id: grantId }));
       await grant.deleteDialog.cancel();
 
@@ -456,6 +496,34 @@ test.describe('Grant page: details and delete', () => {
       await grant.toasts.dismissUndoToasts();
 
       await grant.openDelete();
+      await expect(grant.deleteDialog.confirmButton).not.toHaveAttribute('aria-disabled', 'true');
+      await grant.deleteDialog.confirmAndWaitClosed();
+      await expect(page).toHaveURL((url) => url.pathname === routeUrl('financing'));
+      const gone = await page.request.get(`${API.subsidyPrograms}/${grantId}`);
+      expect(gone.status()).toBe(404);
+    } finally {
+      await runCleanup(cleanup);
+    }
+  });
+
+  test('F9b: a grant covering only purchases is not blocked and deletes', async ({
+    page,
+    testPrefix,
+  }) => {
+    const cleanup = newCleanup();
+    const grant = new GrantPage(page);
+    const purchaseId = await createPurchase(page, cleanup, `${testPrefix} F9b Purchase Only`);
+    const grantId = await createGrant(page, cleanup, {
+      name: `${testPrefix} F9b Purchase Grant`,
+      reductionValue: 10,
+      items: [{ type: 'household_item', id: purchaseId }],
+    });
+    try {
+      await grant.goto(grantId);
+      await grant.openDelete();
+      await expect(grant.deleteDialog.dialog).not.toContainText('Remove it on the Work tab');
+      await expect(grant.deleteDialog.dialog).not.toContainText('Remove them on the Work tab');
+      await expect(grant.deleteDialog.confirmButton).not.toHaveAttribute('aria-disabled', 'true');
       await grant.deleteDialog.confirmAndWaitClosed();
       await expect(page).toHaveURL((url) => url.pathname === routeUrl('financing'));
       const gone = await page.request.get(`${API.subsidyPrograms}/${grantId}`);
@@ -471,5 +539,218 @@ test.describe('Grant page: details and delete', () => {
     await expect(grant.errorCard).toContainText('This grant could not be found.');
     await page.getByRole('button', { name: /^Back to/ }).click();
     await expect(page).toHaveURL((url) => url.pathname === routeUrl('financing'));
+  });
+});
+
+/** The "No category" row stays in the Cost categories list while a search narrows the rest. */
+const NO_CATEGORY_ROW = /^No category/;
+
+test.describe('Grant page: cost categories and the count note (#2395)', () => {
+  const firstCategory = async (page: Page): Promise<BudgetCategory> => {
+    const listed = await page.request.get(API.budgetCategories);
+    expect(listed.ok()).toBeTruthy();
+    const categories = ((await listed.json()) as { categories: BudgetCategory[] }).categories;
+    const names = categories.map((category) => category.name);
+    // One whose name no other name contains, so the picker finds exactly one row
+    return categories.find(
+      (category) => names.filter((name) => name.includes(category.name)).length === 1,
+    )!;
+  };
+
+  const readGrant = async (page: Page, id: string) => {
+    const stored = await page.request.get(`${API.subsidyPrograms}/${id}`);
+    expect(stored.ok()).toBeTruthy();
+    return (
+      (await stored.json()) as {
+        subsidyProgram: {
+          includesNoCategoryItems: boolean;
+          applicableCategories: Array<{ id: string }>;
+        };
+      }
+    ).subsidyProgram;
+  };
+
+  test('F11: a cost category picked on the Eligibility card is saved and survives a reload; then "No category" alone', async ({
+    page,
+    testPrefix,
+  }) => {
+    const cleanup = newCleanup();
+    try {
+      const grant = new GrantPage(page);
+      const category = await firstCategory(page);
+      const grantId = await createGrant(page, cleanup, {
+        name: `${testPrefix} F11 Categories`,
+        reductionValue: 10,
+        applicationStatus: 'approved',
+      });
+      await grant.goto(grantId);
+
+      // A cost category: save, reload, still there (real backend)
+      await grant.eligibilityEdit.click();
+      await grant.categoriesPicker.pick(category.name, category.name, NO_CATEGORY_ROW);
+      await expect(grant.categoryChips.getByRole('listitem')).toHaveCount(1);
+      await grant.eligibilitySave.click();
+      await expect(grant.eligibilityEdit).toBeVisible();
+      await expect(grant.detailCategories).toContainText(category.name);
+      await expect(grant.detailNoCategory).toHaveCount(0);
+      let record = await readGrant(page, grantId);
+      expect(record.applicableCategories.map((entry) => entry.id)).toEqual([category.id]);
+      expect(record.includesNoCategoryItems).toBe(false);
+      await page.reload();
+      await expect(grant.detailCategories).toContainText(category.name);
+
+      // Remove it again, then "No category" alone
+      await grant.eligibilityEdit.click();
+      await grant.categoryChips.getByRole('button', { name: /^Remove / }).click();
+      await expect(grant.categoryChips.getByRole('listitem')).toHaveCount(0);
+      await grant.categoriesPicker.pick('No category');
+      await expect(grant.categoryChips.getByRole('listitem')).toHaveCount(1);
+      await grant.eligibilitySave.click();
+      await expect(grant.eligibilityEdit).toBeVisible();
+      await expect(grant.detailNoCategory).toHaveText('Only costs without a category');
+      record = await readGrant(page, grantId);
+      expect(record.includesNoCategoryItems).toBe(true);
+      expect(record.applicableCategories).toEqual([]);
+      await page.reload();
+      await expect(grant.detailNoCategory).toHaveText('Only costs without a category');
+      await expect(grant.detailCategories).not.toContainText('–');
+
+      // Reopened: the one chip is "No category"; adding a category keeps both
+      await grant.eligibilityEdit.click();
+      await expect(grant.categoryChips.getByRole('listitem')).toHaveCount(1);
+      await expect(grant.categoryChips).toContainText('No category');
+      await grant.categoriesPicker.pick(category.name, category.name, NO_CATEGORY_ROW);
+      await expect(grant.categoryChips.getByRole('listitem')).toHaveCount(2);
+      await grant.eligibilitySave.click();
+      await expect(grant.eligibilityEdit).toBeVisible();
+      await expect(grant.detailCategories).toContainText(category.name);
+      await expect(grant.detailNoCategory).toContainText('Includes costs without a category');
+      record = await readGrant(page, grantId);
+      expect(record.includesNoCategoryItems).toBe(true);
+      expect(record.applicableCategories.map((entry) => entry.id)).toEqual([category.id]);
+    } finally {
+      await runCleanup(cleanup);
+    }
+  });
+
+  test('F11: "No category" alone covers only the uncategorised lines (Expected 20.00 at 10%)', async ({
+    page,
+    testPrefix,
+  }) => {
+    const cleanup = newCleanup();
+    try {
+      const grant = new GrantPage(page);
+      const category = await firstCategory(page);
+      const sourceId = await createFundingSource(page, cleanup, `${testPrefix} F11 Source`);
+      const taskId = await createTask(page, cleanup, `${testPrefix} F11 Task`);
+      await createCostLine(page, {
+        kind: 'work_item',
+        hostId: taskId,
+        budgetSourceId: sourceId,
+        description: `${testPrefix} categorised`,
+        plannedAmount: 1000,
+        budgetCategoryId: category.id,
+      });
+      await createCostLine(page, {
+        kind: 'work_item',
+        hostId: taskId,
+        budgetSourceId: sourceId,
+        description: `${testPrefix} uncategorised`,
+        plannedAmount: 200,
+        budgetCategoryId: null,
+      });
+      const grantId = await createGrant(page, cleanup, {
+        name: `${testPrefix} F11 Only Uncategorised`,
+        reductionValue: 10,
+        applicationStatus: 'approved',
+        includesNoCategoryItems: true,
+        categoryIds: [],
+        items: [{ type: 'work_item', id: taskId }],
+      });
+      await grant.goto(grantId);
+      // 10% of the uncategorised 200.00 only (project totals are not asserted: shared database)
+      await expect(grant.summary.fact('expected')).toContainText(/(?<![\d.,])20\.00/);
+    } finally {
+      await runCleanup(cleanup);
+    }
+  });
+
+  test('F12: the "does not count" note shows on the card and the page for Eligible and Applied, goes when Approved', async ({
+    page,
+    testPrefix,
+  }) => {
+    const cleanup = newCleanup();
+    try {
+      const grant = new GrantPage(page);
+      const financing = new FinancingPage(page);
+      const notYet =
+        'This grant does not count towards Left to spend yet. Only Approved and Received grants count.';
+      const eligibleId = await createGrant(page, cleanup, {
+        name: `${testPrefix} F12 Eligible`,
+        reductionValue: 10,
+        applicationStatus: 'eligible',
+      });
+      const appliedId = await createGrant(page, cleanup, {
+        name: `${testPrefix} F12 Applied`,
+        reductionValue: 10,
+        applicationStatus: 'applied',
+      });
+
+      await financing.goto();
+      await expect(financing.grantNote(eligibleId)).toHaveText(notYet);
+      await expect(financing.grantNote(appliedId)).toHaveText(notYet);
+      await grant.goto(eligibleId);
+      await expect(grant.countNote).toHaveText(notYet);
+
+      // The note sits under the strip, so it shows on every tab
+      await grant.goto(appliedId);
+      await expect(grant.countNote).toHaveText(notYet);
+      await grant.openWorkTab();
+      await expect(grant.countNote).toHaveText(notYet);
+      await grant.tabs.select('overview');
+
+      // Approved: the grant counts, the note is gone (page and card)
+      await grant.statusPrimary.click();
+      await expect(grant.statusBadge).toHaveText('Approved');
+      await expect(grant.countNote).toHaveCount(0);
+      await grant.toasts.dismissUndoToasts();
+      await financing.goto();
+      await expect(financing.grantNote(appliedId)).toHaveCount(0);
+      await expect(financing.grantNote(eligibleId)).toHaveText(notYet);
+    } finally {
+      await runCleanup(cleanup);
+    }
+  });
+
+  test('F12: a Rejected grant says it counts 0; a Received grant shows no note', async ({
+    page,
+    testPrefix,
+  }) => {
+    const cleanup = newCleanup();
+    try {
+      const grant = new GrantPage(page);
+      const financing = new FinancingPage(page);
+      const rejectedId = await createGrant(page, cleanup, {
+        name: `${testPrefix} F12 Rejected`,
+        reductionValue: 10,
+        applicationStatus: 'rejected',
+      });
+      const receivedId = await createGrant(page, cleanup, {
+        name: `${testPrefix} F12 Received`,
+        reductionValue: 10,
+        applicationStatus: 'received',
+      });
+      const rejectedNote = 'This grant was rejected. It counts 0 towards Left to spend.';
+
+      await financing.goto();
+      await expect(financing.grantNote(rejectedId)).toHaveText(rejectedNote);
+      await expect(financing.grantNote(receivedId)).toHaveCount(0);
+      await grant.goto(rejectedId);
+      await expect(grant.countNote).toHaveText(rejectedNote);
+      await grant.goto(receivedId);
+      await expect(grant.countNote).toHaveCount(0);
+    } finally {
+      await runCleanup(cleanup);
+    }
   });
 });

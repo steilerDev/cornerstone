@@ -609,6 +609,10 @@
   },
   "confirmDialog": {
     "alsoAffects": "Dies betrifft außerdem:",
+    "blocker": {
+      "grantTasks_one": "Dieses Förderprogramm deckt {{count}} Aufgabe ab. Entferne sie zuerst im Tab „Arbeiten“.",
+      "grantTasks_other": "Dieses Förderprogramm deckt {{count}} Aufgaben ab. Entferne sie zuerst im Tab „Arbeiten“."
+    },
     "cannotBeUndone": "Dies kann nicht rückgängig gemacht werden.",
     "countsFailed": "Es konnte nicht geladen werden, was zusätzlich betroffen ist.",
     "deleteTitle": "{{name}} löschen?",

@@ -14,6 +14,7 @@ import { DELETE_IMPACT_ENTITY_TYPES } from '@cornerstone/shared';
 import type { FastifyInstance } from 'fastify';
 import type { ApiErrorResponse, DeleteImpactResponse } from '@cornerstone/shared';
 import { areas, photos, workItems, milestones } from '../db/schema.js';
+import { createMoneySeed } from '../test/moneyDb.js';
 
 describe('Delete Impact Routes', () => {
   let app: FastifyInstance;
@@ -224,6 +225,44 @@ describe('Delete Impact Routes', () => {
         headers: { cookie },
       });
       expect(res.statusCode).toBe(404);
+    });
+  });
+
+  describe('grant blockers (#2395)', () => {
+    it('names the linked tasks as a blocker, and the real DELETE answers 409 with the same count', async () => {
+      const seed = createMoneySeed(app.db);
+      seed.workItem('wi-1');
+      seed.workItem('wi-2');
+      seed.grant('sp-1', { workItems: ['wi-1', 'wi-2'] });
+
+      const res = await get('/api/delete-impact/subsidy_program/sp-1');
+      expect(res.statusCode).toBe(200);
+      expect(res.json<DeleteImpactResponse>().blockers).toEqual([{ kind: 'grantTasks', count: 2 }]);
+
+      const del = await app.inject({
+        method: 'DELETE',
+        url: '/api/subsidy-programs/sp-1',
+        headers: { cookie },
+      });
+      expect(del.statusCode).toBe(409);
+      expect(del.json<ApiErrorResponse>().error.code).toBe('SUBSIDY_PROGRAM_IN_USE');
+    });
+
+    it('omits blockers for a grant without tasks, and that grant deletes', async () => {
+      const seed = createMoneySeed(app.db);
+      seed.householdItem('hi-1');
+      seed.grant('sp-2', { householdItems: ['hi-1'] });
+
+      const res = await get('/api/delete-impact/subsidy_program/sp-2');
+      expect(res.statusCode).toBe(200);
+      expect('blockers' in res.json<DeleteImpactResponse>()).toBe(false);
+
+      const del = await app.inject({
+        method: 'DELETE',
+        url: '/api/subsidy-programs/sp-2',
+        headers: { cookie },
+      });
+      expect(del.statusCode).toBe(204);
     });
   });
 });

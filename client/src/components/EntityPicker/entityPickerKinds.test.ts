@@ -16,6 +16,7 @@ import type * as SearchApiTypes from '../../lib/searchApi.js';
 import type * as OrientationApiTypes from '../../lib/orientationApi.js';
 import type * as TradesApiTypes from '../../lib/tradesApi.js';
 import type * as CategoriesApiTypes from '../../lib/householdItemCategoriesApi.js';
+import type * as BudgetCategoriesApiTypes from '../../lib/budgetCategoriesApi.js';
 import type * as WorkItemsApiTypes from '../../lib/workItemsApi.js';
 import type * as PaperlessApiTypes from '../../lib/paperlessApi.js';
 import type * as MilestonesApiTypes from '../../lib/milestonesApi.js';
@@ -28,6 +29,7 @@ const mockSearchEverywhere = jest.fn<typeof SearchApiTypes.searchEverywhere>();
 const mockFetchOrientations = jest.fn<typeof OrientationApiTypes.fetchOrientations>();
 const mockFetchTrades = jest.fn<typeof TradesApiTypes.fetchTrades>();
 const mockFetchCategories = jest.fn<typeof CategoriesApiTypes.fetchHouseholdItemCategories>();
+const mockFetchBudgetCategories = jest.fn<typeof BudgetCategoriesApiTypes.fetchBudgetCategories>();
 const mockListWorkItems = jest.fn<typeof WorkItemsApiTypes.listWorkItems>();
 const mockListPaperlessDocuments = jest.fn<typeof PaperlessApiTypes.listPaperlessDocuments>();
 const mockListMilestones = jest.fn<typeof MilestonesApiTypes.listMilestones>();
@@ -45,6 +47,9 @@ jest.unstable_mockModule('../../lib/orientationApi.js', () => ({
 jest.unstable_mockModule('../../lib/tradesApi.js', () => ({ fetchTrades: mockFetchTrades }));
 jest.unstable_mockModule('../../lib/householdItemCategoriesApi.js', () => ({
   fetchHouseholdItemCategories: mockFetchCategories,
+}));
+jest.unstable_mockModule('../../lib/budgetCategoriesApi.js', () => ({
+  fetchBudgetCategories: mockFetchBudgetCategories,
 }));
 jest.unstable_mockModule('../../lib/workItemsApi.js', () => ({
   listWorkItems: mockListWorkItems,
@@ -527,6 +532,38 @@ describe('entityPickerKinds', () => {
       ]);
     });
 
+    it('loads cost categories from the budget categories, never the purchase ones (#2395)', async () => {
+      mockFetchBudgetCategories.mockResolvedValue({
+        categories: [
+          { id: 'bc-1', name: 'Materials', translationKey: 'trades.materials' },
+          { id: 'bc-2', name: 'Custom cost', translationKey: null },
+        ],
+      } as never);
+      mockFetchCategories.mockClear();
+
+      const entries = await K.loadCostCategoryEntries(translate);
+
+      expect(entries).toEqual([
+        { option: { id: 'bc-1', label: 'T:Materials' }, rawName: 'Materials' },
+        { option: { id: 'bc-2', label: 'Custom cost' }, rawName: 'Custom cost' },
+      ]);
+      expect(mockFetchBudgetCategories).toHaveBeenCalledTimes(1);
+      expect(mockFetchCategories).not.toHaveBeenCalled();
+    });
+
+    it('finds a cost category by its stored and its translated name', async () => {
+      mockFetchBudgetCategories.mockResolvedValue({
+        categories: [{ id: 'bc-1', name: 'Materials', translationKey: 'trades.materials' }],
+      } as never);
+      const entries = await K.loadCostCategoryEntries(
+        (key: string, options?: { defaultValue: string }) =>
+          key.startsWith('trades.') ? `Material (${options?.defaultValue})` : key,
+      );
+
+      expect(K.filterNamedEntries(entries, 'material (').map((o) => o.id)).toEqual(['bc-1']);
+      expect(K.filterNamedEntries(entries, 'MATERIALS').map((o) => o.id)).toEqual(['bc-1']);
+    });
+
     const ENTRIES: Kinds.NamedEntry[] = [
       { option: { id: 't-1', label: 'Dachdecker' }, rawName: 'Roofing' },
       { option: { id: 't-2', label: 'Fliesenleger' }, rawName: 'Tiling' },
@@ -942,7 +979,7 @@ describe('entityPickerKinds', () => {
   });
 
   describe('kinds', () => {
-    it('lists the twelve kinds', () => {
+    it('lists the thirteen kinds', () => {
       expect([...K.ENTITY_PICKER_KINDS]).toEqual([
         'company',
         'who',
@@ -950,6 +987,7 @@ describe('entityPickerKinds', () => {
         'orientation',
         'trade',
         'category',
+        'costCategory',
         'task',
         'taskOrPurchase',
         'taskOrMilestone',
@@ -959,8 +997,9 @@ describe('entityPickerKinds', () => {
       ]);
     });
 
-    it('creates in place only the four tag kinds', () => {
+    it('creates in place only the four tag kinds, never the cost-category kind (#2395)', () => {
       expect([...K.ENTITY_CREATE_KINDS]).toEqual(['area', 'orientation', 'trade', 'category']);
+      expect(K.ENTITY_CREATE_KINDS).not.toContain('costCategory');
     });
   });
 });

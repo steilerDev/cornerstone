@@ -12,7 +12,8 @@
       "range": "Range {{from}} to {{to}}",
       "howCalculated": "How is this calculated?",
       "formula": "Funding total plus Expected grants minus Expected cost.",
-      "cappedLead": "These grants count only up to their eligible-costs cap:"
+      "grantsCounted": "Only Approved and Received grants count towards Left to spend.",
+      "cappedLead": "These grants count only up to their limit:"
     },
     "facts": {
       "fundingTotal": "Funding total",
@@ -1100,6 +1101,11 @@
     },
     "grant": {
       "cap": "Eligible costs up to",
+      "payoutCap": "Pays at most",
+      "countNote": {
+        "notYet": "This grant does not count towards Left to spend yet. Only Approved and Received grants count.",
+        "rejected": "This grant was rejected. It counts 0 towards Left to spend."
+      },
       "noCap": "No cap",
       "expected": "Expected",
       "covered": "Covered items",
@@ -1152,6 +1158,7 @@
       "categories": "Cost categories",
       "noCategory": "No category",
       "includesNoCategory": "Includes costs without a category",
+      "onlyNoCategory": "Only costs without a category",
       "description": "Description",
       "eligibility": "Eligibility",
       "deadline": "Deadline"
@@ -1159,7 +1166,8 @@
     "hints": {
       "rate": "Share of the covered costs the grant pays",
       "categories": "Only costs in these categories count",
-      "cap": "Only costs up to this amount count. Leave empty for no limit."
+      "cap": "Only costs up to this amount count. Leave empty for no limit.",
+      "payoutCap": "The grant never pays more than this amount. Leave empty for no limit."
     },
     "errors": {
       "itemsRequired": "Choose at least one task or purchase",

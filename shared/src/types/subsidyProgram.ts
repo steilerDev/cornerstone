@@ -170,4 +170,5 @@ export interface ItemGrantChip {
   name: string;
   reductionType: SubsidyReductionType;
   rate: number;
+  status: SubsidyApplicationStatus;
 }

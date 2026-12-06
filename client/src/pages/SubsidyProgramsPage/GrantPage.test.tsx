@@ -397,6 +397,32 @@ describe('GrantPage', () => {
       expect(strip().getByText('No cap')).toBeInTheDocument();
     });
 
+    it('a fixed grant labels its maximum "Pays at most", with and without one (#2395, D4)', async () => {
+      mockFetchGrant.mockResolvedValue(
+        record({ reductionType: 'fixed', reductionValue: 1500, maximumAmount: 700 }),
+      );
+      const first = renderPage();
+      await loaded();
+      expect(strip().getByText('Pays at most').closest('div')).toHaveTextContent('€700.00');
+      expect(strip().queryByText('Eligible costs up to')).toBeNull();
+      first.unmount();
+
+      mockFetchGrant.mockResolvedValue(
+        record({ reductionType: 'fixed', reductionValue: 1500, maximumAmount: null }),
+      );
+      renderPage();
+      await screen.findByTestId('grant-header');
+      expect(strip().getByText('Pays at most').closest('div')).toHaveTextContent('No cap');
+    });
+
+    it('a percentage grant keeps "Eligible costs up to" with and without a maximum', async () => {
+      mockFetchGrant.mockResolvedValue(record({ maximumAmount: null }));
+      renderPage();
+      await loaded();
+      expect(strip().getByText('Eligible costs up to').closest('div')).toHaveTextContent('No cap');
+      expect(strip().queryByText('Pays at most')).toBeNull();
+    });
+
     it('a percentage grant has no "Fixed reduction" text', async () => {
       renderPage();
       await loaded();
@@ -439,6 +465,55 @@ describe('GrantPage', () => {
       await loaded();
       expect(strip().getByText('Documents')).toBeInTheDocument();
       expect(screen.getByTestId('documents-panel')).toHaveAttribute('data-type', 'subsidy_program');
+    });
+  });
+
+  describe('count note (#2395, D6)', () => {
+    const NOT_YET =
+      'This grant does not count towards Left to spend yet. Only Approved and Received grants count.';
+    const REJECTED = 'This grant was rejected. It counts 0 towards Left to spend.';
+
+    it.each([
+      ['eligible', NOT_YET],
+      ['applied', NOT_YET],
+      ['rejected', REJECTED],
+    ] as const)('a %s grant carries the note straight after the strip', async (status, note) => {
+      mockFetchGrant.mockResolvedValue(record({ applicationStatus: status }));
+      renderPage();
+      await loaded();
+
+      const el = screen.getByTestId('grant-count-note');
+      expect(el).toHaveTextContent(note);
+      expect(screen.getByTestId('grant-summary').nextElementSibling).toBe(el);
+      // The grant's own Expected amount stays in the strip
+      expect(strip().getByText('Expected').closest('div')).toHaveTextContent('€3,600.00');
+    });
+
+    it.each(['approved', 'received'] as const)('a %s grant has no note', async (status) => {
+      mockFetchGrant.mockResolvedValue(record({ applicationStatus: status }));
+      renderPage();
+      await loaded();
+      expect(screen.queryByTestId('grant-count-note')).toBeNull();
+    });
+
+    it('shows on every tab, not only Overview', async () => {
+      renderPage(`/budget/financing/grants/${ID}?tab=work`);
+      await loaded();
+      expect(screen.getByTestId('grant-work')).toBeInTheDocument();
+      expect(screen.getByTestId('grant-count-note')).toBeInTheDocument();
+    });
+
+    it('goes away once the status moves to Approved', async () => {
+      mockFetchGrant.mockResolvedValueOnce(record({ applicationStatus: 'applied' }));
+      mockFetchGrant.mockResolvedValue(record({ applicationStatus: 'approved' }));
+      const user = userEvent.setup();
+      renderPage();
+      await loaded();
+      expect(screen.getByTestId('grant-count-note')).toBeInTheDocument();
+
+      await user.click(screen.getByTestId('grant-primary-status'));
+
+      await waitFor(() => expect(screen.queryByTestId('grant-count-note')).toBeNull());
     });
   });
 
@@ -581,6 +656,78 @@ describe('GrantPage', () => {
       expect(await screen.findByRole('alert')).not.toHaveTextContent('raw');
       expect(screen.queryByTestId('grant-delete-confirm')).toBeNull();
       expect(screen.getByTestId('where')).toHaveTextContent(`/budget/financing/grants/${ID}`);
+    });
+
+    describe('blocked by linked tasks (#2395, D3)', () => {
+      const blockedBy = (count: number) =>
+        mockFetchDeleteImpact.mockResolvedValue({
+          entityType: 'subsidy_program',
+          id: ID,
+          effects: [{ kind: 'purchasesUnlinked', count: 2 }],
+          blockers: [{ kind: 'grantTasks', count }],
+        });
+      const PLURAL = 'This grant covers 3 tasks. Remove them on the Work tab first.';
+
+      it('says so before any click: plural text, Delete aria-disabled and described by it', async () => {
+        blockedBy(3);
+        const user = userEvent.setup();
+        renderPage();
+        await loaded();
+        await openDelete(user);
+
+        const dialog = await screen.findByRole('alertdialog', { name: 'Delete Energy grant?' });
+        const confirm = await within(dialog).findByTestId('grant-delete-confirm');
+        // The text is both the dialog's lead and the hidden reason; scope the queries
+        expect(within(dialog).getAllByText(PLURAL)).toHaveLength(2);
+        expect(confirm).toHaveAttribute('aria-disabled', 'true');
+        const reason = document.getElementById(confirm.getAttribute('aria-describedby')!);
+        expect(reason).toHaveTextContent(PLURAL);
+        // Linked purchases keep their count in the list
+        expect(within(dialog).getByTestId('grant-delete-consequences')).toHaveTextContent(/2/);
+        expect(within(dialog).queryByText("This can't be undone.")).toBeNull();
+      });
+
+      it('uses the singular for one task', async () => {
+        blockedBy(1);
+        const user = userEvent.setup();
+        renderPage();
+        await loaded();
+        await openDelete(user);
+
+        const dialog = await screen.findByRole('alertdialog');
+        await within(dialog).findByTestId('grant-delete-confirm');
+        expect(
+          within(dialog).getAllByText('This grant covers 1 task. Remove it on the Work tab first.'),
+        ).toHaveLength(2);
+      });
+
+      it('a click on the disabled Delete sends nothing and keeps the dialog open', async () => {
+        blockedBy(3);
+        const user = userEvent.setup();
+        renderPage();
+        await loaded();
+        await openDelete(user);
+        const confirm = await screen.findByTestId('grant-delete-confirm');
+        await waitFor(() => expect(confirm).toHaveAttribute('aria-disabled', 'true'));
+
+        await user.click(confirm);
+
+        expect(mockDeleteGrant).not.toHaveBeenCalled();
+        expect(screen.getByRole('alertdialog')).toBeInTheDocument();
+        expect(screen.getByTestId('where')).toHaveTextContent(`/budget/financing/grants/${ID}`);
+      });
+
+      it('a grant without blockers keeps the "can\'t be undone" line and an enabled Delete', async () => {
+        const user = userEvent.setup();
+        renderPage();
+        await loaded();
+        await openDelete(user);
+
+        const confirm = await screen.findByTestId('grant-delete-confirm');
+        await waitFor(() => expect(confirm).not.toHaveAttribute('aria-disabled'));
+        expect(screen.getByText("This can't be undone.")).toBeInTheDocument();
+        expect(confirm).not.toHaveAttribute('aria-describedby');
+      });
     });
 
     it('another API error and a plain failure keep the action available', async () => {

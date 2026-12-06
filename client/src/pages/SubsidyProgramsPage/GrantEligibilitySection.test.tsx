@@ -141,11 +141,23 @@ describe('GrantEligibilitySection', () => {
       );
     });
 
-    it('the no-category note stands alone when there are no categories', () => {
+    it('"No category" alone reads "Only costs without a category", with no dash and no "Not set" (#2395)', () => {
       renderSection({ includesNoCategoryItems: true, applicableCategories: [] });
       const note = screen.getByTestId('grant-detail-no-category');
-      expect(note.textContent?.trim()).toBe('Includes costs without a category');
-      expect(screen.getByTestId('grant-detail-categories')).toHaveTextContent('–');
+      expect(note.textContent?.trim()).toBe('Only costs without a category');
+      expect(note).not.toHaveTextContent('Includes');
+      const cell = screen.getByTestId('grant-detail-categories');
+      expect(cell).not.toHaveTextContent('–');
+      expect(within(cell).queryByText('Not set')).toBeNull();
+      expect(cell.textContent?.trim()).toBe('Only costs without a category');
+    });
+
+    it('named categories plus the flag keep "· Includes costs without a category"', () => {
+      renderSection({ includesNoCategoryItems: true });
+      expect(screen.getByTestId('grant-detail-categories')).toHaveTextContent(
+        'Windows, Insulation · Includes costs without a category',
+      );
+      expect(screen.getByTestId('grant-detail-no-category')).not.toHaveTextContent('Only');
     });
 
     it('shows dashes with "Not set" for no categories and no eligibility text', () => {
@@ -160,13 +172,13 @@ describe('GrantEligibilitySection', () => {
   });
 
   describe('edit form', () => {
-    it('shows the categories as chips of a category multi-picker that cannot create categories', async () => {
+    it('shows the categories as chips of a category multi-picker that cannot create categories (cost-category kind, #2395)', async () => {
       const user = userEvent.setup();
       renderSection({ includesNoCategoryItems: true });
       await startEdit(user);
 
       const picker = screen.getByTestId('grant-field-categories');
-      expect(picker).toHaveAttribute('data-kind', 'category');
+      expect(picker).toHaveAttribute('data-kind', 'costCategory');
       expect(picker).toHaveAttribute('data-create', 'off');
       expect(
         within(picker)

@@ -205,7 +205,7 @@ export interface HouseholdItemSummary {
   budgetLineCount: number;
   totalPlannedAmount: number;
   budgetSummary: HouseholdItemBudgetAggregate;
-  /** Always sent on GET list rows (rejected grants excluded, by name); absent elsewhere. */
+  /** Always sent on GET list rows (rejected grants last, then by name); absent elsewhere. */
   grants?: ItemGrantChip[];
   createdBy: UserSummary | null;
   createdAt: string;
@@ -247,7 +247,7 @@ export interface HouseholdItemPageDetail extends Omit<HouseholdItemDetail, 'vend
   budgets: HouseholdItemBudgetLine[];
   /** As HouseholdItemListRow.expectedCost (money engine); null without cost lines. */
   expectedCost: number | null;
-  /** As HouseholdItemListRow.grants (rejected excluded). */
+  /** As HouseholdItemListRow.grants (rejected last). */
   grants: ItemGrantChip[];
   waitsFor: PurchaseWaitsFor | null;
 }

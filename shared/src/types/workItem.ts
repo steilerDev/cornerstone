@@ -96,7 +96,7 @@ export interface WorkItemSummary extends WorkItemScheduleFields {
   assignedVendor: VendorSummary | null;
   area: AreaSummary | null;
   budgetLineCount: number;
-  /** Always sent on GET list rows (rejected grants excluded, by name); absent elsewhere. */
+  /** Always sent on GET list rows (rejected grants last, then by name); absent elsewhere. */
   grants?: ItemGrantChip[];
   createdAt: string;
   updatedAt: string;
@@ -311,7 +311,7 @@ export interface WorkItemPageDetail extends Omit<WorkItemDetail, 'assignedVendor
   assignedVendor: WorkItemPageVendor | null;
   /** Expected cost in major units; null when the task has no cost lines. */
   expectedCost: number | null;
-  /** Rejected grants excluded, by name (same as list rows). */
+  /** Rejected grants last, then by name (same as list rows). */
   grants: ItemGrantChip[];
   waitsFor: WorkItemWaitsFor | null;
   /** computeHoldsUp; null when completed or count 0. */

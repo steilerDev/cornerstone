@@ -23,6 +23,7 @@ import type * as SearchApiTypes from '../../lib/searchApi.js';
 import type * as OrientationApiTypes from '../../lib/orientationApi.js';
 import type * as TradesApiTypes from '../../lib/tradesApi.js';
 import type * as CategoriesApiTypes from '../../lib/householdItemCategoriesApi.js';
+import type * as BudgetCategoriesApiTypes from '../../lib/budgetCategoriesApi.js';
 import type * as WorkItemsApiTypes from '../../lib/workItemsApi.js';
 import type * as PaperlessApiTypes from '../../lib/paperlessApi.js';
 import type * as MilestonesApiTypes from '../../lib/milestonesApi.js';
@@ -38,6 +39,7 @@ const mockSearchEverywhere = jest.fn<typeof SearchApiTypes.searchEverywhere>();
 const mockFetchOrientations = jest.fn<typeof OrientationApiTypes.fetchOrientations>();
 const mockFetchTrades = jest.fn<typeof TradesApiTypes.fetchTrades>();
 const mockFetchCategories = jest.fn<typeof CategoriesApiTypes.fetchHouseholdItemCategories>();
+const mockFetchBudgetCategories = jest.fn<typeof BudgetCategoriesApiTypes.fetchBudgetCategories>();
 const mockListWorkItems = jest.fn<typeof WorkItemsApiTypes.listWorkItems>();
 const mockListPaperlessDocuments = jest.fn<typeof PaperlessApiTypes.listPaperlessDocuments>();
 const mockListMilestones = jest.fn<typeof MilestonesApiTypes.listMilestones>();
@@ -86,6 +88,9 @@ jest.unstable_mockModule('../../lib/orientationApi.js', () => ({
 jest.unstable_mockModule('../../lib/tradesApi.js', () => ({ fetchTrades: mockFetchTrades }));
 jest.unstable_mockModule('../../lib/householdItemCategoriesApi.js', () => ({
   fetchHouseholdItemCategories: mockFetchCategories,
+}));
+jest.unstable_mockModule('../../lib/budgetCategoriesApi.js', () => ({
+  fetchBudgetCategories: mockFetchBudgetCategories,
 }));
 jest.unstable_mockModule('../../lib/workItemsApi.js', () => ({
   listWorkItems: mockListWorkItems,
@@ -201,6 +206,7 @@ describe('EntityPicker', () => {
       mockFetchOrientations,
       mockFetchTrades,
       mockFetchCategories,
+      mockFetchBudgetCategories,
       mockListWorkItems,
       mockListPaperlessDocuments,
       mockListAllLinkedDocumentIds,
@@ -220,6 +226,7 @@ describe('EntityPicker', () => {
     mockFetchOrientations.mockResolvedValue({ orientations: [] } as never);
     mockFetchTrades.mockResolvedValue({ trades: [] } as never);
     mockFetchCategories.mockResolvedValue({ categories: [] } as never);
+    mockFetchBudgetCategories.mockResolvedValue({ categories: [] } as never);
     mockListWorkItems.mockResolvedValue({ items: [] } as never);
     mockListPaperlessDocuments.mockResolvedValue({ documents: [] } as never);
     mockListAllLinkedDocumentIds.mockResolvedValue([]);
@@ -1505,6 +1512,85 @@ describe('EntityPicker', () => {
       await screen.findByRole('option', { name: 'Furniture' });
 
       expect(screen.queryByRole('option', { name: /New category/ })).toBeNull();
+    });
+  });
+
+  describe('costCategory (#2395)', () => {
+    beforeEach(() => {
+      mockFetchBudgetCategories.mockResolvedValue({
+        categories: [
+          { id: 'bc-1', name: 'Labour (legacy)', translationKey: 'budgetCategories.labor' },
+          { id: 'bc-2', name: 'Scaffolding', translationKey: null },
+        ],
+      } as never);
+      // A purchase category the cost-category picker must never show
+      mockFetchCategories.mockResolvedValue({
+        categories: [{ id: 'c-1', name: 'Furniture', translationKey: null }],
+      } as never);
+    });
+
+    it('lists the cost categories, translated, and never loads the purchase categories', async () => {
+      const user = userEvent.setup();
+      render(<Harness kind="costCategory" />);
+
+      await user.click(input());
+      expect(await optionNames()).toEqual(['Labor', 'Scaffolding']);
+      expect(mockFetchBudgetCategories).toHaveBeenCalledTimes(1);
+      expect(mockFetchCategories).not.toHaveBeenCalled();
+      expect(mockFetchTrades).not.toHaveBeenCalled();
+    });
+
+    it('filters on the shown name and on the stored name', async () => {
+      const user = userEvent.setup();
+      render(<Harness kind="costCategory" />);
+
+      await user.type(input(), 'labor');
+      await waitFor(() => expect(screen.getAllByRole('option')).toHaveLength(1));
+      expect(screen.getByRole('option', { name: 'Labor' })).toBeInTheDocument();
+
+      await user.clear(input());
+      await user.type(input(), 'legacy');
+      await waitFor(() => expect(screen.getAllByRole('option')).toHaveLength(1));
+      expect(screen.getByRole('option', { name: 'Labor' })).toBeInTheDocument();
+    });
+
+    it('offers no create row for unknown text, even with create="auto" and a provider', async () => {
+      const user = userEvent.setup();
+      render(<Harness kind="costCategory" create="auto" tagCreate={requestTag} />);
+
+      await user.type(input(), 'Brand new cost');
+      await waitFor(() => expect(mockFetchBudgetCategories).toHaveBeenCalled());
+      // Let the load and filter settle, so an absent row is not just a row that is not here yet
+      await act(async () => {
+        await Promise.resolve();
+      });
+
+      expect(screen.queryByRole('option', { name: /New category/ })).toBeNull();
+      expect(screen.queryByRole('option', { name: /Brand new cost/ })).toBeNull();
+      expect(requestTag).not.toHaveBeenCalled();
+    });
+
+    it('has the category placeholder and reports the pick', async () => {
+      const user = userEvent.setup();
+      render(<Harness kind="costCategory" />);
+      expect(input()).toHaveAttribute('placeholder', 'Select a category');
+
+      await user.click(input());
+      await user.click(await screen.findByRole('option', { name: 'Scaffolding' }));
+
+      expect(onChange).toHaveBeenCalledWith(
+        'bc-2',
+        expect.objectContaining({ id: 'bc-2', label: 'Scaffolding' }),
+      );
+    });
+
+    it('leaves the purchase category kind on purchase categories (AC 1.7)', async () => {
+      const user = userEvent.setup();
+      render(<Harness kind="category" />);
+
+      await user.click(input());
+      expect(await optionNames()).toEqual(['Furniture']);
+      expect(mockFetchBudgetCategories).not.toHaveBeenCalled();
     });
   });
 

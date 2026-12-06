@@ -994,6 +994,37 @@ describe('computeBreakdown', () => {
     });
   });
 
+  describe('grants with only "No category" (#2395)', () => {
+    const flagOnly: MoneyGrantInput = {
+      id: 'sp-1',
+      name: 'Grant One',
+      status: 'approved',
+      reductionType: 'percentage',
+      reductionValue: 10,
+      maximumAmount: null,
+      includesNoCategoryItems: true,
+      categoryIds: [],
+      linkedItemKeys: ['work_item:wi-1'],
+    };
+
+    it('shares only into the uncategorised line and keeps the total equal to its parts', () => {
+      const b = breakdown({
+        lines: [
+          line('l1', { itemId: 'wi-1', planned: 1000, budgetCategoryId: 'bc-1' }),
+          line('l2', { itemId: 'wi-1', planned: 500, budgetCategoryId: null }),
+        ],
+        items: [item('wi-1', 'Task One', null)],
+        categories: [{ id: 'bc-1', name: 'C', translationKey: null, sortOrder: 0 }],
+        grants: [flagOnly],
+      });
+      expect(b.lines.find((l) => l.id === 'l1')!.figures.expectedGrants.expected).toBe(0);
+      expect(b.lines.find((l) => l.id === 'l2')!.figures.expectedGrants.expected).toBe(50);
+      expect(b.items[0]!.figures.expectedGrants.expected).toBe(50);
+      expect(b.total.expectedGrants.expected).toBe(50);
+      expect(b.total.afterGrants.expected).toBe(1450);
+    });
+  });
+
   describe('figures', () => {
     it('grosses a net line up with the configured VAT rate before the margin', () => {
       const net = breakdown({

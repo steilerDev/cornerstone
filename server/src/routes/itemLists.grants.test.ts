@@ -2,7 +2,7 @@
  * GET /api/work-items and GET /api/household-items (#2242, AC6): list rows always carry
  * `grants`; the task and purchase single-item reads (#2248, #2249) carry them too.
  *
- * Mutations these tests catch: `grants` missing on a list row, rejected grant listed, a rejected
+ * Mutations these tests catch: `grants` missing on a list row, rejected grant dropped or not last, a rejected
  * grant leaking onto a detail.
  */
 
@@ -41,7 +41,7 @@ describe('list rows carry grant chips', () => {
     seed.workItem('wi-2', null, 'Paint');
     seed.householdItem('hi-1', null, 'Oven');
     seed.grant('sp-a', { value: 15, workItems: ['wi-1'], householdItems: ['hi-1'] });
-    seed.grant('sp-rej', { status: 'rejected', workItems: ['wi-1'], householdItems: ['hi-1'] });
+    seed.grant('sp-0rej', { status: 'rejected', workItems: ['wi-1'], householdItems: ['hi-1'] });
   });
 
   afterEach(async () => {
@@ -56,36 +56,50 @@ describe('list rows carry grant chips', () => {
 
   const get = (url: string) => app.inject({ method: 'GET', url, headers: { cookie } });
 
-  it('GET /api/work-items: grants on every row, rejected excluded, [] when none', async () => {
+  it('GET /api/work-items: grants on every row, rejected last, [] when none', async () => {
     const res = await get('/api/work-items');
     expect(res.statusCode).toBe(200);
     const items = res.json<{ items: { title: string; grants: unknown[] }[] }>().items;
     expect(items.find((i) => i.title === 'Roof')!.grants).toEqual([
-      { id: 'sp-a', name: 'Grant sp-a', reductionType: 'percentage', rate: 15 },
+      { id: 'sp-a', name: 'Grant sp-a', reductionType: 'percentage', rate: 15, status: 'approved' },
+      {
+        id: 'sp-0rej',
+        name: 'Grant sp-0rej',
+        reductionType: 'percentage',
+        rate: 10,
+        status: 'rejected',
+      },
     ]);
     expect(items.find((i) => i.title === 'Paint')!.grants).toEqual([]);
   });
 
-  it('GET /api/household-items: grants on every row, rejected excluded', async () => {
+  it('GET /api/household-items: grants on every row, rejected last', async () => {
     const res = await get('/api/household-items');
     expect(res.statusCode).toBe(200);
     const items = res.json<{ items: { name: string; grants: unknown[] }[] }>().items;
     expect(items.find((i) => i.name === 'Oven')!.grants).toEqual([
-      { id: 'sp-a', name: 'Grant sp-a', reductionType: 'percentage', rate: 15 },
+      { id: 'sp-a', name: 'Grant sp-a', reductionType: 'percentage', rate: 15, status: 'approved' },
+      {
+        id: 'sp-0rej',
+        name: 'Grant sp-0rej',
+        reductionType: 'percentage',
+        rate: 10,
+        status: 'rejected',
+      },
     ]);
   });
 
-  it('the task and purchase details carry grants (#2248, #2249), rejected excluded', async () => {
+  it('the task and purchase details carry grants (#2248, #2249), rejected last', async () => {
     const work = (await get('/api/work-items/wi-1')).json<{
       title: string;
       grants: Array<{ id: string }>;
     }>();
     expect(work.title).toBe('Roof');
-    // rejected grants stay out, like on the list rows
-    expect(work.grants.map((g) => g.id)).toEqual(['sp-a']);
+    // rejected grants are included and last, like on the list rows
+    expect(work.grants.map((g) => g.id)).toEqual(['sp-a', 'sp-0rej']);
     const { householdItem } = (await get('/api/household-items/hi-1')).json<{
       householdItem: { grants: Array<{ id: string }> };
     }>();
-    expect(householdItem.grants.map((g) => g.id)).toEqual(['sp-a']);
+    expect(householdItem.grants.map((g) => g.id)).toEqual(['sp-a', 'sp-0rej']);
   });
 });

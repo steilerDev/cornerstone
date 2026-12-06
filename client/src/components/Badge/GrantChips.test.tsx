@@ -25,11 +25,17 @@ jest.unstable_mockModule('../../contexts/LocaleContext.js', () => ({
   }),
 }));
 
-const pct = (id: string, name: string, rate: number): ItemGrantChip => ({
+const pct = (
+  id: string,
+  name: string,
+  rate: number,
+  status: ItemGrantChip['status'] = 'approved',
+): ItemGrantChip => ({
   id,
   name,
   reductionType: 'percentage',
   rate,
+  status,
 });
 
 describe('GrantChips', () => {
@@ -63,7 +69,9 @@ describe('GrantChips', () => {
   it('shows a legacy fixed grant as the stored amount, not a percentage', () => {
     render(
       <GrantChips
-        grants={[{ id: 'sp-f', name: 'Fixed aid', reductionType: 'fixed', rate: 1500 }]}
+        grants={[
+          { id: 'sp-f', name: 'Fixed aid', reductionType: 'fixed', rate: 1500, status: 'approved' },
+        ]}
         testId="g"
       />,
     );
@@ -85,5 +93,66 @@ describe('GrantChips', () => {
     expect(more).toHaveTextContent('+2');
     expect(more.closest('[aria-hidden="true"]')).not.toBeNull();
     expect(screen.getByText('Grants: Alpha, Beta, Gamma')).toBeInTheDocument();
+  });
+
+  describe('rejected grants (#2395, D5)', () => {
+    it('a lone rejected grant shows its name without a rate, plus a Rejected badge of its own', () => {
+      render(<GrantChips grants={[pct('r', 'Old grant', 30, 'rejected')]} testId="g" />);
+
+      const first = screen.getByTestId('g-first');
+      expect(first).toHaveTextContent(/^Old grant$/);
+      expect(first.textContent).not.toMatch(/30|%/);
+      expect(screen.getByTestId('g-rejected')).toHaveTextContent('Rejected');
+      expect(screen.queryByTestId('g-more')).toBeNull();
+    });
+
+    it('a not-rejected first grant has no Rejected badge, even when a later one is rejected', () => {
+      render(
+        <GrantChips
+          grants={[pct('a', 'Alpha', 10), pct('r', 'Old grant', 30, 'rejected')]}
+          testId="g"
+        />,
+      );
+
+      expect(screen.getByTestId('g-first')).toHaveTextContent(/^Alpha · 10\s?%$/);
+      expect(screen.queryByTestId('g-rejected')).toBeNull();
+      expect(screen.getByTestId('g-more')).toHaveTextContent('+1');
+    });
+
+    it('names a rejected grant with its status in the "+n" title and the screen-reader text', () => {
+      render(
+        <GrantChips
+          grants={[pct('a', 'Alpha', 10), pct('r', 'Old grant', 30, 'rejected')]}
+          testId="g"
+        />,
+      );
+
+      expect(screen.getByTestId('g-more')).toHaveAttribute('title', 'Alpha, Old grant · Rejected');
+      expect(screen.getByText('Grants: Alpha, Old grant · Rejected')).toBeInTheDocument();
+    });
+
+    it('two rejected grants: the first as a rejected chip, "+1", both named with their status', () => {
+      render(
+        <GrantChips
+          grants={[pct('r1', 'Old one', 10, 'rejected'), pct('r2', 'Old two', 20, 'rejected')]}
+          testId="g"
+        />,
+      );
+
+      expect(screen.getByTestId('g-first')).toHaveTextContent(/^Old one$/);
+      expect(screen.getByTestId('g-rejected')).toBeInTheDocument();
+      expect(screen.getByTestId('g-more')).toHaveTextContent('+1');
+      expect(screen.getByTestId('g-more')).toHaveAttribute(
+        'title',
+        'Old one · Rejected, Old two · Rejected',
+      );
+    });
+
+    it('with no rejected grant the "+n" title is the plain name list and no badge shows', () => {
+      render(<GrantChips grants={[pct('a', 'Alpha', 10), pct('b', 'Beta', 20)]} testId="g" />);
+
+      expect(screen.getByTestId('g-more')).toHaveAttribute('title', 'Alpha, Beta');
+      expect(screen.queryByTestId('g-rejected')).toBeNull();
+    });
   });
 });

@@ -181,7 +181,7 @@ export function GrantDetailsSection({ grant, onSaved }: GrantDetailsSectionProps
         {row(t('financing.fields.name'), grant.name, 'grant-detail-name', true)}
         {row(rateLabel, rateRead, 'grant-detail-rate')}
         {row(
-          t('financing.grant.cap'),
+          fixed ? t('financing.grant.payoutCap') : t('financing.grant.cap'),
           grant.maximumAmount === null
             ? t('financing.grant.noCap')
             : formatCurrency(grant.maximumAmount),

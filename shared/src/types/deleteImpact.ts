@@ -53,8 +53,20 @@ export interface DeleteImpactEffect {
   count: number;
 }
 
+/** What makes a DELETE fail with 409. Never an effect. */
+export const DELETE_BLOCKER_KINDS = ['grantTasks'] as const;
+
+export type DeleteBlockerKind = (typeof DELETE_BLOCKER_KINDS)[number];
+
+export interface DeleteBlocker {
+  kind: DeleteBlockerKind;
+  count: number;
+}
+
 export interface DeleteImpactResponse {
   entityType: DeleteImpactEntityType;
   id: string;
   effects: DeleteImpactEffect[];
+  /** Only for a subsidy_program with linked tasks. Absent does not promise a delete will succeed. */
+  blockers?: DeleteBlocker[];
 }

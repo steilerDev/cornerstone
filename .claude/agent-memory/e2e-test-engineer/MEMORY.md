@@ -82,3 +82,4 @@
 - [story-2248-task-page.md](story-2248-task-page.md) — #2248 Task page POM/specs, cost-tab-only rule, Documents fact, Who card editing, static-only.
 - [story-2249-purchase-page.md](story-2249-purchase-page.md) — #2249 Purchase page POM/specs, edit-URL redirects, scheduler-dependent facts, static-only.
 - [story-2258-term-hints.md](story-2258-term-hints.md) — #2258 term hints/first-open language: TermHintControl POM, opacity-based tooltip assert, spec deviations, string re-scan method.
+- [story-2395-grants-fixes.md](story-2395-grants-fixes.md) — #2395 grants E2E: translated category names, No-category ignore row, anchored money regex, mutation run, pkill trap.

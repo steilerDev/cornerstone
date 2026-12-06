@@ -94,7 +94,13 @@ describe('title and secondary line', () => {
           makePurchaseRow({
             category: 'hic-appliances',
             grants: [
-              { id: 'g-1', name: 'Example Heat Grant', reductionType: 'percentage', rate: 15 },
+              {
+                id: 'g-1',
+                name: 'Example Heat Grant',
+                reductionType: 'percentage',
+                rate: 15,
+                status: 'approved',
+              },
             ],
           }),
         )}

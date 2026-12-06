@@ -24,6 +24,8 @@ Select **Add grant** on the Financing page, or choose **Grant** from the **New**
 
 Under **More details** you can set the cost categories, a description, the eligibility rules, and notes.
 
+The cost category picker lists the cost categories from **Settings > Project setup**. It cannot create a category. To add a new one, create it in **Settings > Project setup** first. See [Cost categories and No category](#cost-categories-and-no-category).
+
 New grants are percentage-based. The dialog has no provider, no fixed amount and no payout amount field.
 
 ## Grant Statuses
@@ -36,7 +38,7 @@ New grants are percentage-based. The dialog has no provider, no fixed amount and
 | **Received** | Grant money has been received |
 | **Rejected** | Application was denied |
 
-Only grants with **Approved** or **Received** status count toward **Expected** on the [Money Overview](budget-overview) and the Financing page. Eligible, applied, and rejected grants are tracked but do not change the figures.
+Only grants with **Approved** or **Received** status count towards **Left to spend** and **Expected grants** on the [Money Overview](budget-overview), and towards the figures on the Financing page. Eligible, applied, and rejected grants are tracked but do not change the figures.
 
 ## Covered Items
 
@@ -44,9 +46,21 @@ A grant pays only for the tasks and purchases linked to it, on its **Work** tab.
 
 Within a linked item, the grant applies to:
 
-- every cost of the item, when the grant has no cost categories
-- only the costs in the grant's cost categories, when it has categories
-- costs without a category too, when **No category** is ticked
+- every cost of the item, when the grant has no cost categories and **No category** is not ticked
+- only the costs in the grant's cost categories, when it has categories and **No category** is not ticked
+- the costs in the grant's cost categories, plus the costs without a category, when it has categories and **No category** is ticked
+- only the costs without a category, when **No category** is ticked and the grant has no cost categories
+
+### Cost categories and No category
+
+The **Eligibility** card on the grant page lists the grant's cost categories and the **No category** option. Select **Edit** to change them.
+
+**No category** on its own means only costs without a category count. A grant with only **No category** ticked does not pay for any cost that has a category.
+
+:::info
+Earlier versions treated a grant with only **No category** ticked as covering every cost. Such a grant now covers only costs without a category, so its **Expected** amount can drop, and **Left to spend** can drop with it.
+:::
+
 
 ### Linking tasks and purchases
 
@@ -74,7 +88,7 @@ If you link no items yet, the Work tab says **No covered items yet** and shows *
 The **Expected** figure is the grant's payout for the covered costs:
 
 - **Percentage grants:** the rate applied to the covered costs. If you set **Eligible costs up to**, only the covered costs up to that amount count before the rate is applied
-- **Legacy fixed grants:** the stored amount for each covered item, capped the same way
+- **Legacy fixed grants:** the stored amount for each covered item. If the grant has a **Pays at most** amount, the total payout never goes above it
 
 The **Overview** tab repeats this in the section **How the expected grant is calculated**, with the actual rate, covered costs, and cap.
 
@@ -83,6 +97,8 @@ A task or purchase can be covered by several grants. Each grant shows its own co
 ## Legacy Fixed-Amount Grants
 
 Earlier versions let you create grants with a fixed amount, such as a $2,000 insulation grant. Those grants keep working, and they show the stored amount everywhere a rate would show, with the label **Fixed reduction** and the amount. Their figures do not change.
+
+A fixed-amount grant with a maximum shows it as **Pays at most** on its card, its summary strip, and its **Details**. The maximum limits the payout. Leave it empty for no limit, shown as **No cap**.
 
 To edit a fixed-amount grant, open its **Details** and change the **Fixed reduction** amount. New grants cannot be created as fixed amounts.
 
@@ -98,12 +114,18 @@ Select a grant's name on the Financing page to open it.
 
 ### Summary strip
 
-The strip shows the **Rate** (or the fixed reduction for legacy grants), **Eligible costs up to** (or **No cap**), **Expected**, **Deadline**, and **Documents (n)**.
+The strip shows the **Rate** (or the fixed reduction for legacy grants), **Eligible costs up to** (or **Pays at most** for legacy fixed grants, and **No cap** when there is no limit), **Expected**, **Deadline**, and **Documents (n)**.
+
+Under the strip, a short note says whether the grant counts towards **Left to spend** yet. It appears on every tab:
+
+- **Eligible** and **Applied**: the grant does not count yet. Only Approved and Received grants count.
+- **Rejected**: the grant counts 0.
+- **Approved** and **Received**: no note is shown, because the grant counts.
 
 ### Overview tab
 
-- **Details** -- name, rate, eligible costs cap, deadline, description, and notes. Select **Edit** to change them and save. The status is changed from the header chip, not in this card
-- **Eligibility** -- the cost categories, the **No category** option, and the eligibility rules. Select **Edit** to change them
+- **Details** -- name, rate, eligible costs cap (or the **Pays at most** amount for legacy fixed grants), deadline, description, and notes. Select **Edit** to change them and save. The status is changed from the header chip, not in this card
+- **Eligibility** -- the cost categories, the **No category** option, and the eligibility rules. Select **Edit** to change them. See [Cost categories and No category](#cost-categories-and-no-category)
 - **How the expected grant is calculated** -- the explanation described above
 
 ### Work tab
@@ -118,7 +140,11 @@ The **History** tab lists the events recorded for this grant.
 
 Select **⋯ > Delete** on the grant page. Cornerstone asks for confirmation first.
 
-A grant that still covers tasks cannot be deleted. The message reads: "This grant covers tasks. Remove them on its Work tab first." Remove the tasks on the **Work** tab, then delete the grant.
+:::caution
+A grant that covers tasks cannot be deleted. The confirmation dialog names the number of tasks, for example "This grant covers 2 tasks. Remove them on the Work tab first." The **Delete** button stays visible but cannot be used. Selecting it does nothing, and the grant is not deleted.
+:::
+
+To delete the grant, remove each task on the **Work** tab first. Then select **Delete** again.
 
 Purchases do not block deletion. When you delete a grant, its linked purchases are unlinked, and the purchases themselves stay.
 

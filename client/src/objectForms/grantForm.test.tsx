@@ -168,6 +168,27 @@ describe('grantForm', () => {
       expect(cap.hint).toBe(budgetEn.financing.hints.cap);
     });
 
+    const capField = (opts?: Parameters<typeof Form.useGrantFormSchema>[0]) =>
+      renderHook(() => Form.useGrantFormSchema(opts)).result.current.fields.find(
+        (f) => f.name === 'maximumAmount',
+      )!;
+
+    it('fixed (edit): the maximum reads "Pays at most" with its own hint (#2395, D4)', () => {
+      const cap = capField({ scope: 'edit', fixed: true });
+      expect(cap.label).toBe(budgetEn.financing.grant.payoutCap);
+      expect(cap.label).toBe('Pays at most');
+      expect(cap.label).not.toBe(budgetEn.financing.grant.cap);
+      expect(cap.hint).toBe(budgetEn.financing.hints.payoutCap);
+    });
+
+    it('percentage (edit) and create keep "Eligible costs up to" and the cap hint', () => {
+      for (const opts of [{ scope: 'edit' as const }, {}, { fixed: true }]) {
+        const cap = capField(opts);
+        expect(cap.label).toBe(budgetEn.financing.grant.cap);
+        expect(cap.hint).toBe(budgetEn.financing.hints.cap);
+      }
+    });
+
     it('fixed (edit): "Fixed reduction" and no hint', () => {
       const field = rateField({ scope: 'edit', fixed: true });
       expect(field.label).toBe(budgetEn.financing.grant.fixedReductionField);
@@ -397,11 +418,12 @@ describe('grantForm', () => {
       expect(setValue).toHaveBeenCalledWith([{ id: 'o-1', label: 'Roof' }]);
     });
 
-    it('categories: a category multi-picker that cannot create and offers "No category"', () => {
+    it('categories: a cost-category multi-picker (#2395) that cannot create and offers "No category"', () => {
       renderField('categories', 'not-an-array');
 
       const el = screen.getByTestId('grant-form-categories');
-      expect(el).toHaveAttribute('data-kind', 'category');
+      expect(el).toHaveAttribute('data-kind', 'costCategory');
+      expect(el).not.toHaveAttribute('data-kind', 'category');
       expect(el).toHaveAttribute('data-create', 'off');
       expect(JSON.parse(el.getAttribute('data-special')!)).toEqual([
         { id: Form.NO_CATEGORY_OPTION_ID, label: 'No category' },

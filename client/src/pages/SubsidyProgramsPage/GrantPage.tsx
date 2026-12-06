@@ -30,6 +30,7 @@ import { translateApiError } from '../../lib/errorTranslation.js';
 import { focusPageHeadingWhenReady } from '../../lib/focusPageHeading.js';
 import { useFormatters } from '../../lib/formatters.js';
 import { formatRate } from '../../lib/formatRate.js';
+import { grantCountNoteKey } from '../../lib/grantCountNote.js';
 import { todayLocalIsoDate } from '../../lib/localDate.js';
 import { changeGrantStatus } from '../../lib/statusChangeApi.js';
 import { deleteSubsidyProgram } from '../../lib/subsidyProgramsApi.js';
@@ -216,7 +217,7 @@ function GrantLoaded({ id, record, state, h1Text, originState }: GrantLoadedProp
   facts.push({
     id: 'cap',
     kind: 'static',
-    label: t('financing.grant.cap'),
+    label: fixed ? t('financing.grant.payoutCap') : t('financing.grant.cap'),
     value:
       grant.maximumAmount === null
         ? t('financing.grant.noCap')
@@ -268,6 +269,8 @@ function GrantLoaded({ id, record, state, h1Text, originState }: GrantLoadedProp
         : t('financing.grant.explanation', { rate, covered, cap });
   }
 
+  const countNoteKey = grantCountNoteKey(grant.applicationStatus);
+
   const header = (
     <ObjectHeader
       title={h1Text}
@@ -288,6 +291,11 @@ function GrantLoaded({ id, record, state, h1Text, originState }: GrantLoadedProp
         columns={5}
         testId="grant-summary"
       />
+      {countNoteKey !== null && (
+        <p className={styles.countNote} data-testid="grant-count-note">
+          {t(countNoteKey)}
+        </p>
+      )}
 
       <ObjectTabs
         controller={tabs}

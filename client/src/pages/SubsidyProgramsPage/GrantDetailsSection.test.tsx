@@ -102,6 +102,46 @@ describe('GrantDetailsSection', () => {
     });
   });
 
+  describe('maximum wording (#2395, D4)', () => {
+    it.each([
+      ['with a maximum', 700, '€700.00'],
+      ['without a maximum', null, 'No cap'],
+    ] as const)('a fixed grant %s reads "Pays at most" in the Details row', (_n, max, shown) => {
+      renderSection({ reductionType: 'fixed', reductionValue: 1500, maximumAmount: max });
+      expect(screen.getByText('Pays at most', { selector: 'dt' })).toBeInTheDocument();
+      expect(screen.queryByText('Eligible costs up to', { selector: 'dt' })).toBeNull();
+      expect(detail('grant-detail-cap')).toHaveTextContent(shown);
+    });
+
+    it.each([700, null])('a percentage grant (maximum %s) keeps "Eligible costs up to"', (max) => {
+      renderSection({ maximumAmount: max });
+      expect(screen.getByText('Eligible costs up to', { selector: 'dt' })).toBeInTheDocument();
+      expect(screen.queryByText('Pays at most', { selector: 'dt' })).toBeNull();
+    });
+
+    it('a fixed grant form labels the maximum "Pays at most" and shows its own hint', async () => {
+      const user = userEvent.setup();
+      renderSection({ reductionType: 'fixed', reductionValue: 1500, maximumAmount: 700 });
+      await startEdit(user);
+
+      expect(screen.getByLabelText(/Pays at most/)).toBe(field('grant-field-cap'));
+      expect(screen.queryByLabelText(/Eligible costs up to/)).toBeNull();
+      expect(screen.getByText(enBudget.financing.hints.payoutCap)).toBeVisible();
+      expect(screen.queryByText(enBudget.financing.hints.cap)).toBeNull();
+      expect(field('grant-field-cap').value).toBe('700');
+    });
+
+    it('a percentage grant form keeps "Eligible costs up to" and the cap hint', async () => {
+      const user = userEvent.setup();
+      renderSection();
+      await startEdit(user);
+
+      expect(screen.getByLabelText(/Eligible costs up to/)).toBe(field('grant-field-cap'));
+      expect(screen.getByText(enBudget.financing.hints.cap)).toBeVisible();
+      expect(screen.queryByText(enBudget.financing.hints.payoutCap)).toBeNull();
+    });
+  });
+
   describe('edit form', () => {
     it('opens with the stored values, labelled "Rate (%)"', async () => {
       const user = userEvent.setup();

@@ -4,7 +4,7 @@
  * filters).
  *
  * Mutations these tests catch:
- *  - a rejected grant still shown as a chip;
+ *  - a rejected grant dropped or not sorted last, or a chip without its status;
  *  - chips unsorted, or an item without grants getting no `grants: []`;
  *  - one query per row instead of one per response (the statement count is asserted);
  *  - a grant of another item leaking into a row.
@@ -42,13 +42,13 @@ describe('workItemService: grant chips and remaining branches (#2242)', () => {
     listWorkItems(db, { page: 1, pageSize: 100, ...query });
 
   describe('grants on list rows', () => {
-    it('attaches every non-rejected grant, ordered by name, and [] when there is none', () => {
+    it('attaches every grant with its status, ordered by name with rejected ones last, and [] when there is none', () => {
       seed.workItem('wi-1', null, 'Roof');
       seed.workItem('wi-2', null, 'Plaster');
       seed.workItem('wi-3', null, 'Paint');
       seed.grant('sp-b', { value: 20, workItems: ['wi-1'] });
       seed.grant('sp-a', { value: 15, workItems: ['wi-1', 'wi-2'] });
-      seed.grant('sp-rej', { status: 'rejected', value: 50, workItems: ['wi-1'] });
+      seed.grant('sp-0rej', { status: 'rejected', value: 50, workItems: ['wi-1'] });
       seed.grant('sp-fix', { type: 'fixed', value: 300, workItems: ['wi-2'], status: 'applied' });
       // A purchase-only link must not leak into a task row
       seed.householdItem('hi-1');
@@ -57,12 +57,43 @@ describe('workItemService: grant chips and remaining branches (#2242)', () => {
       const byTitle = new Map(list().items.map((i) => [i.title, i.grants]));
 
       expect(byTitle.get('Roof')).toEqual([
-        { id: 'sp-a', name: 'Grant sp-a', reductionType: 'percentage', rate: 15 },
-        { id: 'sp-b', name: 'Grant sp-b', reductionType: 'percentage', rate: 20 },
+        {
+          id: 'sp-a',
+          name: 'Grant sp-a',
+          reductionType: 'percentage',
+          rate: 15,
+          status: 'approved',
+        },
+        {
+          id: 'sp-b',
+          name: 'Grant sp-b',
+          reductionType: 'percentage',
+          rate: 20,
+          status: 'approved',
+        },
+        {
+          id: 'sp-0rej',
+          name: 'Grant sp-0rej',
+          reductionType: 'percentage',
+          rate: 50,
+          status: 'rejected',
+        },
       ]);
       expect(byTitle.get('Plaster')).toEqual([
-        { id: 'sp-a', name: 'Grant sp-a', reductionType: 'percentage', rate: 15 },
-        { id: 'sp-fix', name: 'Grant sp-fix', reductionType: 'fixed', rate: 300 },
+        {
+          id: 'sp-a',
+          name: 'Grant sp-a',
+          reductionType: 'percentage',
+          rate: 15,
+          status: 'approved',
+        },
+        {
+          id: 'sp-fix',
+          name: 'Grant sp-fix',
+          reductionType: 'fixed',
+          rate: 300,
+          status: 'applied',
+        },
       ]);
       expect(byTitle.get('Paint')).toEqual([]);
     });

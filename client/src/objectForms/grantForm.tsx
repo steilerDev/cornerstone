@@ -135,14 +135,14 @@ export function useGrantFormSchema(options: GrantFormOptions = {}): ObjectFormSc
     },
     {
       name: 'maximumAmount',
-      label: t('financing.grant.cap'),
+      label: fixed ? t('financing.grant.payoutCap') : t('financing.grant.cap'),
       kind: 'number',
       essential: true,
       width: 'half',
       min: 0,
       step: 0.01,
       inputMode: 'decimal',
-      hint: t('financing.hints.cap'),
+      hint: fixed ? t('financing.hints.payoutCap') : t('financing.hints.cap'),
     },
     {
       name: 'applicationDeadline',
@@ -185,7 +185,7 @@ export function useGrantFormSchema(options: GrantFormOptions = {}): ObjectFormSc
           value={chosen(ctx.value)}
           onChange={(next) => ctx.setValue(next)}
           picker={{
-            kind: 'category',
+            kind: 'costCategory',
             create: 'off',
             disabled: ctx.busy,
             specialOptions: [

@@ -127,12 +127,14 @@ export function useTaskSummaryFacts({
       : {}),
   });
 
-  const [grant] = task.grants;
+  // The remark names what covers the cost, so rejected grants stay out of it.
+  const coveringGrants = task.grants.filter((g) => g.status !== 'rejected');
+  const [grant] = coveringGrants;
   let grantRemark: string | null = null;
   if (grant) {
     grantRemark =
-      task.grants.length > 1
-        ? t('taskPage.strip.grantsMore', { name: grant.name, count: task.grants.length - 1 })
+      coveringGrants.length > 1
+        ? t('taskPage.strip.grantsMore', { name: grant.name, count: coveringGrants.length - 1 })
         : grant.name;
   }
   facts.push(

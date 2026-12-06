@@ -8,6 +8,7 @@ import { DocumentsPanelButton } from '../../components/DocumentsPanel/index.js';
 import { useStatusBadgeVariants } from '../../hooks/useStatusBadgeVariants.js';
 import { useUserText } from '../../hooks/useUserText.js';
 import { useFormatters } from '../../lib/formatters.js';
+import { grantCountNoteKey } from '../../lib/grantCountNote.js';
 import { formatRate } from '../../lib/formatRate.js';
 import { todayLocalIsoDate } from '../../lib/localDate.js';
 import { NavAnchor } from '../../navigation/NavAnchor.js';
@@ -35,6 +36,7 @@ export function FinancingGrantCard({ grant, originState }: FinancingGrantCardPro
 
   const { id } = grant;
   const fixed = grant.reductionType === 'fixed';
+  const countNoteKey = grantCountNoteKey(grant.status);
   const rateText = fixed ? formatCurrency(grant.rate) : formatRate(grant.rate, formatPercent);
   const overdue =
     grant.deadline !== null &&
@@ -69,7 +71,7 @@ export function FinancingGrantCard({ grant, originState }: FinancingGrantCardPro
 
       <dl className={styles.figures}>
         <div className={styles.figure}>
-          <dt>{t('financing.grant.cap')}</dt>
+          <dt>{fixed ? t('financing.grant.payoutCap') : t('financing.grant.cap')}</dt>
           <dd>
             {grant.eligibleCostCap === null
               ? t('financing.grant.noCap')
@@ -115,6 +117,12 @@ export function FinancingGrantCard({ grant, originState }: FinancingGrantCardPro
           </dd>
         </div>
       </dl>
+
+      {countNoteKey !== null && (
+        <p className={styles.countNote} data-testid={`financing-grant-note-${id}`}>
+          {t(countNoteKey)}
+        </p>
+      )}
 
       <footer className={styles.cardFooter}>
         <DocumentsPanelButton

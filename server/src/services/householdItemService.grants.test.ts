@@ -4,7 +4,7 @@
  * budget-line-count and actual-cost filters).
  *
  * Mutations these tests catch:
- *  - a rejected grant still shown as a chip; chips unsorted; no `grants: []` for an item without;
+ *  - a rejected grant dropped or not sorted last, or a chip without its status; chips unsorted; no `grants: []` for an item without;
  *  - one grant query per row instead of one per response;
  *  - a task's grant leaking into a purchase row.
  */
@@ -48,13 +48,13 @@ describe('householdItemService: grant chips and remaining branches (#2242)', () 
     listHouseholdItemRows(db, { page: 1, pageSize: 100, ...query }, { vatRate: VAT });
 
   describe('grants on list rows', () => {
-    it('attaches every non-rejected grant, ordered by name, and [] when there is none', () => {
+    it('attaches every grant with its status, ordered by name with rejected ones last, and [] when there is none', () => {
       seed.householdItem('hi-1', null, 'Oven');
       seed.householdItem('hi-2', null, 'Sink');
       seed.householdItem('hi-3', null, 'Lamp');
       seed.grant('sp-b', { value: 20, householdItems: ['hi-1'] });
       seed.grant('sp-a', { value: 15, householdItems: ['hi-1', 'hi-2'] });
-      seed.grant('sp-rej', { status: 'rejected', value: 50, householdItems: ['hi-1'] });
+      seed.grant('sp-0rej', { status: 'rejected', value: 50, householdItems: ['hi-1'] });
       seed.grant('sp-fix', {
         type: 'fixed',
         value: 300,
@@ -68,12 +68,43 @@ describe('householdItemService: grant chips and remaining branches (#2242)', () 
       const byName = new Map(list().items.map((i) => [i.name, i.grants]));
 
       expect(byName.get('Oven')).toEqual([
-        { id: 'sp-a', name: 'Grant sp-a', reductionType: 'percentage', rate: 15 },
-        { id: 'sp-b', name: 'Grant sp-b', reductionType: 'percentage', rate: 20 },
+        {
+          id: 'sp-a',
+          name: 'Grant sp-a',
+          reductionType: 'percentage',
+          rate: 15,
+          status: 'approved',
+        },
+        {
+          id: 'sp-b',
+          name: 'Grant sp-b',
+          reductionType: 'percentage',
+          rate: 20,
+          status: 'approved',
+        },
+        {
+          id: 'sp-0rej',
+          name: 'Grant sp-0rej',
+          reductionType: 'percentage',
+          rate: 50,
+          status: 'rejected',
+        },
       ]);
       expect(byName.get('Sink')).toEqual([
-        { id: 'sp-a', name: 'Grant sp-a', reductionType: 'percentage', rate: 15 },
-        { id: 'sp-fix', name: 'Grant sp-fix', reductionType: 'fixed', rate: 300 },
+        {
+          id: 'sp-a',
+          name: 'Grant sp-a',
+          reductionType: 'percentage',
+          rate: 15,
+          status: 'approved',
+        },
+        {
+          id: 'sp-fix',
+          name: 'Grant sp-fix',
+          reductionType: 'fixed',
+          rate: 300,
+          status: 'applied',
+        },
       ]);
       expect(byName.get('Lamp')).toEqual([]);
     });

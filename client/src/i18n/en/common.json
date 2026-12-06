@@ -609,6 +609,10 @@
   },
   "confirmDialog": {
     "alsoAffects": "This also affects:",
+    "blocker": {
+      "grantTasks_one": "This grant covers {{count}} task. Remove it on the Work tab first.",
+      "grantTasks_other": "This grant covers {{count}} tasks. Remove them on the Work tab first."
+    },
     "cannotBeUndone": "This can't be undone.",
     "countsFailed": "Couldn't load what else is affected.",
     "deleteTitle": "Delete {{name}}?",

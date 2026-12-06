@@ -4,7 +4,8 @@
  *
  * Every count mirrors a cascade, set-null or explicit cleanup the matching delete service
  * performs on success (verified against `schema.ts` `onDelete` and the delete functions).
- * Anything that makes the DELETE fail with 409 is not an effect. Read-only; parameterized
+ * Anything that makes the DELETE fail with 409 is not an effect; it is reported in `blockers`
+ * (a subsidy program with linked tasks). Read-only; parameterized
  * queries only; zero counts are omitted; the effect order is fixed per type.
  */
 
@@ -13,6 +14,7 @@ import type { SQL } from 'drizzle-orm';
 import type { SQLiteTable } from 'drizzle-orm/sqlite-core';
 import type { BetterSQLite3Database } from 'drizzle-orm/better-sqlite3';
 import type {
+  DeleteBlocker,
   DeleteImpactEffect,
   DeleteImpactEntityType,
   DeleteImpactKind,
@@ -95,6 +97,7 @@ export function getDeleteImpact(
   id: string,
 ): DeleteImpactResponse {
   const effects = new Effects();
+  const blockers: DeleteBlocker[] = [];
 
   switch (entityType) {
     case 'area': {
@@ -143,6 +146,8 @@ export function getDeleteImpact(
         count(db, householdItemSubsidies, eq(householdItemSubsidies.subsidyProgramId, id)),
       );
       effects.add('documentLinks', linkCount(db, 'subsidy_program', id));
+      const taskCount = count(db, workItemSubsidies, eq(workItemSubsidies.subsidyProgramId, id));
+      if (taskCount > 0) blockers.push({ kind: 'grantTasks', count: taskCount });
       break;
     }
     case 'budget_source': {
@@ -262,5 +267,7 @@ export function getDeleteImpact(
     }
   }
 
-  return { entityType, id, effects: effects.result() };
+  return blockers.length > 0
+    ? { entityType, id, effects: effects.result(), blockers }
+    : { entityType, id, effects: effects.result() };
 }

@@ -179,8 +179,10 @@ test.describe('Money overview — headline and facts (AC1)', { tag: '@responsive
     await expect(overview.explainToggle).toHaveAttribute('aria-expanded', 'true');
     await expect(overview.explainPanel).toBeVisible();
     await expect(overview.explainPanel).toContainText('Funding total plus Expected grants');
+    await expect(overview.explainPanel).toContainText('These grants count only up to their limit:');
+    // #2395: which grants count at all
     await expect(overview.explainPanel).toContainText(
-      'These grants count only up to their eligible-costs cap:',
+      'Only Approved and Received grants count towards Left to spend.',
     );
     await expect(overview.explainPanel.getByText('Energy grant (mock)')).toBeVisible();
 
@@ -197,7 +199,7 @@ test.describe('Money overview — headline and facts (AC1)', { tag: '@responsive
     await overview.explainToggle.click();
 
     await expect(overview.explainPanel).toBeVisible();
-    await expect(overview.explainPanel).not.toContainText('eligible-costs cap');
+    await expect(overview.explainPanel).not.toContainText('count only up to their limit');
   });
 
   test('The facts read Funding total · Expected cost · Expected grants · Paid · Still to pay', async ({

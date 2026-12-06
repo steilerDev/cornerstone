@@ -440,7 +440,8 @@ describe('BudgetOverviewPage', () => {
       );
       await renderLoaded();
       const panel = screen.getByTestId('money-headline-explain');
-      expect(panel).toHaveTextContent('These grants count only up to their eligible-costs cap:');
+      expect(panel).toHaveTextContent('These grants count only up to their limit:');
+      expect(panel).not.toHaveTextContent('eligible-costs cap');
       const items = within(panel).getAllByRole('listitem', { hidden: true });
       expect(items.map((i) => i.textContent)).toEqual(['Sample energy grant']);
       expect(items[0]!.className).toContain('userText');
@@ -449,8 +450,20 @@ describe('BudgetOverviewPage', () => {
     it('omits the cap note when no counted grant is capped', async () => {
       await renderLoaded();
       expect(screen.getByTestId('money-headline-explain')).not.toHaveTextContent(
-        'eligible-costs cap',
+        'These grants count only up to their limit:',
       );
+    });
+
+    it('always says which grants count, right after the formula (#2395, D6)', async () => {
+      await renderLoaded();
+      const panel = screen.getByTestId('money-headline-explain');
+      const paragraphs = within(panel)
+        .getAllByText(/./, { selector: 'p' })
+        .map((p) => p.textContent);
+      expect(paragraphs.slice(0, 2)).toEqual([
+        'Funding total plus Expected grants minus Expected cost.',
+        'Only Approved and Received grants count towards Left to spend.',
+      ]);
     });
   });
 

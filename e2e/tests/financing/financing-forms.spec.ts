@@ -12,8 +12,13 @@
  * F6b (AC2/AC3)         New funding source: name, type, amount, rate and status are essentials; the types
  *                       offered exclude Own funds; the amount must be above 0; a saved source lands on
  *                       its page and the persisted record is asserted through the API (#2255 E2)
+ * F6c (#2395 D1)       Cost categories offers "No category" plus exactly the cost categories of
+ *                       Project setup (never a purchase category, never a create row); a pick is saved
+ *                       and read back through the API (the real backend: a stubbed picker hid the defect)
  * F7 (AC6, @responsive) the task and purchase list rows of a covered item show "‹name› · 40%"; two
  *                       grants show the first chip and "+1"; chips are plain labels, not links
+ * F7c (#2395 D5)        a rejected grant is listed last: Approved + Rejected give the approved chip and
+ *                       "+1" naming "‹name› · Rejected"; a rejected grant alone shows the Rejected badge
  *
  * Real data through the API (synthetic names with the `testPrefix`), removed in `finally`.
  */
@@ -21,6 +26,7 @@
 import { test, expect } from '../../fixtures/auth.js';
 import type { Page } from '@playwright/test';
 import type { BudgetSource } from '../../../shared/src/types/budgetSource.js';
+import type { BudgetCategory } from '../../../shared/src/types/budgetCategory.js';
 import type { SubsidyProgram } from '../../../shared/src/types/subsidyProgram.js';
 import { createPurchase, createTask, newCleanup, runCleanup } from '../../fixtures/costLineSeed.js';
 import { createGrant, deleteGrant } from '../../fixtures/financingSeed.js';
@@ -29,7 +35,11 @@ import { FinancingFormDialog } from '../../pages/FinancingFormDialog.js';
 import { FinancingPage } from '../../pages/FinancingPage.js';
 import { GrantPage } from '../../pages/GrantPage.js';
 import { HouseholdItemsPage } from '../../pages/HouseholdItemsPage.js';
+import { WorkItemDetailPage } from '../../pages/WorkItemDetailPage.js';
 import { WorkItemsPage } from '../../pages/WorkItemsPage.js';
+
+/** The "No category" row stays in the Cost categories list while a search narrows the rest. */
+const NO_CATEGORY_ROW = /^No category/;
 
 test.describe('New grant dialog', { tag: '@responsive' }, () => {
   test('F6: the dialog has no type selector and no provider; Save with no items asks for one', async ({
@@ -255,6 +265,78 @@ test.describe('New grant dialog', { tag: '@responsive' }, () => {
       await runCleanup(cleanup);
     }
   });
+  test('F6c: Cost categories offers No category plus the cost categories, never a create row; a pick is saved', async ({
+    page,
+    testPrefix,
+  }) => {
+    const cleanup = newCleanup();
+    try {
+      const financing = new FinancingPage(page);
+      const dialog = new FinancingFormDialog(page, 'grant');
+      const taskTitle = `${testPrefix} F6c Task`;
+      await createTask(page, cleanup, taskTitle);
+
+      const listed = await page.request.get(API.budgetCategories);
+      expect(listed.ok()).toBeTruthy();
+      const categories = ((await listed.json()) as { categories: BudgetCategory[] }).categories;
+      expect(categories.length).toBeGreaterThan(0);
+      const names = categories.map((category) => category.name);
+
+      await financing.goto();
+      await financing.addGrant.click();
+      await dialog.waitForOpen();
+      await dialog.expandMoreDetails();
+      await dialog.categories.input.click();
+      await dialog.categories.dropdown.waitFor({ state: 'visible' });
+
+      // The whole list: "No category" plus one row per cost category and nothing else. Built-in
+      // names are shown translated ("Household Items" reads "Purchases"), so the rows are counted
+      // and the purchase categories that no cost category shares must be absent.
+      const purchaseListed = await page.request.get('/api/household-item-categories');
+      expect(purchaseListed.ok()).toBeTruthy();
+      const purchaseOnly = (
+        (await purchaseListed.json()) as { categories: BudgetCategory[] }
+      ).categories
+        .map((category) => category.name)
+        .filter((name) => !names.includes(name));
+      expect(purchaseOnly.length).toBeGreaterThan(0);
+      const options = dialog.categories.dropdown.getByRole('option');
+      await expect(options).toHaveCount(names.length + 1);
+      const texts = (await options.allTextContents()).map((text) => text.trim());
+      expect(texts).toContain('No category');
+      for (const name of purchaseOnly) expect(texts).not.toContain(name);
+
+      // An unknown name offers no "New category" row: only the always-present "No category" stays
+      await dialog.categories.type(`${testPrefix} Unknown Category`);
+      await expect(dialog.categories.createOption('category')).toHaveCount(0);
+      await expect(options).toHaveCount(1);
+      await expect(options.first()).toHaveText('No category');
+
+      // A pick (one whose name no other name contains)
+      const picked = categories.find(
+        (category) => names.filter((name) => name.includes(category.name)).length === 1,
+      )!;
+      await dialog.categories.pick(picked.name, picked.name, NO_CATEGORY_ROW);
+      await expect(dialog.categoryChips.getByRole('listitem')).toHaveCount(1);
+      await expect(dialog.categoryChips).toContainText(picked.name);
+
+      await dialog.fillGrant({ name: `${testPrefix} F6c Grant`, rate: 20 });
+      await dialog.pickItems([taskTitle]);
+      await dialog.save();
+      await expect(page).toHaveURL((url) =>
+        /\/budget\/financing\/grants\/[^/?#]+$/.test(url.pathname),
+      );
+      const createdId = new URL(page.url()).pathname.split('/').pop()!;
+      cleanup.fns.push(() => deleteGrant(page, createdId));
+
+      const stored = await page.request.get(`${API.subsidyPrograms}/${createdId}`);
+      const record = ((await stored.json()) as { subsidyProgram: SubsidyProgram }).subsidyProgram;
+      expect(record.applicableCategories.map((category) => category.id)).toEqual([picked.id]);
+      expect(record.includesNoCategoryItems).toBe(false);
+    } finally {
+      await runCleanup(cleanup);
+    }
+  });
 });
 
 test.describe('New funding source dialog', { tag: '@responsive' }, () => {
@@ -444,13 +526,69 @@ test.describe('Grant chips on the lists', { tag: '@responsive' }, () => {
     }
   });
 
-  test('F7: a rejected grant is not shown on the row', async ({ page, testPrefix }) => {
+  test('F7c: a rejected grant is listed last: the approved chip, "+1" naming both, Cost tab count 2', async ({
+    page,
+    testPrefix,
+  }) => {
     const cleanup = newCleanup();
     try {
-      const taskTitle = `${testPrefix} F7 Rejected Task`;
+      const taskTitle = `${testPrefix} F7c Mixed Task`;
       const taskId = await createTask(page, cleanup, taskTitle);
+      // The rejected grant sorts first by name, so the order proves "rejected last"
+      const rejected = `${testPrefix} F7c Alpha Rejected`;
+      const approved = `${testPrefix} F7c Beta Approved`;
       await createGrant(page, cleanup, {
-        name: `${testPrefix} F7 Rejected Grant`,
+        name: rejected,
+        reductionValue: 10,
+        applicationStatus: 'rejected',
+        items: [{ type: 'work_item', id: taskId }],
+      });
+      await createGrant(page, cleanup, {
+        name: approved,
+        reductionValue: 40,
+        applicationStatus: 'approved',
+        items: [{ type: 'work_item', id: taskId }],
+      });
+
+      const tasks = new WorkItemsPage(page);
+      await tasks.openSearch(taskTitle);
+      if (await tasks.isTableSurface()) {
+        const chip = tasks.grantChips(taskId);
+        await expect(chip).toBeVisible();
+        await expect(page.getByTestId(`work-item-grants-${taskId}-first`)).toContainText(
+          `${approved} · 40%`,
+        );
+        await expect(chip).toContainText('+1');
+        // The list names the rejected grant with its status, last
+        await expect(chip).toContainText(`Grants: ${approved}, ${rejected} · Rejected`);
+        await expect(page.getByTestId(`work-item-grants-${taskId}-more`)).toHaveAttribute(
+          'title',
+          `${approved}, ${rejected} · Rejected`,
+        );
+        // The first chip is the approved grant: no Rejected badge beside it
+        await expect(page.getByTestId(`work-item-grants-${taskId}-rejected`)).toHaveCount(0);
+      }
+
+      // The Cost tab lists both grants
+      const task = new WorkItemDetailPage(page);
+      await task.goto(taskId, { tab: 'cost' });
+      await expect(task.grants.heading).toHaveText('Grants (2)');
+    } finally {
+      await runCleanup(cleanup);
+    }
+  });
+
+  test('F7c: a rejected grant alone shows its name and a Rejected badge, no rate', async ({
+    page,
+    testPrefix,
+  }) => {
+    const cleanup = newCleanup();
+    try {
+      const taskTitle = `${testPrefix} F7c Rejected Task`;
+      const taskId = await createTask(page, cleanup, taskTitle);
+      const grantName = `${testPrefix} F7c Rejected Grant`;
+      await createGrant(page, cleanup, {
+        name: grantName,
         reductionValue: 40,
         applicationStatus: 'rejected',
         items: [{ type: 'work_item', id: taskId }],
@@ -458,7 +596,12 @@ test.describe('Grant chips on the lists', { tag: '@responsive' }, () => {
       const tasks = new WorkItemsPage(page);
       await tasks.openSearch(taskTitle);
       await expect(tasks.title(taskId)).toBeVisible();
-      await expect(tasks.grantChips(taskId)).toHaveCount(0);
+      test.skip(!(await tasks.isTableSurface()), 'Grant chips are on the table surface only');
+      const chip = tasks.grantChips(taskId);
+      await expect(chip).toBeVisible();
+      await expect(page.getByTestId(`work-item-grants-${taskId}-first`)).toHaveText(grantName);
+      await expect(page.getByTestId(`work-item-grants-${taskId}-rejected`)).toHaveText('Rejected');
+      await expect(chip).not.toContainText('40%');
     } finally {
       await runCleanup(cleanup);
     }

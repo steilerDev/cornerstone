@@ -2,7 +2,7 @@
  * @jest-environment jsdom
  */
 import { jest, describe, it, expect, beforeEach, afterEach } from '@jest/globals';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import type * as DeleteImpactApiTypes from '../../lib/deleteImpactApi.js';
 import type * as DeleteConfirmDialogTypes from './DeleteConfirmDialog.js';
 
@@ -133,5 +133,75 @@ describe('DeleteConfirmDialog', () => {
     render(<DeleteConfirmDialog {...props()} />);
     expect(screen.getByTestId('sample-delete-cancel')).toHaveFocus();
     await screen.findByTestId('sample-delete-consequences');
+  });
+
+  describe('blockers (#2395, D3)', () => {
+    const withBlockers = (count: number) =>
+      mockFetch.mockResolvedValue({
+        entityType: 'subsidy_program',
+        id: 'sp-1',
+        effects: [{ kind: 'purchasesUnlinked', count: 2 }],
+        blockers: [{ kind: 'grantTasks', count }],
+      });
+    const blockedProps = (over: Partial<Props> = {}) =>
+      props({ entityType: 'subsidy_program', id: 'sp-1', name: 'Sample grant', ...over });
+    const PLURAL = 'This grant covers 3 tasks. Remove them on the Work tab first.';
+    const SINGULAR = 'This grant covers 1 task. Remove it on the Work tab first.';
+
+    it('names the plural count as the lead and as the hidden reason of the action', async () => {
+      withBlockers(3);
+      render(<DeleteConfirmDialog {...blockedProps()} />);
+      const confirm = screen.getByTestId('sample-delete-confirm');
+      await waitFor(() => expect(confirm).toHaveAttribute('aria-describedby'));
+
+      const dialog = screen.getByRole('alertdialog');
+      // The text appears twice: the visible lead and the visually hidden reason
+      expect(within(dialog).getAllByText(PLURAL)).toHaveLength(2);
+      expect(document.getElementById(confirm.getAttribute('aria-describedby')!)).toHaveTextContent(
+        PLURAL,
+      );
+      expect(confirm).toHaveAttribute('aria-disabled', 'true');
+    });
+
+    it('uses the singular for one task', async () => {
+      withBlockers(1);
+      render(<DeleteConfirmDialog {...blockedProps()} />);
+      await waitFor(() => expect(screen.getAllByText(SINGULAR)).toHaveLength(2));
+    });
+
+    it('does not confirm on a click, keeps the purchase count in the list, drops the irreversible line', async () => {
+      withBlockers(3);
+      const onConfirm = jest.fn();
+      render(<DeleteConfirmDialog {...blockedProps({ onConfirm })} />);
+      const list = await screen.findByTestId('sample-delete-consequences');
+
+      fireEvent.click(screen.getByTestId('sample-delete-confirm'));
+
+      expect(onConfirm).not.toHaveBeenCalled();
+      expect(list.querySelectorAll('li')).toHaveLength(1);
+      expect(list).toHaveTextContent('2');
+      expect(screen.queryByText("This can't be undone.")).toBeNull();
+    });
+
+    it('stays blocked even when the host passes irreversible explicitly', async () => {
+      withBlockers(3);
+      render(<DeleteConfirmDialog {...blockedProps({ irreversible: true })} />);
+      await screen.findByTestId('sample-delete-consequences');
+      expect(screen.queryByText("This can't be undone.")).toBeNull();
+    });
+
+    it('shows no blocker text and an enabled action for a response without blockers', async () => {
+      mockFetch.mockResolvedValue({ entityType: 'subsidy_program', id: 'sp-1', effects: [] });
+      const onConfirm = jest.fn();
+      render(<DeleteConfirmDialog {...blockedProps({ onConfirm })} />);
+      const confirm = screen.getByTestId('sample-delete-confirm');
+      await waitFor(() => expect(confirm).not.toHaveAttribute('aria-disabled'));
+
+      expect(screen.queryByText(/Work tab first/)).toBeNull();
+      expect(confirm).not.toHaveAttribute('aria-describedby');
+      expect(screen.getByText("This can't be undone.")).toBeInTheDocument();
+      fireEvent.click(confirm);
+      expect(onConfirm).toHaveBeenCalledTimes(1);
+    });
   });
 });
