@@ -61,6 +61,15 @@ jest.unstable_mockModule('../../components/DavAccessCard/DavAccessCard.js', () =
   ),
 }));
 
+// The API access section has its own tests; here it only has to sit in the right place.
+jest.unstable_mockModule('./ApiTokensCard.js', () => ({
+  ApiTokensCard: () => (
+    <section aria-labelledby="account-api-access" data-testid="account-api">
+      <h2 id="account-api-access">API access</h2>
+    </section>
+  ),
+}));
+
 jest.unstable_mockModule('../../lib/formatters.js', () => {
   const fmtDate = (d: string | null | undefined, fallback = '—') => {
     if (!d) return fallback;
@@ -212,9 +221,15 @@ describe('ProfilePage', () => {
   });
 
   describe('section structure', () => {
-    it('shows the four sections in order: details, sync, preferences, password', () => {
+    it('shows the five sections in order: details, sync, API access, preferences, password', () => {
       renderPage();
-      const ids = ['account-profile', 'account-sync', 'account-preferences', 'account-password'];
+      const ids = [
+        'account-profile',
+        'account-sync',
+        'account-api',
+        'account-preferences',
+        'account-password',
+      ];
       const sections = ids.map((id) => screen.getByTestId(id));
       for (let i = 0; i < sections.length - 1; i++) {
         const current = sections[i];
@@ -228,17 +243,19 @@ describe('ProfilePage', () => {
       expect(headings).toEqual([
         'Your details',
         'Calendar & contacts sync',
+        'API access',
         'Preferences',
         'Password',
       ]);
       expect(headings[0]).toBe('Your details');
     });
 
-    it('puts the four cards directly in one settings grid, in order (#2391)', () => {
+    it('puts the five cards directly in one settings grid, in order (#2391)', () => {
       renderPage();
       const sections = [
         'account-profile',
         'account-sync',
+        'account-api',
         'account-preferences',
         'account-password',
       ].map((id) => screen.getByTestId(id));

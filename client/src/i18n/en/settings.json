@@ -221,6 +221,51 @@
     "regenerateLead": "Apps using the current token stop syncing until you update them.",
     "regenerateAction": "Create new token"
   },
+  "apiTokens": {
+    "heading": "API access",
+    "description": "Use a token to let a script or an agent work in Cornerstone as you, without signing in. It can read, change and delete everything you can, but it can't change sign-in, users or backups. Keep it secret.",
+    "listTitle": "Tokens",
+    "newToken": "New token",
+    "empty": "No API tokens yet. Create one to let a script or an agent use Cornerstone as you.",
+    "created": "Created {{date}}",
+    "expires": "Expires {{date}}",
+    "expired": "Expired {{date}}",
+    "lastUsed": "Last used {{date}}",
+    "noExpiry": "No expiry",
+    "neverUsed": "Never used",
+    "hint": "ends in",
+    "limitReached": "You have reached the limit of {{limit}} tokens. Revoke one to create another.",
+    "loadFailed": "Could not load your tokens. Try again.",
+    "form": {
+      "title": "New API token",
+      "name": "Name",
+      "nameHint": "So you can tell tokens apart, for example the name of the script.",
+      "nameRequired": "Enter a name.",
+      "nameTooLong": "Use at most {{max}} characters.",
+      "expires": "Expires",
+      "expiresHint": "The token stops working on {{date}}.",
+      "noExpiryHint": "This token works until you revoke it.",
+      "submit": "Create token",
+      "submitting": "Creating…",
+      "expiresRequired": "Choose when the token expires."
+    },
+    "secret": {
+      "warning": "Copy this token now. It cannot be shown again.",
+      "copy": "Copy",
+      "copied": "Copied",
+      "done": "Done"
+    },
+    "createdAnnouncement": "Token {{name}} created.",
+    "copiedAnnouncement": "Token copied.",
+    "revokedAnnouncement": "Token {{name}} revoked.",
+    "revoke": {
+      "action": "Revoke",
+      "busy": "Revoking…",
+      "title": "Revoke {{name}}?",
+      "lead": "Anything using this token stops working right away.",
+      "failed": "Could not revoke the token. Try again."
+    }
+  },
   "trades": {
     "plumbing": "Plumbing",
     "hvac": "HVAC",

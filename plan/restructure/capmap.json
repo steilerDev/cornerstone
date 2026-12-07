@@ -4211,5 +4211,37 @@
     "change": "same",
     "gate": "none",
     "note": "No user interface today and none needed; the behaviour is unchanged and its status is visible to admins where relevant (Settings > Integrations). #2217: Settings › Integrations › Photo storage."
+  },
+  "PLT-122": {
+    "name": "Create a personal API token with a name and an expiry; the secret is shown once",
+    "from": "Settings > Account > API access > New token",
+    "to": "Settings > Account > API access > New token",
+    "change": "same",
+    "gate": "none",
+    "note": "New in #2394, not part of the Phase-0 inventory. Settings › Account › API access › New token (dialog), then the one-time secret panel in the card."
+  },
+  "PLT-123": {
+    "name": "See your API tokens with expiry and last use",
+    "from": "Settings > Account > API access > Tokens",
+    "to": "Settings > Account > API access > Tokens",
+    "change": "same",
+    "gate": "none",
+    "note": "New in #2394, not part of the Phase-0 inventory. Settings › Account › API access › Tokens (list)."
+  },
+  "PLT-124": {
+    "name": "Revoke an API token",
+    "from": "Settings > Account > API access > Tokens > row ⋯ > Revoke",
+    "to": "Settings > Account > API access > Tokens > row ⋯ > Revoke",
+    "change": "same",
+    "gate": "none",
+    "note": "New in #2394, not part of the Phase-0 inventory. Settings › Account › API access › Tokens › row ⋯ › Revoke (confirm dialog, no Undo)."
+  },
+  "PLT-125": {
+    "name": "Call the API as yourself with a token, without signing in",
+    "from": "No UI - Authorization: Bearer <token> on /api/*",
+    "to": "Scripts and agents over /api/*; set up from Settings > Account > API access",
+    "change": "same",
+    "gate": "none",
+    "note": "New in #2394, not part of the Phase-0 inventory. Settings › Account › API access is where the token is created. Sign-in, user and backup management stay session-only (ADR-041)."
   }
 }

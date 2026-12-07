@@ -183,7 +183,7 @@ describe('DavAccessCard generate (#2214)', () => {
     expect(mockGenerate).toHaveBeenCalledTimes(1);
   });
 
-  it('keeps the warning and token in the atomic live region and the buttons outside it', () => {
+  it('keeps the warning in the atomic live region and the token and buttons outside it', () => {
     hookState = { newToken: TOKEN };
     renderCard();
     const region = screen.getByTestId('account-sync-token-panel').querySelector('[aria-atomic]');
@@ -191,10 +191,10 @@ describe('DavAccessCard generate (#2214)', () => {
     if (!region) throw new Error('missing live region');
     expect(region).toHaveAttribute('role', 'status');
     expect(region).toHaveAttribute('aria-atomic', 'true');
-    expect(within(region as HTMLElement).getByTestId('account-sync-token')).toHaveTextContent(
-      TOKEN,
-    );
     expect(within(region as HTMLElement).getByText(/shown only once/)).toBeInTheDocument();
+    // A secret is never read aloud: the token sits outside the live region.
+    expect(screen.getByTestId('account-sync-token')).toHaveTextContent(TOKEN);
+    expect(region).not.toContainElement(screen.getByTestId('account-sync-token'));
     expect(region).not.toContainElement(screen.getByTestId('account-sync-copy'));
     expect(region).not.toContainElement(screen.getByTestId('account-sync-hide'));
   });

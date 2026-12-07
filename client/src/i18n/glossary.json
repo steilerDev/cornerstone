@@ -2599,6 +2599,36 @@
       "doNotUse": [],
       "formerly": []
     },
+    "API access": {
+      "groups": ["view"],
+      "en": {
+        "singular": "API access"
+      },
+      "de": {
+        "singular": "API-Zugriff",
+        "note": "Approved by the product owner in #2394 (2026-12-06)."
+      },
+      "deSource": "approved",
+      "definition": "Where you create and revoke personal tokens for scripts and agents that work as you.",
+      "doNotUse": [],
+      "formerly": []
+    },
+    "API token": {
+      "groups": ["general"],
+      "en": {
+        "singular": "API token",
+        "plural": "API tokens"
+      },
+      "de": {
+        "singular": "API-Token",
+        "plural": "API-Tokens",
+        "note": "Approved by the product owner in #2394 (2026-12-06)."
+      },
+      "deSource": "approved",
+      "definition": "A secret string that lets a script or an agent act as you without signing in.",
+      "doNotUse": [],
+      "formerly": []
+    },
     "Calendar & contacts sync": {
       "groups": ["view"],
       "en": {

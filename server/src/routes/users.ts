@@ -232,6 +232,10 @@ export default async function userRoutes(fastify: FastifyInstance) {
    * Admin callers also get `lockedUntil` per row (#2219); members never do.
    */
   fastify.get('/', { schema: listUsersSchema }, async (request, reply) => {
+    if (!request.user) {
+      throw new UnauthorizedError();
+    }
+
     const { q } = request.query as { q?: string };
 
     const userRows = userService.listUsers(fastify.db, q);

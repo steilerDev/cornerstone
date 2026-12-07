@@ -24,6 +24,7 @@ import { CompanyCreateProvider } from './objectForms/CompanyCreateProvider.js';
 import { FinancingCreateProvider } from './objectForms/FinancingCreateProvider.js';
 import { InvoiceCreateProvider } from './objectForms/InvoiceCreateProvider.js';
 import { TagCreateProvider } from './objectForms/TagCreateProvider.js';
+import { ApiTokenCreateProvider } from './objectForms/ApiTokenCreateProvider.js';
 import { PhotoDialogsProvider } from './photos/PhotoDialogsProvider.js';
 import { ObjectFormRoutes } from './objectForms/ObjectFormRoutes.js';
 
@@ -141,222 +142,239 @@ function RoutedApp() {
     <RealLocationContext value={real}>
       <RealLocationKeyContext value={location.key}>
         <TagCreateProvider>
-          <CompanyCreateProvider>
-            <InvoiceCreateProvider>
-              <FinancingCreateProvider>
-                <PhotoDialogsProvider>
-                  <CaptureUploadProvider>
-                    <RouteTitleFallback />
-                    <Routes location={display}>
-                      {/* Auth routes (no AppShell wrapper) */}
-                      <Route
-                        path={routePattern('setup')}
-                        element={
-                          <Suspense fallback={<RouteFallback />}>
-                            <SetupPage />
-                          </Suspense>
-                        }
-                      />
-                      <Route
-                        path={routePattern('login')}
-                        element={
-                          <Suspense fallback={<RouteFallback />}>
-                            <LoginPage />
-                          </Suspense>
-                        }
-                      />
-                      {/* Protected app routes (with AuthGuard and AppShell wrapper) */}
-                      <Route element={<AuthGuard />}>
-                        <Route element={<AppShell />}>
-                          <Route path={routePattern('home')} element={<HomePage />} />
-                          <Route path={routePattern('workItems')} element={<WorkItemsPage />} />
-                          <Route path={routePattern('workItemNew')} element={<WorkItemsPage />} />
-                          <Route path={routePattern('workItem')} element={<WorkItemDetailPage />} />
-                          <Route
-                            path={routePattern('householdItems')}
-                            element={<HouseholdItemsPage />}
-                          />
-                          <Route
-                            path={routePattern('householdItemNew')}
-                            element={<HouseholdItemsPage />}
-                          />
-                          <Route
-                            path={routePattern('householdItem')}
-                            element={<HouseholdItemDetailPage />}
-                          />
-                          <Route path={routePattern('milestones')} element={<MilestonesPage />} />
-                          <Route path={routePattern('milestoneNew')} element={<MilestonesPage />} />
-                          <Route
-                            path={routePattern('milestone')}
-                            element={<MilestoneDetailPage />}
-                          />
-                          <Route
-                            path={routePattern('budgetOverview')}
-                            element={<BudgetOverviewPage />}
-                          />
-                          <Route path={routePattern('financing')} element={<FinancingPage />} />
-                          <Route
-                            path={routePattern('fundingSource')}
-                            element={<FundingSourcePage />}
-                          />
-                          <Route path={routePattern('grant')} element={<GrantPage />} />
-                          <Route path={routePattern('invoices')} element={<InvoicesPage />} />
-                          <Route element={<RouteGate rules={PAPERLESS_REVIEW_RULES} />}>
+          <ApiTokenCreateProvider>
+            <CompanyCreateProvider>
+              <InvoiceCreateProvider>
+                <FinancingCreateProvider>
+                  <PhotoDialogsProvider>
+                    <CaptureUploadProvider>
+                      <RouteTitleFallback />
+                      <Routes location={display}>
+                        {/* Auth routes (no AppShell wrapper) */}
+                        <Route
+                          path={routePattern('setup')}
+                          element={
+                            <Suspense fallback={<RouteFallback />}>
+                              <SetupPage />
+                            </Suspense>
+                          }
+                        />
+                        <Route
+                          path={routePattern('login')}
+                          element={
+                            <Suspense fallback={<RouteFallback />}>
+                              <LoginPage />
+                            </Suspense>
+                          }
+                        />
+                        {/* Protected app routes (with AuthGuard and AppShell wrapper) */}
+                        <Route element={<AuthGuard />}>
+                          <Route element={<AppShell />}>
+                            <Route path={routePattern('home')} element={<HomePage />} />
+                            <Route path={routePattern('workItems')} element={<WorkItemsPage />} />
+                            <Route path={routePattern('workItemNew')} element={<WorkItemsPage />} />
                             <Route
-                              path={routePattern('invoicePaperlessReview')}
+                              path={routePattern('workItem')}
+                              element={<WorkItemDetailPage />}
+                            />
+                            <Route
+                              path={routePattern('householdItems')}
+                              element={<HouseholdItemsPage />}
+                            />
+                            <Route
+                              path={routePattern('householdItemNew')}
+                              element={<HouseholdItemsPage />}
+                            />
+                            <Route
+                              path={routePattern('householdItem')}
+                              element={<HouseholdItemDetailPage />}
+                            />
+                            <Route path={routePattern('milestones')} element={<MilestonesPage />} />
+                            <Route
+                              path={routePattern('milestoneNew')}
+                              element={<MilestonesPage />}
+                            />
+                            <Route
+                              path={routePattern('milestone')}
+                              element={<MilestoneDetailPage />}
+                            />
+                            <Route
+                              path={routePattern('budgetOverview')}
+                              element={<BudgetOverviewPage />}
+                            />
+                            <Route path={routePattern('financing')} element={<FinancingPage />} />
+                            <Route
+                              path={routePattern('fundingSource')}
+                              element={<FundingSourcePage />}
+                            />
+                            <Route path={routePattern('grant')} element={<GrantPage />} />
+                            <Route path={routePattern('invoices')} element={<InvoicesPage />} />
+                            <Route element={<RouteGate rules={PAPERLESS_REVIEW_RULES} />}>
+                              <Route
+                                path={routePattern('invoicePaperlessReview')}
+                                element={
+                                  <Suspense fallback={<RouteFallback />}>
+                                    <PaperlessInvoiceReviewPage />
+                                  </Suspense>
+                                }
+                              />
+                            </Route>
+                            <Route path={routePattern('invoice')} element={<InvoiceDetailPage />} />
+                            <Route
+                              path={routePattern('invoiceConvert')}
                               element={
                                 <Suspense fallback={<RouteFallback />}>
-                                  <PaperlessInvoiceReviewPage />
+                                  <InvoiceConvertPage />
                                 </Suspense>
                               }
                             />
-                          </Route>
-                          <Route path={routePattern('invoice')} element={<InvoiceDetailPage />} />
-                          <Route
-                            path={routePattern('invoiceConvert')}
-                            element={
-                              <Suspense fallback={<RouteFallback />}>
-                                <InvoiceConvertPage />
-                              </Suspense>
-                            }
-                          />
-                          <Route element={<RouteGate rules={AUTO_ITEMIZE_RULES} />}>
+                            <Route element={<RouteGate rules={AUTO_ITEMIZE_RULES} />}>
+                              <Route
+                                path={routePattern('invoiceAutoItemize')}
+                                element={
+                                  <Suspense fallback={<RouteFallback />}>
+                                    <AutoItemizePage />
+                                  </Suspense>
+                                }
+                              />
+                            </Route>
                             <Route
-                              path={routePattern('invoiceAutoItemize')}
+                              path={routePattern('bankReport')}
+                              element={<ReportWizardPage />}
+                            />
+                            <Route
+                              path={routePattern('scheduleGantt')}
+                              element={<TimelinePage />}
+                            />
+                            <Route
+                              path={routePattern('scheduleCalendar')}
+                              element={<TimelinePage />}
+                            />
+                            <Route
+                              path={routePattern('diary')}
                               element={
                                 <Suspense fallback={<RouteFallback />}>
-                                  <AutoItemizePage />
+                                  <DiaryPage />
                                 </Suspense>
                               }
                             />
-                          </Route>
-                          <Route path={routePattern('bankReport')} element={<ReportWizardPage />} />
-                          <Route path={routePattern('scheduleGantt')} element={<TimelinePage />} />
-                          <Route
-                            path={routePattern('scheduleCalendar')}
-                            element={<TimelinePage />}
-                          />
-                          <Route
-                            path={routePattern('diary')}
-                            element={
-                              <Suspense fallback={<RouteFallback />}>
-                                <DiaryPage />
-                              </Suspense>
-                            }
-                          />
-                          <Route
-                            path={routePattern('history')}
-                            element={
-                              <Suspense fallback={<RouteFallback />}>
-                                <HistoryPage />
-                              </Suspense>
-                            }
-                          />
-                          <Route element={<RouteGate rules={DOCUMENTS_RULES} />}>
                             <Route
-                              path={routePattern('documents')}
+                              path={routePattern('history')}
                               element={
                                 <Suspense fallback={<RouteFallback />}>
-                                  <DocumentsPage />
+                                  <HistoryPage />
                                 </Suspense>
                               }
                             />
+                            <Route element={<RouteGate rules={DOCUMENTS_RULES} />}>
+                              <Route
+                                path={routePattern('documents')}
+                                element={
+                                  <Suspense fallback={<RouteFallback />}>
+                                    <DocumentsPage />
+                                  </Suspense>
+                                }
+                              />
+                            </Route>
+                            <Route
+                              path={routePattern('diaryEntryNew')}
+                              element={
+                                <Suspense fallback={<RouteFallback />}>
+                                  <DiaryCapturePage key="diary-capture" />
+                                </Suspense>
+                              }
+                            />
+                            <Route
+                              path={routePattern('diaryEntry')}
+                              element={
+                                <Suspense fallback={<RouteFallback />}>
+                                  <DiaryEntryDetailPage />
+                                </Suspense>
+                              }
+                            />
+                            <Route
+                              path={routePattern('diaryEntryEdit')}
+                              element={
+                                <Suspense fallback={<RouteFallback />}>
+                                  <DiaryCapturePage key="diary-capture" />
+                                </Suspense>
+                              }
+                            />
+                            <Route
+                              path={routePattern('areas')}
+                              element={
+                                <Suspense fallback={<RouteFallback />}>
+                                  <AreasPage />
+                                </Suspense>
+                              }
+                            />
+                            <Route
+                              path={routePattern('area')}
+                              element={
+                                <Suspense fallback={<RouteFallback />}>
+                                  <AreaDetailPage />
+                                </Suspense>
+                              }
+                            />
+                            <Route
+                              path={routePattern('photos')}
+                              element={
+                                <Suspense fallback={<RouteFallback />}>
+                                  <PhotosPage />
+                                </Suspense>
+                              }
+                            />
+                            <Route
+                              path={routePattern('photoSpot')}
+                              element={
+                                <Suspense fallback={<RouteFallback />}>
+                                  <PhotoSpotViewerPage />
+                                </Suspense>
+                              }
+                            />
+                            <Route
+                              path={routePattern('settingsProfile')}
+                              element={<ProfilePage />}
+                            />
+                            <Route path={routePattern('settingsManage')} element={<ManagePage />} />
+                            <Route path={routePattern('companies')} element={<VendorsPage />} />
+                            <Route path={routePattern('companyNew')} element={<VendorsPage />} />
+                            <Route path={routePattern('company')} element={<VendorDetailPage />} />
+                            <Route
+                              element={<RoleGuard allow={['admin']} fallback={<NoAccessPage />} />}
+                            >
+                              <Route
+                                path={routePattern('settingsUsers')}
+                                element={<UserManagementPage />}
+                              />
+                              <Route
+                                path={routePattern('settingsBackups')}
+                                element={<BackupsPage />}
+                              />
+                              <Route
+                                path={routePattern('settingsIntegrations')}
+                                element={<IntegrationsPage />}
+                              />
+                            </Route>
+                            {/* Redirects generated from the shared route map (legacy URLs, section roots) */}
+                            {LIVE_REDIRECT_ROUTES.map((r) => (
+                              <Route
+                                key={r.from}
+                                path={r.from}
+                                element={<RouteRedirect rule={r} />}
+                              />
+                            ))}
+                            <Route path={routePattern('notFound')} element={<NotFoundPage />} />
                           </Route>
-                          <Route
-                            path={routePattern('diaryEntryNew')}
-                            element={
-                              <Suspense fallback={<RouteFallback />}>
-                                <DiaryCapturePage key="diary-capture" />
-                              </Suspense>
-                            }
-                          />
-                          <Route
-                            path={routePattern('diaryEntry')}
-                            element={
-                              <Suspense fallback={<RouteFallback />}>
-                                <DiaryEntryDetailPage />
-                              </Suspense>
-                            }
-                          />
-                          <Route
-                            path={routePattern('diaryEntryEdit')}
-                            element={
-                              <Suspense fallback={<RouteFallback />}>
-                                <DiaryCapturePage key="diary-capture" />
-                              </Suspense>
-                            }
-                          />
-                          <Route
-                            path={routePattern('areas')}
-                            element={
-                              <Suspense fallback={<RouteFallback />}>
-                                <AreasPage />
-                              </Suspense>
-                            }
-                          />
-                          <Route
-                            path={routePattern('area')}
-                            element={
-                              <Suspense fallback={<RouteFallback />}>
-                                <AreaDetailPage />
-                              </Suspense>
-                            }
-                          />
-                          <Route
-                            path={routePattern('photos')}
-                            element={
-                              <Suspense fallback={<RouteFallback />}>
-                                <PhotosPage />
-                              </Suspense>
-                            }
-                          />
-                          <Route
-                            path={routePattern('photoSpot')}
-                            element={
-                              <Suspense fallback={<RouteFallback />}>
-                                <PhotoSpotViewerPage />
-                              </Suspense>
-                            }
-                          />
-                          <Route path={routePattern('settingsProfile')} element={<ProfilePage />} />
-                          <Route path={routePattern('settingsManage')} element={<ManagePage />} />
-                          <Route path={routePattern('companies')} element={<VendorsPage />} />
-                          <Route path={routePattern('companyNew')} element={<VendorsPage />} />
-                          <Route path={routePattern('company')} element={<VendorDetailPage />} />
-                          <Route
-                            element={<RoleGuard allow={['admin']} fallback={<NoAccessPage />} />}
-                          >
-                            <Route
-                              path={routePattern('settingsUsers')}
-                              element={<UserManagementPage />}
-                            />
-                            <Route
-                              path={routePattern('settingsBackups')}
-                              element={<BackupsPage />}
-                            />
-                            <Route
-                              path={routePattern('settingsIntegrations')}
-                              element={<IntegrationsPage />}
-                            />
-                          </Route>
-                          {/* Redirects generated from the shared route map (legacy URLs, section roots) */}
-                          {LIVE_REDIRECT_ROUTES.map((r) => (
-                            <Route
-                              key={r.from}
-                              path={r.from}
-                              element={<RouteRedirect rule={r} />}
-                            />
-                          ))}
-                          <Route path={routePattern('notFound')} element={<NotFoundPage />} />
                         </Route>
-                      </Route>
-                    </Routes>
-                    <ObjectFormRoutes />
-                  </CaptureUploadProvider>
-                </PhotoDialogsProvider>
-              </FinancingCreateProvider>
-            </InvoiceCreateProvider>
-          </CompanyCreateProvider>
+                      </Routes>
+                      <ObjectFormRoutes />
+                    </CaptureUploadProvider>
+                  </PhotoDialogsProvider>
+                </FinancingCreateProvider>
+              </InvoiceCreateProvider>
+            </CompanyCreateProvider>
+          </ApiTokenCreateProvider>
         </TagCreateProvider>
       </RealLocationKeyContext>
     </RealLocationContext>

@@ -54,6 +54,8 @@ const TERM_EXTRAS: readonly TermExtra[] = [
   { term: 'Purchase category', route: 'settingsManage', query: { tab: 'hi-categories' } },
   // Settings › Account sections (#2214); the route has no per-section destination.
   { term: 'Calendar & contacts sync', route: 'settingsProfile' },
+  { term: 'API access', route: 'settingsProfile' },
+  { term: 'API token', route: 'settingsProfile' },
   { term: 'Sign-in method', route: 'settingsProfile' },
   { term: 'Single sign-on', route: 'settingsProfile' },
 ];

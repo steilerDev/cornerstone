@@ -12,6 +12,7 @@ import { PageLayout } from '../../components/PageLayout/PageLayout.js';
 import { Skeleton } from '../../components/Skeleton/Skeleton.js';
 import { FormError } from '../../components/FormError/FormError.js';
 import { DavAccessCard } from '../../components/DavAccessCard/DavAccessCard.js';
+import { ApiTokensCard } from './ApiTokensCard.js';
 import { LOCALE_ENDONYMS } from '../../lib/localeEndonyms.js';
 import sharedStyles from '../../styles/shared.module.css';
 import styles from './ProfilePage.module.css';
@@ -315,6 +316,7 @@ export function ProfilePage() {
 
           {/* Calendar & contacts sync */}
           <DavAccessCard />
+          <ApiTokensCard />
 
           {/* Preferences */}
           <section

@@ -3,7 +3,14 @@ import type { preHandlerHookHandler } from 'fastify';
 import type { UserRole } from '@cornerstone/shared';
 import type { users } from '../db/schema.js';
 import * as sessionService from '../services/sessionService.js';
-import { UnauthorizedError, ForbiddenError } from '../errors/AppError.js';
+import * as apiTokenService from '../services/apiTokenService.js';
+import { isApiTokenRouteAllowed, normalizeRouteUrl } from './apiTokenPolicy.js';
+import {
+  AppError,
+  UnauthorizedError,
+  ForbiddenError,
+  SessionRequiredError,
+} from '../errors/AppError.js';
 import { COOKIE_NAME } from '../constants.js';
 
 const CLEANUP_INTERVAL_MS = 60 * 60 * 1000; // 1 hour
@@ -25,6 +32,8 @@ const PUBLIC_ROUTES = new Set([
 declare module 'fastify' {
   interface FastifyRequest {
     user: typeof users.$inferSelect | null;
+    /** How the request authenticated; null when it did not (or on a public route). */
+    authMethod: 'session' | 'api_token' | null;
   }
 }
 
@@ -56,10 +65,29 @@ export function requireRole(...roles: UserRole[]): preHandlerHookHandler {
   };
 }
 
+const BEARER_PATTERN = /^bearer\s+(.+)$/i;
+
+/** Returns the secret of an "Authorization: Bearer cst_..." header, else null. */
+function extractApiTokenSecret(header: string | undefined): string | null {
+  if (!header) return null;
+  const match = BEARER_PATTERN.exec(header.trim());
+  const value = match?.[1];
+  if (!value?.startsWith(apiTokenService.API_TOKEN_PREFIX)) return null;
+  return value;
+}
+
 export default fp(
   async function authPlugin(fastify) {
     // Decorate request with user property
     fastify.decorateRequest('user', null);
+    fastify.decorateRequest('authMethod', null);
+
+    // Own counter for failed API token attempts (separate from the login limiter).
+    // Key generator and /64 handling come from the global rate-limit settings.
+    const limitFailedToken = fastify.createRateLimit({
+      max: fastify.config.authRateLimitMax,
+      timeWindow: fastify.config.authRateLimitWindow,
+    });
 
     // Start periodic cleanup of expired sessions
     const cleanupTimer = setInterval(() => {
@@ -81,33 +109,63 @@ export default fp(
     // Authentication preValidation hook
     // Note: This runs after route matching. For routes that don't exist, Fastify routes
     // to the notFoundHandler which we should let through (to return 404, not 401).
-    fastify.addHook('preValidation', async (request, _reply) => {
-      // Only protect /api/* routes (allow static file serving without auth)
-      if (!request.url.startsWith('/api/')) {
-        return;
-      }
-
-      // If we're in the not-found handler or the static file handler, let it through.
-      // The not-found handler and static handlers don't have a specific route URL.
-      // We check if routeOptions.url is missing or if it's a wildcard (like '/*').
+    fastify.addHook('preValidation', async (request, reply) => {
+      // The matched route pattern decides.
+      // Not-found requests have no pattern, the static handler's pattern is a
+      // wildcard, and non-API routes (e.g. DAV with its own auth) are outside /api/.
       const routeUrl = request.routeOptions?.url;
-      if (!routeUrl || routeUrl === '/*') {
+      if (!routeUrl || !routeUrl.startsWith('/api/')) {
         return;
       }
 
-      // Try to resolve user from session cookie for ALL /api/* routes
+      const route = normalizeRouteUrl(routeUrl);
+      const isPublicRoute = PUBLIC_ROUTES.has(route);
+
+      // A personal API token ("Authorization: Bearer cst_...") decides alone: the cookie
+      // is not read. Other Authorization values are ignored.
+      const bearer = isPublicRoute ? null : extractApiTokenSecret(request.headers.authorization);
+      if (bearer !== null) {
+        const validated = apiTokenService.validateToken(fastify.db, bearer);
+        if (!validated) {
+          const limit = await limitFailedToken(request);
+          if (!limit.isAllowed && limit.isExceeded) {
+            reply.header('Retry-After', limit.ttlInSeconds);
+            throw new AppError(
+              'RATE_LIMIT_EXCEEDED',
+              429,
+              `Too many requests. Please try again after ${limit.ttlInSeconds} seconds.`,
+            );
+          }
+          throw new UnauthorizedError('Authentication required');
+        }
+
+        // Record the use after every successful validation, also when the policy refuses.
+        try {
+          apiTokenService.touchLastUsed(fastify.db, validated.tokenId, validated.lastUsedAt);
+        } catch (err) {
+          fastify.log.error({ err, tokenId: validated.tokenId }, 'Failed to record API token use');
+        }
+
+        if (!isApiTokenRouteAllowed(request.method, route)) {
+          throw new SessionRequiredError();
+        }
+
+        request.user = validated.user;
+        request.authMethod = 'api_token';
+        return;
+      }
+
+      // Session cookie, resolved for ALL /api/* routes
       const sessionId = request.cookies[COOKIE_NAME];
       if (sessionId) {
         const user = sessionService.validateSession(fastify.db, sessionId);
         if (user) {
           request.user = user;
+          request.authMethod = 'session';
         }
       }
 
       // For protected routes, enforce authentication.
-      // Use routeUrl (the route pattern) instead of request.url to avoid
-      // query string mismatches (e.g., /api/auth/oidc/callback?code=abc).
-      const isPublicRoute = PUBLIC_ROUTES.has(routeUrl);
       if (!isPublicRoute && !request.user) {
         throw new UnauthorizedError('Authentication required');
       }
@@ -115,6 +173,6 @@ export default fp(
   },
   {
     name: 'auth',
-    dependencies: ['config', 'db'],
+    dependencies: ['config', 'db', 'rate-limit'],
   },
 );

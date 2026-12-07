@@ -62,6 +62,8 @@ export const ERROR_CODES = [
   'REORDER_SET_MISMATCH',
   'SUBMISSION_ALREADY_REVERTED',
   'SUBMISSION_CHANGED',
+  'SESSION_REQUIRED',
+  'API_TOKEN_LIMIT_REACHED',
 ] as const;
 
 export type ErrorCode = (typeof ERROR_CODES)[number];

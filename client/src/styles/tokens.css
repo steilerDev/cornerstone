@@ -338,6 +338,9 @@
    * LAYER 2 — TYPOGRAPHY
    * ============================================================ */
 
+  --font-family-mono:
+    ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New',
+    monospace;
   --font-size-2xs: 0.8125rem; /* 13px — between xs and sm */
   --font-size-xs: 0.75rem; /* 12px */
   --font-size-sm: 0.875rem; /* 14px */

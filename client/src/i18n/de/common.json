@@ -778,6 +778,15 @@
     "locked": "Gesperrt",
     "deactivated": "Deaktiviert"
   },
+  "apiTokenStatus": {
+    "expired": "Abgelaufen"
+  },
+  "apiTokenExpiry": {
+    "30": "30 Tage",
+    "90": "90 Tage",
+    "365": "1 Jahr",
+    "none": "Kein Ablauf"
+  },
   "integrationsLink": {
     "label": "Zu den Integrationen"
   },
@@ -898,5 +907,8 @@
       "appendedEnd_one": "{{count}} weiterer Eintrag geladen. Alle Einträge werden angezeigt.",
       "appendedEnd_other": "{{count}} weitere Einträge geladen. Alle Einträge werden angezeigt."
     }
+  },
+  "secretReveal": {
+    "copyFailed": "Kopieren nicht möglich. Markiere das Token und kopiere es von Hand."
   }
 }

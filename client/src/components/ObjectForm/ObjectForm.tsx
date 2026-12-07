@@ -538,7 +538,9 @@ export function ObjectForm({
         aria-keyshortcuts="Control+Enter Meta+Enter"
         data-testid={`${testId}-save`}
       >
-        {busy ? t('objectForm.saving') : t('button.save')}
+        {busy
+          ? (schema.submittingLabel ?? t('objectForm.saving'))
+          : (schema.submitLabel ?? t('button.save'))}
       </button>
     </>
   );

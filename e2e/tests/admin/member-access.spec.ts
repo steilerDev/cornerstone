@@ -12,8 +12,8 @@
  *   E4. AC1 — every legacy URL that redirects to an admin page lands there with No access.
  *   E5. AC2 / D-23 — a member's sidebar Settings group has no Users / Backups entries (#2205:
  *             the check moved from the removed Settings tab row to the sidebar).
- *   E5b. AC5 (#2214) — a member opens Account and sees all four sections (Your details, Calendar &
- *             contacts sync, Preferences, Password).
+ *   E5b. AC5 (#2214) — a member opens Account and sees all five sections (Your details, Calendar &
+ *             contacts sync, API access, Preferences, Password).
  *   E6. The server still refuses a member (403 on backups list and user creation).
  *   E6b. #2219 — a member's GET /api/users rows never carry `lockedUntil`.
  *   E7. AC3/AC4 — computed colours in the real build: active sidebar view and primary button
@@ -207,13 +207,14 @@ test.describe(
       });
     }
 
-    test('E5b (AC5): a member opens Account and sees the four sections', async ({ page }) => {
+    test('E5b (AC5): a member opens Account and sees the five sections', async ({ page }) => {
       const profile = new ProfilePage(page);
       await profile.goto();
 
       await expect(page.locator('main h2')).toHaveText([
         'Your details',
         'Calendar & contacts sync',
+        'API access',
         'Preferences',
         'Password',
       ]);

@@ -84,3 +84,4 @@
 - [story-2258-term-hints.md](story-2258-term-hints.md) — #2258 term hints/first-open language: TermHintControl POM, opacity-based tooltip assert, spec deviations, string re-scan method.
 - [story-2395-grants-fixes.md](story-2395-grants-fixes.md) — #2395 grants E2E: translated category names, No-category ignore row, anchored money regex, mutation run, pkill trap.
 - [story-2393-companies-grouped-documents-linked.md](story-2393-companies-grouped-documents-linked.md) — #2393: Companies always grouped (group-per-row, no chips), Documents Linked select, removed POM API, retired params.
+- [story-2394-api-tokens.md](story-2394-api-tokens.md) — #2394 API access POM/spec, lock+prefix cleanup, cookie-less requests, no-Docker local run recipe.

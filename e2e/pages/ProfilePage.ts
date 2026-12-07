@@ -1,14 +1,16 @@
 /**
  * Page Object Model for the Account page (/settings/profile, #2214)
  *
- * Four sections in page order: Your details (the Profile section), Calendar & contacts sync,
- * Preferences, Password. Each section carries a `data-testid` (account-profile,
- * account-sync, account-preferences, account-password).
+ * Five sections in page order: Your details (the Profile section), Calendar & contacts sync,
+ * API access, Preferences, Password. Each section carries a `data-testid` (account-profile,
+ * account-sync, account-api, account-preferences, account-password).
  */
 
 import type { Page, Locator } from '@playwright/test';
+import { expect } from '@playwright/test';
 import { ROUTES } from '../fixtures/testData.js';
 import { ConfirmDialogControl } from './components/ConfirmDialogControl.js';
+import { ObjectFormDialog } from './components/ObjectFormDialog.js';
 
 interface ProfileInfo {
   email: string;
@@ -72,6 +74,27 @@ export class ProfilePage {
   readonly tokenDisplay: Locator;
   readonly downloadProfileLink: Locator;
 
+  // API access (rendered by ApiTokensCard, #2394)
+  readonly apiSection: Locator;
+  /** The section's h2 (`#account-api-access`): the deep-link target and dialog focus-return point. */
+  readonly apiHeading: Locator;
+  /** Visually hidden live region: created, copied, revoked. */
+  readonly apiStatus: Locator;
+  /** The visible "reached the limit" line (only at the limit). */
+  readonly apiLimitLine: Locator;
+  /** The one-time secret panel (only while a created secret is shown). */
+  readonly apiSecretPanel: Locator;
+  readonly apiSecret: Locator;
+  readonly apiCopyButton: Locator;
+  /** "Done": drops the secret. */
+  readonly apiHideButton: Locator;
+  /** The "New token" button, in the empty state or the header (the empty one has no test id). */
+  readonly newTokenButton: Locator;
+  /** The New API token ObjectForm dialog (test id prefix api-token-form). */
+  readonly apiTokenForm: ObjectFormDialog;
+  /** Revoke confirmation (testid prefix api-token-revoke, role alertdialog). */
+  readonly apiRevokeDialog: ConfirmDialogControl;
+
   constructor(page: Page) {
     this.page = page;
     this.heading = page.getByRole('heading', { level: 1, name: 'Account', exact: true });
@@ -122,6 +145,21 @@ export class ProfilePage {
     this.revokeDialog = new ConfirmDialogControl(page, 'dav-revoke');
     this.tokenDisplay = page.getByTestId('account-sync-token');
     this.downloadProfileLink = page.getByTestId('account-sync-download');
+
+    // API access
+    this.apiSection = page.getByTestId('account-api');
+    this.apiHeading = page.locator('#account-api-access');
+    this.apiStatus = page.getByTestId('account-api-status');
+    this.apiLimitLine = page.getByTestId('account-api-limit');
+    this.apiSecretPanel = page.getByTestId('account-api-token-panel');
+    this.apiSecret = page.getByTestId('account-api-token');
+    this.apiCopyButton = page.getByTestId('account-api-copy');
+    this.apiHideButton = page.getByTestId('account-api-hide');
+    this.newTokenButton = this.apiSection.getByRole('button', {
+      name: /^(New token|Neues Token)$/,
+    });
+    this.apiTokenForm = new ObjectFormDialog(page, 'New API token', 'api-token-form');
+    this.apiRevokeDialog = new ConfirmDialogControl(page, 'api-token-revoke');
   }
 
   async goto(): Promise<void> {
@@ -311,4 +349,102 @@ export class ProfilePage {
   async clearDavTokenViaApi(): Promise<void> {
     await this.page.request.delete('/api/users/me/dav/token');
   }
+
+  // ─────────────────────────────────────────────────────────────────────────
+  // API access helpers (#2394)
+  // ─────────────────────────────────────────────────────────────────────────
+
+  /** The token rows of the API access list (all of them). */
+  apiTokenRows(): Locator {
+    return this.apiSection.getByTestId(/^account-api-tokens-row-/);
+  }
+
+  /** One token row, by its exact name (the row title). */
+  apiTokenRow(name: string): Locator {
+    return this.apiTokenRows().filter({ has: this.page.getByText(name, { exact: true }) });
+  }
+
+  /**
+   * Open the New API token dialog, fill the name, optionally pick an expiry option label
+   * ("30 days", "1 year", "No expiry"), and create. Returns the secret shown once; callers must
+   * never log it.
+   */
+  async createToken(name: string, expiry?: string): Promise<string> {
+    await this.newTokenButton.click();
+    await this.apiTokenForm.waitForOpen();
+    await this.apiTokenForm.field('name').fill(name);
+    if (expiry) await this.apiTokenForm.field('expiresInDays').selectOption({ label: expiry });
+    const created = this.page.waitForResponse(
+      (r) => r.url().endsWith('/api/users/me/api-tokens') && r.request().method() === 'POST',
+    );
+    await this.apiTokenForm.saveButton.click();
+    expect((await created).status()).toBe(201);
+    await this.apiSecret.waitFor({ state: 'visible' });
+    return (await this.apiSecret.textContent()) ?? '';
+  }
+
+  /** Revoke a token through its row menu and the confirmation dialog naming it. */
+  async revokeApiToken(name: string, row: Locator = this.apiTokenRow(name)): Promise<void> {
+    await row.getByTestId(/^account-api-tokens-actions-/).click();
+    await this.page.getByTestId(/^account-api-tokens-revoke-/).click();
+    await this.apiRevokeDialog.waitForOpen();
+    const revoked = this.page.waitForResponse(
+      (r) =>
+        /\/api\/users\/me\/api-tokens\/[^/]+$/.test(r.url()) && r.request().method() === 'DELETE',
+    );
+    await this.apiRevokeDialog.confirm();
+    await revoked;
+    await this.apiRevokeDialog.dialog.waitFor({ state: 'hidden' });
+  }
+
+  /**
+   * Delete this run's leftover tokens via the API: only those whose name starts with `prefix`.
+   * The shared admin may hold tokens from other specs; those are never touched.
+   */
+  async deleteApiTokensStartingWith(prefix: string): Promise<void> {
+    const res = await this.page.request.get('/api/users/me/api-tokens');
+    if (!res.ok()) return;
+    const body = (await res.json()) as { tokens: Array<{ id: string; name: string }> };
+    for (const token of body.tokens) {
+      if (token.name.startsWith(prefix)) {
+        await this.page.request.delete(`/api/users/me/api-tokens/${token.id}`);
+      }
+    }
+  }
+
+  /** Mock the list endpoint (GET) only, for states the real one cannot reach cheaply. */
+  async mockApiTokenList(tokens: MockApiToken[], limit = 20): Promise<void> {
+    await this.page.route('**/api/users/me/api-tokens', async (route) => {
+      if (route.request().method() !== 'GET') return route.fallback();
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ tokens, limit }),
+      });
+    });
+  }
+}
+
+export interface MockApiToken {
+  id: string;
+  name: string;
+  hint: string;
+  createdAt: string;
+  expiresAt: string | null;
+  lastUsedAt: string | null;
+  isExpired: boolean;
+}
+
+/** A synthetic token row for mocked lists. */
+export function mockApiToken(index: number, overrides: Partial<MockApiToken> = {}): MockApiToken {
+  return {
+    id: `mock-token-${index}`,
+    name: `Mock script ${index}`,
+    hint: 'a1b2',
+    createdAt: '2026-01-15T09:00:00.000Z',
+    expiresAt: null,
+    lastUsedAt: null,
+    isExpired: false,
+    ...overrides,
+  };
 }

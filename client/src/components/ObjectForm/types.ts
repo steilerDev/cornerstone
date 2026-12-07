@@ -139,6 +139,10 @@ export interface ObjectFormSchema {
     /** The API error's `details`, when it carries any (e.g. a figure for the message). */
     details?: Record<string, unknown>,
   ) => ObjectFormErrors | null;
+  /** Save button text; default "Save" (e.g. "Create token"). Already translated. */
+  readonly submitLabel?: string;
+  /** Save button text while busy; default "Saving…". Already translated. */
+  readonly submittingLabel?: string;
   /** Text of the Add-another confirmation, e.g. "Task ‘X’ added." */
   readonly addedMessage?: (result: ObjectFormResult) => string;
 }

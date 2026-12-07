@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
-import { useLocation } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
+import { useAnchorHeadingFocus } from '../../hooks/useAnchorHeadingFocus.js';
 import { useDavToken } from '../../hooks/useDavToken.js';
 import { useFormatters } from '../../lib/formatters.js';
 import { FormError } from '../FormError/FormError.js';
 import { ConfirmDialog } from '../ConfirmDialog/ConfirmDialog.js';
 import { Skeleton } from '../Skeleton/Skeleton.js';
+import { SecretReveal } from './SecretReveal.js';
 import { CALENDAR_SYNC_ANCHOR } from './calendarSyncAnchor.js';
 import styles from './DavAccessCard.module.css';
 
@@ -15,8 +16,8 @@ type PendingFocus = 'copy' | 'regenerate' | null;
 
 export function DavAccessCard() {
   const { t } = useTranslation('settings');
+  const { t: tCommon } = useTranslation('common');
   const { formatDate } = useFormatters();
-  const { hash } = useLocation();
   const { status, isLoading, error, newToken, generate, revoke, clearNewToken } = useDavToken();
   const [isGenerating, setIsGenerating] = useState(false);
   const [isRevoking, setIsRevoking] = useState(false);
@@ -27,7 +28,6 @@ export function DavAccessCard() {
   const copyRef = useRef<HTMLButtonElement>(null);
   const regenerateRef = useRef<HTMLButtonElement>(null);
   const pendingFocusRef = useRef<PendingFocus>(null);
-  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Move focus to the control the last action calls for, once it is in the DOM.
   useEffect(() => {
@@ -40,26 +40,7 @@ export function DavAccessCard() {
     }
   }, [newToken, status, showRegenerateConfirm]);
 
-  // Deep link: focus and scroll to the heading.
-  useEffect(() => {
-    if (hash !== `#${CALENDAR_SYNC_ANCHOR}`) return;
-    // After focusPageHeadingWhenReady's first frame, so this focus wins.
-    const frame = requestAnimationFrame(() => {
-      const heading = headingRef.current;
-      if (!heading) return;
-      const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
-      heading.focus({ preventScroll: true });
-      heading.scrollIntoView?.({ block: 'start', behavior: reduced ? 'auto' : 'smooth' });
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [hash]);
-
-  useEffect(
-    () => () => {
-      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
-    },
-    [],
-  );
+  useAnchorHeadingFocus(CALENDAR_SYNC_ANCHOR, headingRef);
 
   const busy = isGenerating || isRevoking;
 
@@ -108,29 +89,6 @@ export function DavAccessCard() {
     clearNewToken();
   };
 
-  const markCopied = () => {
-    setCopySuccess(true);
-    if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
-    copyTimerRef.current = setTimeout(() => setCopySuccess(false), 2000);
-  };
-
-  const handleCopyToken = async () => {
-    if (!newToken) return;
-
-    try {
-      await navigator.clipboard.writeText(newToken);
-    } catch {
-      // Fallback for older browsers
-      const textarea = document.createElement('textarea');
-      textarea.value = newToken;
-      document.body.appendChild(textarea);
-      textarea.select();
-      document.execCommand('copy');
-      document.body.removeChild(textarea);
-    }
-    markCopied();
-  };
-
   return (
     <section
       className={styles.card}
@@ -160,33 +118,19 @@ export function DavAccessCard() {
           </div>
 
           {newToken && (
-            <div className={styles.tokenPanel} data-testid="account-sync-token-panel">
-              <div role="status" aria-atomic="true" className={styles.tokenMessage}>
-                <p className={styles.warning}>{t('dav.tokenWarning')}</p>
-                <code className={styles.tokenValue} data-testid="account-sync-token">
-                  {newToken}
-                </code>
-              </div>
-              <div className={styles.tokenActions}>
-                <button
-                  ref={copyRef}
-                  type="button"
-                  className={styles.compactButton}
-                  data-testid="account-sync-copy"
-                  onClick={() => void handleCopyToken()}
-                >
-                  {copySuccess ? t('dav.tokenCopied') : t('dav.copyToken')}
-                </button>
-                <button
-                  type="button"
-                  className={styles.compactButton}
-                  data-testid="account-sync-hide"
-                  onClick={handleHideToken}
-                >
-                  {t('dav.hideToken')}
-                </button>
-              </div>
-            </div>
+            <SecretReveal
+              key={newToken}
+              secret={newToken}
+              warning={t('dav.tokenWarning')}
+              copyLabel={t('dav.copyToken')}
+              copiedLabel={t('dav.tokenCopied')}
+              hideLabel={t('dav.hideToken')}
+              copyFailedMessage={tCommon('secretReveal.copyFailed')}
+              onHide={handleHideToken}
+              onCopiedChange={setCopySuccess}
+              copyRef={copyRef}
+              testIdPrefix="account-sync"
+            />
           )}
 
           {status && (

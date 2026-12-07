@@ -56,6 +56,8 @@ For `AUTH_RATE_LIMIT_MAX`, malformed means anything other than an optional minus
 For `AUTH_RATE_LIMIT_WINDOW`, malformed means it doesn't match the format shown above (a number, optional spaces, and a unit). A bare number like `900000` is rejected; so are unsupported units like `1y` or `1 msec`. Units are case-insensitive (e.g. `1H`, `15 Minutes` are valid). The duration must also be greater than zero -- a value like `0s` or `0 minutes` matches the format but fails at startup.
 :::
 
+`AUTH_RATE_LIMIT_MAX` and `AUTH_RATE_LIMIT_WINDOW` also limit failed API token attempts (requests with a `cst_` Bearer token that is wrong, expired, or revoked). These attempts have their own counter, separate from logins. Past the limit, further failed attempts get `429`. A valid token is never blocked by this limit, even when other clients have used up their failed attempts. See [Use the API with a token](/guides/users/api-tokens).
+
 ### Which direction to tune
 
 Which way to adjust `AUTH_RATE_LIMIT_MAX` depends on your deployment shape:

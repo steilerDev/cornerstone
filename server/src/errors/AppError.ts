@@ -425,3 +425,17 @@ export class LlmNotConfiguredError extends AppError {
     this.name = 'LlmNotConfiguredError';
   }
 }
+
+export class SessionRequiredError extends AppError {
+  constructor(message = 'A browser session is required', details?: Record<string, unknown>) {
+    super('SESSION_REQUIRED', 403, message, details);
+    this.name = 'SessionRequiredError';
+  }
+}
+
+export class ApiTokenLimitReachedError extends AppError {
+  constructor(limit: number) {
+    super('API_TOKEN_LIMIT_REACHED', 409, 'API token limit reached', { limit });
+    this.name = 'ApiTokenLimitReachedError';
+  }
+}

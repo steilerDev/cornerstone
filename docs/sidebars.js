@@ -30,7 +30,7 @@ const sidebars = {
       type: 'category',
       label: 'Users & Authentication',
       link: { type: 'doc', id: 'guides/users/index' },
-      items: ['guides/users/oidc-setup', 'guides/users/admin-panel'],
+      items: ['guides/users/oidc-setup', 'guides/users/admin-panel', 'guides/users/api-tokens'],
     },
     {
       type: 'category',

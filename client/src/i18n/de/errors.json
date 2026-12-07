@@ -57,5 +57,7 @@
   "INVALID_DEPOSIT_DATE_FOR_STATUS": "Dieses Datum kann für den aktuellen Status der Abschlagszahlung nicht festgelegt werden.",
   "OIDC_MISSING_EMAIL": "Dein Identitätsanbieter hat keine E-Mail-Adresse bereitgestellt.",
   "SUBMISSION_ALREADY_REVERTED": "Diese Einreichung wurde bereits rückgängig gemacht.",
-  "SUBMISSION_CHANGED": "Einige Rechnungen haben sich seit der Einreichung geändert, daher kann sie nicht rückgängig gemacht werden."
+  "SUBMISSION_CHANGED": "Einige Rechnungen haben sich seit der Einreichung geändert, daher kann sie nicht rückgängig gemacht werden.",
+  "SESSION_REQUIRED": "Melde dich in deinem Browser an, um das zu tun. Ein API-Token reicht dafür nicht aus.",
+  "API_TOKEN_LIMIT_REACHED": "Du hast das Limit für API-Tokens erreicht. Widerrufe eines, um ein neues zu erstellen."
 }

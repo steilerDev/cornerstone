@@ -12,6 +12,7 @@ describe('useStatusBadgeVariants', () => {
   it('returns one variant map per status vocabulary', () => {
     const { result } = renderHook(() => useStatusBadgeVariants());
     expect(Object.keys(result.current).sort()).toEqual([
+      'apiToken',
       'attentionTier',
       'backupRun',
       'budgetVerdict',
@@ -103,6 +104,9 @@ describe('useStatusBadgeVariants', () => {
     ]);
     expect(Object.keys(result.current.backupRun).sort()).toEqual(['failed', 'succeeded']);
     expect(Object.keys(result.current.userAccount)).toEqual(['active', 'locked', 'deactivated']);
+    expect(Object.keys(result.current.apiToken)).toEqual(['expired']);
+    expect(result.current.apiToken.expired).toMatchObject({ label: 'Expired' });
+    expect(result.current.apiToken.expired!.className).toBeTruthy();
     expect(Object.keys(result.current.defect).sort()).toEqual(['in_progress', 'open', 'resolved']);
     expect(Object.keys(result.current.diaryType).sort()).toEqual(
       [

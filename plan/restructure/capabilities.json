@@ -7393,5 +7393,53 @@
     "entities": ["Instance", "InstanceConfig"],
     "endpoints": [],
     "mergedFrom": []
+  },
+  {
+    "id": "PLT-122",
+    "domain": "platform",
+    "name": "Create a personal API token with a name and an expiry; the secret is shown once",
+    "currentLocations": ["Settings > Account > API access > New token"],
+    "frequency": "rare",
+    "roles": "all users",
+    "dependsOn": "",
+    "entities": ["ApiToken", "User"],
+    "endpoints": ["POST /api/users/me/api-tokens"],
+    "mergedFrom": []
+  },
+  {
+    "id": "PLT-123",
+    "domain": "platform",
+    "name": "See your API tokens with expiry and last use",
+    "currentLocations": ["Settings > Account > API access > Tokens"],
+    "frequency": "rare",
+    "roles": "all users",
+    "dependsOn": "",
+    "entities": ["ApiToken"],
+    "endpoints": ["GET /api/users/me/api-tokens"],
+    "mergedFrom": []
+  },
+  {
+    "id": "PLT-124",
+    "domain": "platform",
+    "name": "Revoke an API token",
+    "currentLocations": ["Settings > Account > API access > Tokens > row ⋯ > Revoke"],
+    "frequency": "rare",
+    "roles": "all users",
+    "dependsOn": "",
+    "entities": ["ApiToken"],
+    "endpoints": ["DELETE /api/users/me/api-tokens/:id"],
+    "mergedFrom": []
+  },
+  {
+    "id": "PLT-125",
+    "domain": "platform",
+    "name": "Call the API as yourself with a token, without signing in",
+    "currentLocations": ["No UI - Authorization: Bearer <token> on /api/*"],
+    "frequency": "weekly",
+    "roles": "all users",
+    "dependsOn": "",
+    "entities": ["ApiToken", "User"],
+    "endpoints": [],
+    "mergedFrom": []
   }
 ]
