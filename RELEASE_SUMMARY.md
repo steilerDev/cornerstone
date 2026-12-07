@@ -49,11 +49,11 @@ Bookmarks still open the right page. These are the main moves. The full list of 
 
 - **Make a backup before you upgrade.** Database migrations run automatically when the server starts. Four migrations run in this release. Three change data, and one creates the table for API tokens. No record is deleted:
   - Old automatic diary entries are converted to the new History format. Their text stays as it was.
-  - Your Home card preferences are copied to the new Home sections. The old preference is kept.
+  - A new Home section starts hidden only if you had hidden all the old cards it replaces. The old preference is kept.
   - The built-in funding source named "Discretionary Funding" is renamed to "Own funds". A source you renamed keeps its name.
   - A new table stores API tokens (migration 0050). Existing records are not changed.
 - **Left to spend counts only approved and received grants.** Before this release, eligible and applied grants were counted too. Grants that are eligible or applied now show a note that they do not count yet.
-- **A grant set to only "No category" counts only uncategorised costs.**
+- **A grant set to only "No category" now counts only costs without a category.** Before, it counted every cost of its tasks and purchases. If such a grant is approved or received, Left to spend can go down, even to "Over budget". It pays nothing for purchases, because their costs always have a category.
 - **A fixed grant pays nothing for an item without eligible cost lines.**
 - **Companies have no trade filter and no Group by.** Companies are always grouped by trade, with "No trade" last.
 - **Documents have no Paperless tag filter.** Use the Linked filter and the type filter instead. The `PAPERLESS_FILTER_TAG` setting still limits which documents Cornerstone shows.

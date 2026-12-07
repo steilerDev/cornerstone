@@ -669,6 +669,8 @@ test.describe('Documentation screenshots', () => {
   let householdItemIds: string[] = [];
 
   test.beforeAll(async ({ request }) => {
+    // Seeding makes dozens of requests: a hook timeout would fail the release job
+    test.setTimeout(180_000);
     // A seed that fails is logged and skipped: the shots that need it skip themselves
     const attempt = async <T>(label: string, run: () => Promise<T>, fallback: T): Promise<T> => {
       try {
