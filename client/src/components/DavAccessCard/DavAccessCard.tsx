@@ -16,6 +16,7 @@ type PendingFocus = 'copy' | 'regenerate' | null;
 
 export function DavAccessCard() {
   const { t } = useTranslation('settings');
+  const { t: tCommon } = useTranslation('common');
   const { formatDate } = useFormatters();
   const { status, isLoading, error, newToken, generate, revoke, clearNewToken } = useDavToken();
   const [isGenerating, setIsGenerating] = useState(false);
@@ -124,7 +125,7 @@ export function DavAccessCard() {
               copyLabel={t('dav.copyToken')}
               copiedLabel={t('dav.tokenCopied')}
               hideLabel={t('dav.hideToken')}
-              copyFailedMessage={t('apiTokens.secret.copyFailed')}
+              copyFailedMessage={tCommon('secretReveal.copyFailed')}
               onHide={handleHideToken}
               onCopiedChange={setCopySuccess}
               copyRef={copyRef}

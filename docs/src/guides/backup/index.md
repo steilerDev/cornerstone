@@ -176,6 +176,10 @@ To restore:
 
 After the process exits, your container orchestrator (Docker, Compose, Kubernetes, etc.) will restart the container automatically -- and the new instance comes up against the restored data.
 
+:::caution API tokens
+A restore can bring back an API token that was revoked after the backup was taken, so that token works again. Administrators cannot see other users' tokens. After a restore, ask each user to check their tokens in **Settings › Account › API access**. Deactivate an account to stop that person's tokens at once. See [Use the API with a token](/guides/users/api-tokens).
+:::
+
 :::caution Restoring is destructive
 A restore replaces all current data with the archive contents. This is a **full replacement** -- work items, budgets, photos, and other files added since the backup was taken will be permanently deleted. There is no automatic "undo." Before restoring, take a fresh manual backup of your current data so you can roll forward again if you change your mind. The previous data is removed immediately after the restore succeeds; there is no timestamped copy kept for recovery.
 :::

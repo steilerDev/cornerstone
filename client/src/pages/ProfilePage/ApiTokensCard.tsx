@@ -34,6 +34,7 @@ type PendingFocus = 'copy' | 'hide' | null;
 
 export function ApiTokensCard() {
   const { t } = useTranslation('settings');
+  const { t: tCommon } = useTranslation('common');
   const { formatDate } = useFormatters();
   const badgeVariants = useStatusBadgeVariants();
   const { request: requestCreate } = useApiTokenCreate();
@@ -291,7 +292,7 @@ export function ApiTokensCard() {
           copyLabel={t('apiTokens.secret.copy')}
           copiedLabel={t('apiTokens.secret.copied')}
           hideLabel={t('apiTokens.secret.done')}
-          copyFailedMessage={t('apiTokens.secret.copyFailed')}
+          copyFailedMessage={tCommon('secretReveal.copyFailed')}
           onHide={handleHide}
           onCopiedChange={handleCopiedChange}
           copyRef={copyRef}

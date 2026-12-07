@@ -33,6 +33,8 @@ Replace `cst_YOUR_TOKEN` with your token. A token starts with `cst_` and is foll
 
 A request with a token needs no cookie and no sign-in. The request runs as you, with your current role.
 
+An `Authorization` header that does not start with `Bearer cst_` is ignored, so a proxy's own header does not interfere.
+
 ## What a token can do
 
 A token can read, change and delete everything you can in the app, such as tasks, budget, diary entries and photos.
@@ -81,7 +83,7 @@ An agent with a token has your full rights in the app. It can delete data, and n
 - **Deactivating a user** stops all of that user's tokens at once. Deactivate the account in Cornerstone to cut off a person's access, including their tokens.
 - **Disabling a person only at the sign-in provider** (for example in Authentik or Keycloak) does **not** stop their tokens. Deactivate the account in Cornerstone as well.
 - **Changing a password** does **not** revoke tokens.
-- **Restoring a backup** can bring back a token that was revoked after the backup was taken. After a restore, check each user's tokens in **Settings › Account › API access** and revoke any that should not work.
+- **Restoring a backup** can bring back a token that was revoked after the backup was taken. Administrators cannot see other users' tokens, so after a restore ask every user to check their own tokens in **Settings › Account › API access** and revoke any that should not work. To stop a person's tokens at once, deactivate their account.
 - **A sign-in proxy in front of Cornerstone** must let requests to `/api/` through to Cornerstone without its own sign-in page, and must forward the `Authorization` header unchanged. Otherwise agents cannot reach the API. Cornerstone still checks every token.
 
 ## Errors

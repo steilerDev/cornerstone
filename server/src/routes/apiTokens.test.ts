@@ -215,6 +215,46 @@ describe('Personal API token routes', () => {
       expect(rowCount()).toBe(0);
     });
 
+    it.each([
+      ['a NUL', 'CI\u0000job'],
+      ['a newline', 'CI\njob'],
+      ['a carriage return', 'CI\rjob'],
+      ['a tab', 'CI\tjob'],
+      ['a DEL', 'CI\u007fjob'],
+    ])('refuses a name with %s inside, with a field error on /name', async (_label, name) => {
+      const { cookie } = await login();
+      const res = await create(cookie, { name, expiresInDays: 30 });
+      expect(res.statusCode).toBe(400);
+      const error = (res.json() as ApiErrorResponse).error;
+      expect(error.code).toBe('VALIDATION_ERROR');
+      const fields = (error.details as { fields: { path: string; message: string }[] }).fields;
+      expect(fields[0]!.path).toBe('/name');
+      expect(fields[0]!.message).toContain('without control characters');
+      expect(rowCount()).toBe(0);
+    });
+
+    it.each([
+      ['a leading newline', '\nCI job'],
+      ['a trailing newline', 'CI job\n'],
+      ['surrounding newlines and tabs', '\n\tCI job\r\n'],
+    ])('trims %s and accepts the name', async (_label, name) => {
+      const { cookie } = await login();
+      const res = await create(cookie, { name, expiresInDays: 30 });
+      expect(res.statusCode).toBe(201);
+      expect((res.json() as CreateApiTokenResponse).token.name).toBe('CI job');
+      expect(rowCount()).toBe(1);
+    });
+
+    it('names the 1 to 100 character range and the control-character rule in the message', async () => {
+      const { cookie } = await login();
+      const res = await create(cookie, { name: '', expiresInDays: 30 });
+      const error = (res.json() as ApiErrorResponse).error;
+      const fields = (error.details as { fields: { path: string; message: string }[] }).fields;
+      expect(fields[0]!.message).toBe(
+        'name must be between 1 and 100 characters without control characters',
+      );
+    });
+
     it('refuses a missing name', async () => {
       const { cookie } = await login();
       const res = await create(cookie, { expiresInDays: 30 });

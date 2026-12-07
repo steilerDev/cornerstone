@@ -1,6 +1,6 @@
 import { useTranslation } from 'react-i18next';
 import { API_TOKEN_NAME_MAX_LENGTH, routeUrl } from '@cornerstone/shared';
-import type { ApiTokenExpiryDays, CreateApiTokenResponse } from '@cornerstone/shared';
+import type { CreateApiTokenResponse } from '@cornerstone/shared';
 import type {
   ObjectFormErrors,
   ObjectFormSchema,
@@ -9,20 +9,17 @@ import type {
 import { useEntriesLanguage } from '../contexts/HouseNameContext.js';
 import { createApiToken } from '../lib/apiTokensApi.js';
 import { useFormatters } from '../lib/formatters.js';
+import {
+  API_TOKEN_EXPIRY_CHOICES,
+  DEFAULT_EXPIRY_CHOICE,
+  parseExpiryChoice,
+} from '../lib/apiTokenExpiry.js';
+import { I18N_UNION_KEYS } from '../i18n/unionKeys.js';
 
 const DAY_MS = 86_400_000;
-const NO_EXPIRY = 'none';
-const DEFAULT_EXPIRY = '90';
 
 function text(value: unknown): string {
   return typeof value === 'string' ? value.trim() : '';
-}
-
-function expiryDays(value: unknown): ApiTokenExpiryDays | null {
-  if (value === '30') return 30;
-  if (value === '365') return 365;
-  if (value === NO_EXPIRY) return null;
-  return 90;
 }
 
 export interface ApiTokenFormOptions {
@@ -36,6 +33,7 @@ export interface ApiTokenFormOptions {
  */
 export function useApiTokenFormSchema({ onSaved }: ApiTokenFormOptions): ObjectFormSchema {
   const { t } = useTranslation('settings');
+  const { t: tCommon } = useTranslation('common');
   const { formatDate } = useFormatters();
   const entriesLanguage = useEntriesLanguage() ?? undefined;
 
@@ -45,6 +43,9 @@ export function useApiTokenFormSchema({ onSaved }: ApiTokenFormOptions): ObjectF
     if (name.length > API_TOKEN_NAME_MAX_LENGTH) {
       return { name: t('apiTokens.form.nameTooLong', { max: API_TOKEN_NAME_MAX_LENGTH }) };
     }
+    if (parseExpiryChoice(values.expiresInDays) === undefined) {
+      return { expiresInDays: t('apiTokens.form.expiresRequired') };
+    }
     return {};
   };
 
@@ -53,7 +54,7 @@ export function useApiTokenFormSchema({ onSaved }: ApiTokenFormOptions): ObjectF
     title: t('apiTokens.form.title'),
     submitLabel: t('apiTokens.form.submit'),
     submittingLabel: t('apiTokens.form.submitting'),
-    initialValues: { name: '', expiresInDays: DEFAULT_EXPIRY },
+    initialValues: { name: '', expiresInDays: DEFAULT_EXPIRY_CHOICE },
     fields: [
       {
         name: 'name',
@@ -72,14 +73,13 @@ export function useApiTokenFormSchema({ onSaved }: ApiTokenFormOptions): ObjectF
         kind: 'select',
         essential: true,
         required: true,
-        options: [
-          { value: '30', label: t('apiTokens.form.days30') },
-          { value: '90', label: t('apiTokens.form.days90') },
-          { value: '365', label: t('apiTokens.form.days365') },
-          { value: NO_EXPIRY, label: t('apiTokens.form.none') },
-        ],
+        options: API_TOKEN_EXPIRY_CHOICES.map((choice) => ({
+          value: choice,
+          label: tCommon(I18N_UNION_KEYS.apiTokenExpiry.key(choice)),
+        })),
         hint: (values) => {
-          const days = expiryDays(values.expiresInDays);
+          const days = parseExpiryChoice(values.expiresInDays);
+          if (days === undefined) return undefined;
           if (days === null) return t('apiTokens.form.noExpiryHint');
           return t('apiTokens.form.expiresHint', {
             date: formatDate(new Date(Date.now() + days * DAY_MS).toISOString()),
@@ -91,10 +91,10 @@ export function useApiTokenFormSchema({ onSaved }: ApiTokenFormOptions): ObjectF
     validate,
     submit: async (values) => {
       const name = text(values.name);
-      const response = await createApiToken({
-        name,
-        expiresInDays: expiryDays(values.expiresInDays),
-      });
+      const expiresInDays = parseExpiryChoice(values.expiresInDays);
+      // validate() already rejects an unknown choice; never fall back to a default here.
+      if (expiresInDays === undefined) throw new Error('Unknown expiry choice');
+      const response = await createApiToken({ name, expiresInDays });
       onSaved(response);
       return { id: response.token.id, href: routeUrl('settingsProfile'), label: name };
     },

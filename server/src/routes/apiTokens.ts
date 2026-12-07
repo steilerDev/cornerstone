@@ -12,6 +12,15 @@ import {
 import { UnauthorizedError, ValidationError } from '../errors/AppError.js';
 import * as apiTokenService from '../services/apiTokenService.js';
 
+/** True when the text holds a control character (U+0000-U+001F, U+007F). */
+function hasControlCharacter(text: string): boolean {
+  for (let i = 0; i < text.length; i++) {
+    const code = text.charCodeAt(i);
+    if (code <= 0x1f || code === 0x7f) return true;
+  }
+  return false;
+}
+
 const createApiTokenSchema = {
   body: {
     type: 'object',
@@ -52,12 +61,12 @@ export default async function apiTokenRoutes(fastify: FastifyInstance) {
 
     // name: null is coerced to "" by the body validator, so the length is checked here.
     const name = (body.name ?? '').trim();
-    if (name.length < 1 || name.length > API_TOKEN_NAME_MAX_LENGTH) {
+    if (name.length < 1 || name.length > API_TOKEN_NAME_MAX_LENGTH || hasControlCharacter(name)) {
       throw new ValidationError('Validation failed', {
         fields: [
           {
             path: '/name',
-            message: `name must be between 1 and ${API_TOKEN_NAME_MAX_LENGTH} characters`,
+            message: `name must be between 1 and ${API_TOKEN_NAME_MAX_LENGTH} characters without control characters`,
           },
         ],
       });

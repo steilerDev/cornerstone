@@ -243,21 +243,17 @@
       "nameRequired": "Enter a name.",
       "nameTooLong": "Use at most {{max}} characters.",
       "expires": "Expires",
-      "days30": "30 days",
-      "days90": "90 days",
-      "days365": "1 year",
-      "none": "No expiry",
       "expiresHint": "The token stops working on {{date}}.",
       "noExpiryHint": "This token works until you revoke it.",
       "submit": "Create token",
-      "submitting": "Creating…"
+      "submitting": "Creating…",
+      "expiresRequired": "Choose when the token expires."
     },
     "secret": {
       "warning": "Copy this token now. It cannot be shown again.",
       "copy": "Copy",
       "copied": "Copied",
-      "done": "Done",
-      "copyFailed": "Could not copy. Select the token and copy it by hand."
+      "done": "Done"
     },
     "createdAnnouncement": "Token {{name}} created.",
     "copiedAnnouncement": "Token copied.",

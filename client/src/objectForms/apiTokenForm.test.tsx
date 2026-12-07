@@ -15,6 +15,7 @@ import type {
   ObjectFormResult,
   ObjectFormValues,
 } from '../components/ObjectForm/types.js';
+import { API_TOKEN_EXPIRY_CHOICES } from '../lib/apiTokenExpiry.js';
 import type * as ApiTypes from '../lib/apiTokensApi.js';
 import type * as FormTypes from './apiTokenForm.js';
 import type * as ObjectFormTypes from '../components/ObjectForm/ObjectForm.js';
@@ -118,6 +119,7 @@ describe('apiTokenForm', () => {
 
     it('offers 30 days, 90 days, 1 year and No expiry', () => {
       const options = field('expiresInDays').options!;
+      expect(options.map((o) => o.value)).toEqual([...API_TOKEN_EXPIRY_CHOICES]);
       expect(options.map((o) => [o.value, o.label])).toEqual([
         ['30', '30 days'],
         ['90', '90 days'],
@@ -135,7 +137,7 @@ describe('apiTokenForm', () => {
 
   describe('expiry hint', () => {
     const hintFor = (days: unknown) => {
-      const hint = field('expiresInDays').hint as (values: ObjectFormValues) => string;
+      const hint = field('expiresInDays').hint as (values: ObjectFormValues) => string | undefined;
       return hint({ name: 'x', expiresInDays: days });
     };
 
@@ -156,11 +158,12 @@ describe('apiTokenForm', () => {
       expect(hintFor('none')).toBe('This token works until you revoke it.');
     });
 
-    it('falls back to the 90 day hint for an unknown value', () => {
-      const now = Date.parse('2026-03-01T12:00:00.000Z');
-      jest.spyOn(Date, 'now').mockReturnValue(now);
-      expect(hintFor(undefined)).toBe(hintFor('90'));
-    });
+    it.each([undefined, '', 'abc', '45', 90, null])(
+      'shows no hint for the unknown expiry %j (never a default)',
+      (value) => {
+        expect(hintFor(value)).toBeUndefined();
+      },
+    );
 
     it('updates in the rendered form when the expiry changes', async () => {
       const user = userEvent.setup();
@@ -191,6 +194,27 @@ describe('apiTokenForm', () => {
       expect(run(`${max}a`)).toEqual({
         name: `Use at most ${API_TOKEN_NAME_MAX_LENGTH} characters.`,
       });
+    });
+
+    it.each([undefined, '', 'abc', '45', 90, null])(
+      'returns expiresRequired for the unknown expiry %j',
+      (value) => {
+        expect(schema().validate({ name: 'Backup script', expiresInDays: value })).toEqual({
+          expiresInDays: 'Choose when the token expires.',
+        });
+      },
+    );
+
+    it('reports a name error before an expiry error', () => {
+      expect(schema().validate({ name: '', expiresInDays: 'abc' })).toEqual({
+        name: 'Enter a name.',
+      });
+    });
+
+    it('accepts every offered expiry choice', () => {
+      for (const choice of API_TOKEN_EXPIRY_CHOICES) {
+        expect(schema().validate({ name: 'x', expiresInDays: choice })).toEqual({});
+      }
     });
 
     it('shows the required error in the form and does not call the API', async () => {
@@ -248,6 +272,17 @@ describe('apiTokenForm', () => {
         label: 'Backup script',
       });
     });
+
+    it.each([undefined, '', 'abc', '45'])(
+      'throws for the unknown expiry %j and never calls the API',
+      async (value) => {
+        await expect(schema().submit({ name: 'x', expiresInDays: value })).rejects.toThrow(
+          'Unknown expiry choice',
+        );
+        expect(mockCreateApiToken).not.toHaveBeenCalled();
+        expect(onSaved).not.toHaveBeenCalled();
+      },
+    );
 
     it('does not call onSaved when the API rejects', async () => {
       mockCreateApiToken.mockRejectedValue(new Error('boom'));

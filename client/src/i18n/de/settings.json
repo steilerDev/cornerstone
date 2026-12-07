@@ -243,21 +243,17 @@
       "nameRequired": "Gib einen Namen ein.",
       "nameTooLong": "Verwende höchstens {{max}} Zeichen.",
       "expires": "Läuft ab",
-      "days30": "30 Tage",
-      "days90": "90 Tage",
-      "days365": "1 Jahr",
-      "none": "Kein Ablauf",
       "expiresHint": "Das Token funktioniert ab {{date}} nicht mehr.",
       "noExpiryHint": "Dieses Token funktioniert, bis du es widerrufst.",
       "submit": "Token erstellen",
-      "submitting": "Wird erstellt…"
+      "submitting": "Wird erstellt…",
+      "expiresRequired": "Wähle, wann das Token abläuft."
     },
     "secret": {
       "warning": "Kopiere dieses Token jetzt. Es wird nur einmal angezeigt.",
       "copy": "Kopieren",
       "copied": "Kopiert",
-      "done": "Fertig",
-      "copyFailed": "Kopieren nicht möglich. Markiere das Token und kopiere es von Hand."
+      "done": "Fertig"
     },
     "createdAnnouncement": "Token {{name}} erstellt.",
     "copiedAnnouncement": "Token kopiert.",
