@@ -8,7 +8,7 @@
  */
 
 import path from 'node:path';
-import { promises as fs } from 'node:fs';
+import { createReadStream, promises as fs } from 'node:fs';
 import * as tar from 'tar';
 import cron, { type ScheduledTask } from 'node-cron';
 import type { FastifyBaseLogger, FastifyInstance } from 'fastify';
@@ -22,7 +22,8 @@ import {
   RestoreFailedError,
   BackupFailedError,
 } from '../errors/AppError.js';
-import { listMigrationFiles } from '../db/migrate.js';
+import { listMigrationFiles, runMigrations } from '../db/migrate.js';
+import { registerSqlFunctions } from '../db/sqlFunctions.js';
 import {
   BACKUP_MANIFEST_FILE,
   BACKUP_SNAPSHOT_PATTERN,
@@ -369,23 +370,50 @@ export const restoreLimits = {
 };
 
 /**
+ * Feed a tar file to a parser (or an unpacker) and settle once it has finished. Used instead of
+ * `tar.list`/`tar.extract` so the caller can listen for `ignoredEntry`.
+ */
+async function runTarParser(parser: tar.Parser, file: string): Promise<void> {
+  await new Promise<void>((resolve, reject) => {
+    const stream = createReadStream(file);
+    const fail = (e: unknown): void => {
+      stream.destroy();
+      reject(e);
+    };
+    // Stays attached: a damaged archive raises several errors, and one without a listener
+    // would end the process
+    parser.on('error', fail);
+    stream.on('error', fail);
+    parser.once(parser instanceof tar.Unpack ? 'close' : 'end', () => resolve());
+    stream.pipe(parser as unknown as NodeJS.WritableStream);
+  });
+}
+
+/**
  * List the archive (nothing is written) and reject it when the entry count is excessive or the
  * data volume cannot hold the extracted size declared by the tar headers.
  */
 async function preflightArchive(backupPath: string, dataDir: string): Promise<void> {
   let count = 0;
   let bytes = 0;
+  let rejected: unknown;
   try {
-    // Only count inside the callback; node-tar resumes the entry afterwards.
-    await tar.list({
-      file: backupPath,
-      onReadEntry: (entry) => {
-        count += 1;
-        bytes += entry.size ?? 0;
-      },
+    const parser = new tar.Parser({ strict: true });
+    parser.on('entry', (entry: tar.ReadEntry) => {
+      count += 1;
+      bytes += entry.size ?? 0;
+      entry.resume();
     });
+    // Unknown and sparse entry types are skipped by node-tar without any other signal: refuse
+    parser.on('ignoredEntry', () => {
+      rejected ??= new Error('Backup archive entry type is not supported');
+    });
+    await runTarParser(parser, backupPath);
   } catch (e) {
     throw new StageError('Backup archive could not be extracted', e);
+  }
+  if (rejected !== undefined) {
+    throw new StageError('Backup archive could not be extracted', rejected);
   }
   // tar.list resolves without error on non-tar input, yielding zero entries
   if (count === 0 || count > restoreLimits.maxEntries) {
@@ -402,12 +430,28 @@ async function preflightArchive(backupPath: string, dataDir: string): Promise<vo
 async function extractToStaging(backupPath: string, staging: string): Promise<void> {
   let root: string | undefined;
   let layoutError = false;
-  await tar.extract({
-    file: backupPath,
+  let failure: unknown;
+  // Entries our filter skipped on purpose (the root directory, anything after a failure)
+  const skipped = new WeakSet<object>();
+  const unpack = new tar.Unpack({
     cwd: staging,
     strip: 1,
+    // Not strict: strict mode rejects on the first failed write but tar keeps writing, so
+    // cleanup would race with it. Instead the first problem is recorded, filter then skips
+    // every later entry, and tar settles before the restore fails (the originals are
+    // replaced afterwards, so a failed write must fail it).
+    onwarn: (_code, message: string | Error) => {
+      failure ??= message instanceof Error ? message : new Error(message);
+    },
+    preserveOwner: false,
+    // Nothing needs the times; a failing utimes (CIFS, NFS) would abort a good restore.
+    noMtime: true,
     // In extract, filter receives the pre-strip path (e.g. "data/x")
     filter: (p, entry) => {
+      if (failure !== undefined || layoutError) {
+        skipped.add(entry);
+        return false;
+      }
       // Only a trailing slash (directory entries) is dropped; '.', '..' and empty segments are
       // not normalised, matching tar's strip, which removes exactly the first path component.
       const parts = p.replace(/\/+$/, '').split('/');
@@ -420,16 +464,30 @@ async function extractToStaging(backupPath: string, staging: string): Promise<vo
         type === 'Link'
       ) {
         layoutError = true;
+        skipped.add(entry);
         return false;
       }
       if (parts.length < 2) {
         // The archive's root directory entry itself is expected; anything else is malformed
         if (type !== 'Directory') layoutError = true;
+        skipped.add(entry);
         return false;
       }
+      // Permission bits only (no setuid), and the owner always keeps access: a read-only
+      // directory must not block extraction.
+      const e = entry as { mode?: number };
+      e.mode = ((e.mode ?? 0) & 0o777) | (type === 'Directory' ? 0o700 : 0o600);
       return true;
     },
   });
+  // Unknown and sparse entry types are skipped by node-tar without any other signal: refuse
+  unpack.on('ignoredEntry', (entry: object) => {
+    if (!skipped.has(entry)) failure ??= new Error('Backup archive entry type is not supported');
+  });
+  await runTarParser(unpack, backupPath);
+  if (failure !== undefined) {
+    throw new StageError('Backup archive could not be extracted', failure);
+  }
   if (layoutError) {
     throw new StageError('Backup archive could not be extracted');
   }
@@ -515,6 +573,22 @@ function validateStagedDatabase(stagedDb: string): void {
     if (maxApplied !== null && (maxBundled === null || maxApplied > maxBundled)) {
       throw new StageError('Backup is from a newer version of Cornerstone');
     }
+    // Upgrade the staged copy now, so a failing migration leaves the original data untouched.
+    try {
+      registerSqlFunctions(v);
+      runMigrations(v);
+    } catch (e) {
+      throw new StageError('Backup database could not be upgraded', e);
+    }
+    // The swap moves the database file alone. Leave WAL mode so no -wal remains:
+    // when the checkpoint on close fails (full disk) SQLite keeps the -wal without an error.
+    try {
+      if (String(v.pragma('journal_mode = DELETE', { simple: true })).toLowerCase() !== 'delete') {
+        throw new Error('journal mode not changed');
+      }
+    } catch (e) {
+      throw new StageError('Backup database could not be upgraded', e);
+    }
   } catch (e) {
     throw e instanceof StageError
       ? e
@@ -570,7 +644,9 @@ export async function executeRestore(
       await resolveStagedDatabase(staging, dbName, archiveStem);
       validateStagedDatabase(path.join(staging, dbName));
     } catch (error) {
-      await fs.rm(staging, { recursive: true, force: true }).catch(() => {});
+      await fs
+        .rm(staging, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 })
+        .catch(() => {});
       if (error instanceof StageError) {
         throw new RestoreFailedError(error.userMessage, error.cause ?? error);
       }

@@ -4,21 +4,25 @@
  * EPIC-19: Backup and Restore Feature
  */
 
-import { jest, describe, it, expect, beforeEach, afterEach } from '@jest/globals';
+import { jest, describe, it, expect, beforeEach, afterEach, afterAll } from '@jest/globals';
 import fs, {
   writeFileSync,
   chmodSync,
   existsSync,
   mkdirSync,
+  mkdtempSync,
   readdirSync,
   readFileSync,
+  rmSync,
   statSync,
   symlinkSync,
   linkSync,
 } from 'node:fs';
 import { join, basename, dirname, resolve } from 'node:path';
+import { tmpdir } from 'node:os';
 import * as tar from 'tar';
 import { gzipSync } from 'node:zlib';
+import { randomBytes } from 'node:crypto';
 import BetterSqlite3 from 'better-sqlite3';
 import { drizzle } from 'drizzle-orm/better-sqlite3';
 import { getTasks } from 'node-cron';
@@ -27,7 +31,9 @@ import type { FastifyInstance } from 'fastify';
 import { disposableTempDir, disposableDb } from '../test-helpers/disposables.js';
 import type { DisposableTempDir, DisposableDatabase } from '../test-helpers/disposables.js';
 import type { FastifyBaseLogger } from 'fastify';
-import { listMigrationFiles } from '../db/migrate.js';
+import { fileURLToPath } from 'node:url';
+import { listMigrationFiles, runMigrations } from '../db/migrate.js';
+import { registerSqlFunctions } from '../db/sqlFunctions.js';
 import {
   BACKUP_MANIFEST_FILE,
   RESTORE_STATE_FILE,
@@ -919,8 +925,13 @@ describe('backupService', () => {
 
     it('beginRestore takes the lock on success: backups and further restores are rejected until executeRestore finishes', async () => {
       using rawDb = disposableDb(join(tempDir.path, 'test.db'));
-      // A restorable database carries a _migrations table (an empty one passes validation)
-      rawDb.exec('CREATE TABLE _migrations (name TEXT PRIMARY KEY)');
+      // A restorable database carries a _migrations table (all migrations recorded, so the upgrade run is a no-op)
+      rawDb.exec(
+        `CREATE TABLE _migrations (name TEXT PRIMARY KEY, applied_at TEXT NOT NULL DEFAULT (datetime('now')))`,
+      );
+      for (const name of listMigrationFiles()) {
+        rawDb.prepare('INSERT INTO _migrations (name) VALUES (?)').run(name);
+      }
       const db = drizzle(rawDb);
       const config = makeConfig({
         databaseUrl: join(tempDir.path, 'test.db'),
@@ -1153,7 +1164,7 @@ function makeLogger() {
 interface SchemaOptions {
   /** Create the _migrations table (default true). */
   migrations?: boolean;
-  /** Migration names recorded as applied. */
+  /** Migration names recorded as applied (default: all of listMigrationFiles()). */
   applied?: string[];
 }
 
@@ -1163,7 +1174,8 @@ function initSchema(db: BetterSqlite3.Database, items: string[], opts: SchemaOpt
     db.exec(
       `CREATE TABLE _migrations (name TEXT PRIMARY KEY, applied_at TEXT NOT NULL DEFAULT (datetime('now')))`,
     );
-    for (const name of opts.applied ?? []) {
+    // Default: every bundled migration, so the migration run on the staged copy is a no-op
+    for (const name of opts.applied ?? listMigrationFiles()) {
       db.prepare('INSERT INTO _migrations (name) VALUES (?)').run(name);
     }
   }
@@ -1204,6 +1216,103 @@ function readItems(file: string): string[] {
     db.close();
   }
 }
+
+/** Names recorded in the database's `_migrations` table, sorted. */
+function appliedMigrations(file: string): string[] {
+  const db = new BetterSqlite3(file, { readonly: true });
+  try {
+    return (
+      db.prepare('SELECT name FROM _migrations ORDER BY name').all() as { name: string }[]
+    ).map((r) => r.name);
+  } finally {
+    db.close();
+  }
+}
+
+/**
+ * A really migrated database at `file`: the bundled migration files minus the last `skipLast`
+ * (plus an `items` table with one row, so readItems works). Closed on return; `wal` leaves the
+ * file in WAL journal mode (the mode persists in the header).
+ */
+function buildMigratedDb(
+  file: string,
+  items: string[],
+  opts: { skipLast?: number; wal?: boolean } = {},
+): void {
+  const all = listMigrationFiles();
+  using migrations = disposableTempDir('cornerstone-migrations-subset-');
+  const bundled = join(dirname(fileURLToPath(import.meta.url)), '../db/migrations');
+  for (const name of all.slice(0, all.length - (opts.skipLast ?? 0))) {
+    fs.copyFileSync(join(bundled, name), join(migrations.path, name));
+  }
+  mkdirSync(dirname(file), { recursive: true });
+  const db = new BetterSqlite3(file);
+  try {
+    if (opts.wal) db.pragma('journal_mode = WAL');
+    registerSqlFunctions(db);
+    runMigrations(db, migrations.path);
+    db.exec('CREATE TABLE items (v TEXT NOT NULL)');
+    for (const v of items) db.prepare('INSERT INTO items (v) VALUES (?)').run(v);
+  } finally {
+    db.close();
+  }
+}
+
+interface RawTarEntry {
+  name: string;
+  type?: string;
+  data?: Buffer | string;
+}
+
+/** A ustar archive written by hand, for entry types `tar.create` never produces. */
+function rawTar(entries: RawTarEntry[]): Buffer {
+  const octal = (v: number, len: number): string => v.toString(8).padStart(len - 1, '0') + '\0';
+  const blocks: Buffer[] = [];
+  for (const entry of entries) {
+    const data =
+      entry.data === undefined
+        ? Buffer.alloc(0)
+        : Buffer.isBuffer(entry.data)
+          ? entry.data
+          : Buffer.from(entry.data);
+    const header = Buffer.alloc(512);
+    header.write(entry.name, 0, 100, 'utf-8');
+    header.write(octal(entry.type === '5' ? 0o755 : 0o644, 8), 100, 8, 'ascii');
+    header.write(octal(0, 8), 108, 8, 'ascii');
+    header.write(octal(0, 8), 116, 8, 'ascii');
+    header.write(octal(data.length, 12), 124, 12, 'ascii');
+    header.write(octal(1_700_000_000, 12), 136, 12, 'ascii');
+    header.write('        ', 148, 8, 'ascii');
+    header.write(entry.type ?? '0', 156, 1, 'ascii');
+    header.write('ustar\0', 257, 6, 'ascii');
+    header.write('00', 263, 2, 'ascii');
+    let sum = 0;
+    for (const byte of header) sum += byte;
+    header.write(sum.toString(8).padStart(6, '0') + '\0 ', 148, 8, 'ascii');
+    blocks.push(header);
+    if (data.length > 0) blocks.push(data, Buffer.alloc((512 - (data.length % 512)) % 512));
+  }
+  blocks.push(Buffer.alloc(1024));
+  return Buffer.concat(blocks);
+}
+
+let cachedTemplateDb: string | undefined;
+/** Path of a small valid toy database file (all migrations recorded) reused by raw archives. */
+function templateDbFile(): string {
+  if (cachedTemplateDb === undefined || !existsSync(cachedTemplateDb)) {
+    const dir = mkdtempSync(join(tmpdir(), 'cornerstone-template-db-'));
+    cachedTemplateDb = join(dir, 'template.db');
+    buildDbFile(cachedTemplateDb, ['from-archive']).close();
+  }
+  return cachedTemplateDb;
+}
+
+afterAll(() => {
+  if (cachedTemplateDb !== undefined) {
+    rmSync(dirname(cachedTemplateDb), { recursive: true, force: true });
+    cachedTemplateDb = undefined;
+  }
+});
 
 function put(root: string, rel: string, content: string | Buffer): void {
   const full = join(root, rel);
@@ -1837,27 +1946,44 @@ describe('executeRestore() in place', () => {
       expect(readdirSync(env.dataDir)).toEqual([DB_NAME]);
     });
 
-    it('accepts a backup whose applied migrations are older than the bundled ones', async () => {
+    it('accepts a backup whose applied migrations are older than the bundled ones and migrates it before the swap', async () => {
       const rawDb = seedLive(env, ['current']);
       using _db = rawDb;
-      const oldest = listMigrationFiles()[0]!;
+      const all = listMigrationFiles();
+      const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
       await buildArchive(env, V1_ARCHIVE, (root) => {
-        buildDbFile(join(root, 'data', DB_NAME), ['old'], { applied: [oldest] }).close();
+        buildMigratedDb(join(root, 'data', DB_NAME), ['old'], { skipLast: 3 });
       });
+      warn.mockClear(); // drop the fixture's own "Applied migration" lines
+      // Non-vacuous: the archived database really lacks the last three migrations
+      using extracted = disposableTempDir('cornerstone-older-extracted-');
+      await extractArchive(join(env.backupDir, V1_ARCHIVE), extracted.path);
+      expect(appliedMigrations(join(extracted.path, DB_NAME))).toEqual(all.slice(0, -3));
+      // Capture the restored database's state at the moment of exit (before the app restarts)
+      let appliedAtExit: string[] | undefined;
+      exitSpy.mockImplementation(((code?: number) => {
+        appliedAtExit = appliedMigrations(env.dbPath);
+        return code as never;
+      }) as never);
 
       await restore(drizzle(rawDb), V1_ARCHIVE);
 
-      // Guards: rejecting everything that is not exactly the newest bundled migration
+      // Guards: restoring an older database un-migrated (the app would then migrate after the swap)
       expect(exitSpy).toHaveBeenCalledWith(0);
+      expect(appliedAtExit).toEqual(all);
+      expect(warn.mock.calls.map((c) => c[0])).toEqual(
+        all.slice(-3).map((n) => `Applied migration: ${n}`),
+      );
       expect(readItems(env.dbPath)).toEqual(['old']);
+      expect(appliedMigrations(env.dbPath)).toEqual(all);
     });
 
     it('accepts a backup whose newest applied migration equals the newest bundled one', async () => {
       const rawDb = seedLive(env, ['current']);
       using _db = rawDb;
-      const newest = listMigrationFiles().at(-1)!;
+      const all = listMigrationFiles();
       await buildArchive(env, V1_ARCHIVE, (root) => {
-        buildDbFile(join(root, 'data', DB_NAME), ['same'], { applied: [newest] }).close();
+        buildDbFile(join(root, 'data', DB_NAME), ['same'], { applied: all }).close();
       });
 
       await restore(drizzle(rawDb), V1_ARCHIVE);
@@ -2244,6 +2370,268 @@ describe('executeRestore() in place', () => {
         () => chmodSync(env.dataDir, 0o755),
       );
     });
+
+    // ─── #2405 Part A: strict extraction, migrations before the swap ───────────
+
+    it('rejects a restore whose extraction write fails (ENOSPC) and keeps the originals', async () => {
+      let openSpy: jest.SpiedFunction<typeof fs.open> | undefined;
+      let injected = 0;
+      await expectPhaseAFailure(
+        async () => {
+          await buildArchive(env, V1_ARCHIVE, (root) => {
+            validDb(root);
+            put(root, 'data/photos/a.jpg', 'a photo that needs a write');
+          });
+          // Extraction opens every file inside the staging directory; make those opens fail
+          const real = fs.open.bind(fs) as (...args: unknown[]) => void;
+          openSpy = jest.spyOn(fs, 'open').mockImplementation(((...args: unknown[]) => {
+            if (String(args[0]).includes('.restore-staging-')) {
+              injected += 1;
+              const cb = args[args.length - 1] as (err: Error) => void;
+              // Real fs errors arrive asynchronously, after tar has attached its error handler
+              setImmediate(() =>
+                cb(Object.assign(new Error('ENOSPC: no space left on device'), { code: 'ENOSPC' })),
+              );
+              return;
+            }
+            real(...args);
+          }) as never);
+        },
+        'Backup archive could not be extracted',
+        () => openSpy?.mockRestore(),
+      );
+      // Non-vacuous: the failure came from the injected error, not from somewhere else
+      expect(injected).toBeGreaterThan(0);
+      // Guards: strict: false (a failed write is only a warning and the restore carries on)
+    });
+
+    it('rejects a restore whose database cannot be upgraded and says so', async () => {
+      jest.spyOn(console, 'warn').mockImplementation(() => {});
+      await expectPhaseAFailure(
+        () =>
+          buildArchive(env, V1_ARCHIVE, (root) => {
+            const file = join(root, 'data', DB_NAME);
+            buildMigratedDb(file, ['x']);
+            // The last migration's table stays, its record goes: re-running it must fail
+            const broken = new BetterSqlite3(file);
+            broken
+              .prepare('DELETE FROM _migrations WHERE name = ?')
+              .run(listMigrationFiles().at(-1)!);
+            expect(
+              broken.prepare("SELECT 1 AS x FROM sqlite_master WHERE name = 'api_tokens'").get(),
+            ).toEqual({ x: 1 });
+            broken.close();
+          }),
+        'Backup database could not be upgraded',
+      );
+      // Guards: a half-applied migration being swapped in
+    });
+
+    it('skips every later entry once a write has failed, and fails only after tar has finished', async () => {
+      let openSpy: jest.SpiedFunction<typeof fs.open> | undefined;
+      const opened: string[] = [];
+      await expectPhaseAFailure(
+        async () => {
+          await buildArchive(env, V1_ARCHIVE, (root) => {
+            validDb(root);
+            put(root, 'data/a-fails.txt', 'cannot be opened');
+            // Tar needs time to pass this entry, so the failure is recorded before the next ones
+            put(root, 'data/b-large.bin', randomBytes(6 * 1024 * 1024));
+            put(root, 'data/z-later-1.txt', 'must be skipped');
+            put(root, 'data/z-later-2.txt', 'must be skipped');
+          });
+          const real = fs.open.bind(fs) as (...args: unknown[]) => void;
+          openSpy = jest.spyOn(fs, 'open').mockImplementation(((...args: unknown[]) => {
+            const target = String(args[0]);
+            if (target.includes('.restore-staging-')) opened.push(basename(target));
+            if (target.endsWith('a-fails.txt')) {
+              const cb = args[args.length - 1] as (err: Error) => void;
+              setImmediate(() => cb(Object.assign(new Error('EIO: i/o error'), { code: 'EIO' })));
+              return;
+            }
+            real(...args);
+          }) as never);
+        },
+        'Backup archive could not be extracted',
+        () => openSpy?.mockRestore(),
+      );
+      // Non-vacuous: the failing file was really attempted
+      expect(opened).toContain('a-fails.txt');
+      // Guards: carrying on after the first problem (the entries after it are not written)
+      expect(opened.some((n) => n.startsWith('z-later'))).toBe(false);
+    });
+
+    it.each([
+      ['a sparse file', 'S'],
+      ['an unknown entry type', 'Z'],
+    ])(
+      'refuses an archive with %s, which tar skips without any other signal',
+      async (_label, type) => {
+        await expectPhaseAFailure(() => {
+          mkdirSync(env.backupDir, { recursive: true });
+          writeFileSync(
+            join(env.backupDir, V1_ARCHIVE),
+            gzipSync(
+              rawTar([
+                { name: 'data/', type: '5' },
+                { name: `data/${DB_NAME}`, data: readFileSync(templateDbFile()) },
+                { name: 'data/odd', type, data: 'x' },
+              ]),
+            ),
+          );
+        }, 'Backup archive could not be extracted');
+      },
+    );
+
+    /** Archive on disk that preflight (which reads it first) sees as valid; extraction gets `bad`. */
+    function swapAfterPreflight(bad: Buffer): { swapped: () => boolean } {
+      let done = false;
+      const real = fs.promises.statfs.bind(fs.promises);
+      jest.spyOn(fs.promises, 'statfs').mockImplementation((async (...args: unknown[]) => {
+        const result = await (real as (...a: unknown[]) => Promise<unknown>)(...args);
+        // statfs is the last step of preflight: from here on extraction reads the swapped file
+        if (!done) {
+          done = true;
+          writeFileSync(join(env.backupDir, V1_ARCHIVE), bad);
+        }
+        return result;
+      }) as never);
+      return { swapped: () => done };
+    }
+
+    it('refuses a sparse or unknown entry in extraction too, when preflight saw a valid archive', async () => {
+      let state: { swapped: () => boolean } | undefined;
+      await expectPhaseAFailure(() => {
+        mkdirSync(env.backupDir, { recursive: true });
+        const db = readFileSync(templateDbFile());
+        writeFileSync(
+          join(env.backupDir, V1_ARCHIVE),
+          gzipSync(
+            rawTar([
+              { name: 'data/', type: '5' },
+              { name: `data/${DB_NAME}`, data: db },
+            ]),
+          ),
+        );
+        state = swapAfterPreflight(
+          gzipSync(
+            rawTar([
+              { name: 'data/', type: '5' },
+              { name: `data/${DB_NAME}`, data: db },
+              { name: 'data/odd', type: 'S', data: Buffer.alloc(512) },
+            ]),
+          ),
+        );
+      }, 'Backup archive could not be extracted');
+      // Non-vacuous: extraction really read the swapped archive
+      expect(state!.swapped()).toBe(true);
+    });
+
+    it('fails with RESTORE_FAILED and no uncaught exception when the archive has many invalid headers', async () => {
+      const uncaught: unknown[] = [];
+      const record = (e: unknown): void => void uncaught.push(e);
+      process.on('uncaughtException', record);
+      process.on('unhandledRejection', record);
+      try {
+        let state: { swapped: () => boolean } | undefined;
+        await expectPhaseAFailure(() => {
+          mkdirSync(env.backupDir, { recursive: true });
+          writeFileSync(
+            join(env.backupDir, V1_ARCHIVE),
+            gzipSync(
+              rawTar([
+                { name: 'data/', type: '5' },
+                { name: `data/${DB_NAME}`, data: readFileSync(templateDbFile()) },
+              ]),
+            ),
+          );
+          // 400 blocks of non-zero bytes: every one is an invalid header (bad checksum)
+          state = swapAfterPreflight(gzipSync(Buffer.alloc(512 * 400, 0x41)));
+        }, 'Backup archive could not be extracted');
+        expect(state!.swapped()).toBe(true);
+        // Late warnings from tar must not surface after the failure
+        await new Promise((resolve) => setTimeout(resolve, 300));
+      } finally {
+        process.off('uncaughtException', record);
+        process.off('unhandledRejection', record);
+      }
+      expect(uncaught).toEqual([]);
+    });
+
+    it('refuses an archive of invalid headers already in preflight, with no uncaught exception', async () => {
+      const uncaught: unknown[] = [];
+      const record = (e: unknown): void => void uncaught.push(e);
+      process.on('uncaughtException', record);
+      process.on('unhandledRejection', record);
+      try {
+        await expectPhaseAFailure(() => {
+          mkdirSync(env.backupDir, { recursive: true });
+          writeFileSync(join(env.backupDir, V1_ARCHIVE), gzipSync(Buffer.alloc(512 * 400, 0x41)));
+        }, 'Backup archive could not be extracted');
+        await new Promise((resolve) => setTimeout(resolve, 300));
+      } finally {
+        process.off('uncaughtException', record);
+        process.off('unhandledRejection', record);
+      }
+      expect(uncaught).toEqual([]);
+    });
+
+    it('fails with "could not be upgraded" when the staged database does not leave WAL mode', async () => {
+      const real = BetterSqlite3.prototype.pragma;
+      let spy: jest.SpiedFunction<typeof BetterSqlite3.prototype.pragma> | undefined;
+      let attempted = false;
+      await expectPhaseAFailure(
+        () => {
+          return buildArchive(env, V1_ARCHIVE, (root) => validDb(root)).then(() => {
+            spy = jest.spyOn(BetterSqlite3.prototype, 'pragma').mockImplementation(function (
+              this: BetterSqlite3.Database,
+              source: string,
+              options?: unknown,
+            ) {
+              if (/journal_mode = DELETE/i.test(source)) {
+                attempted = true;
+                return 'wal';
+              }
+              return (real as (...a: unknown[]) => unknown).call(this, source, options);
+            } as never);
+          });
+        },
+        'Backup database could not be upgraded',
+        () => spy?.mockRestore(),
+      );
+      // Non-vacuous: the switch was really attempted
+      expect(attempted).toBe(true);
+    });
+
+    it('leaves no staging files when a write fails in the middle of a large archive (tar drains before cleanup)', async () => {
+      let openSpy: jest.SpiedFunction<typeof fs.open> | undefined;
+      await expectPhaseAFailure(
+        async () => {
+          await buildArchive(env, V1_ARCHIVE, (root) => {
+            validDb(root);
+            // Written first and large, so its writes are still in flight when the next open fails
+            put(root, 'data/a-large.bin', randomBytes(6 * 1024 * 1024));
+            put(root, 'data/b-fails.txt', 'this file cannot be opened');
+          });
+          const real = fs.open.bind(fs) as (...args: unknown[]) => void;
+          openSpy = jest.spyOn(fs, 'open').mockImplementation(((...args: unknown[]) => {
+            if (String(args[0]).endsWith('b-fails.txt')) {
+              const cb = args[args.length - 1] as (err: Error) => void;
+              setImmediate(() =>
+                cb(Object.assign(new Error('ENOSPC: no space left on device'), { code: 'ENOSPC' })),
+              );
+              return;
+            }
+            real(...args);
+          }) as never);
+        },
+        'Backup archive could not be extracted',
+        () => openSpy?.mockRestore(),
+      );
+      // Late writes would re-create the staging directory after it was removed
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      expect(readdirSync(env.dataDir).filter((n) => n.startsWith('.restore-staging-'))).toEqual([]);
+    });
   });
 
   it('keeps the scheduler running and the database open when the restore marker cannot be written, and reports "could not be started"', async () => {
@@ -2370,6 +2758,120 @@ describe('executeRestore() in place', () => {
         expect(preMode).toBe(0o700);
       },
     );
+
+    /** Builds a v1 archive whose tree has a read-only directory; permissions are restored for cleanup. */
+    async function buildArchiveWithModes(
+      populate: (treeRoot: string) => void,
+      lock: (treeRoot: string) => void,
+      unlock: (treeRoot: string) => void,
+    ): Promise<void> {
+      using tree = disposableTempDir('cornerstone-archive-modes-');
+      populate(tree.path);
+      lock(tree.path);
+      try {
+        mkdirSync(env.backupDir, { recursive: true });
+        await tar.create({ gzip: true, file: join(env.backupDir, V1_ARCHIVE), cwd: tree.path }, [
+          'data',
+        ]);
+      } finally {
+        unlock(tree.path);
+      }
+    }
+
+    itNonRoot(
+      'restores an archive with a read-only (0500) directory that has children',
+      async () => {
+        const rawDb = seedLive(env, ['live']);
+        using _db = rawDb;
+        await buildArchiveWithModes(
+          (root) => {
+            buildDbFile(join(root, 'data', DB_NAME), ['from-archive']).close();
+            put(root, 'data/photos/a.jpg', 'photo a');
+            put(root, 'data/photos/deep/b.jpg', 'photo b');
+          },
+          (root) => chmodSync(join(root, 'data/photos'), 0o500),
+          (root) => chmodSync(join(root, 'data/photos'), 0o700),
+        );
+        // Non-vacuous: the archive really records the read-only directory
+        const modes: Record<string, number> = {};
+        await tar.list({
+          file: join(env.backupDir, V1_ARCHIVE),
+          onReadEntry: (entry) => void (modes[entry.path] = (entry.mode ?? 0) & 0o777),
+        });
+        expect(modes['data/photos/']).toBe(0o500);
+
+        await restore(drizzle(rawDb), V1_ARCHIVE);
+
+        // Guards: strict extraction failing on the read-only directory (EACCES writing its children)
+        expect(exitSpy).toHaveBeenCalledWith(0);
+        expect(readItems(env.dbPath)).toEqual(['from-archive']);
+        expect(readFileSync(join(env.dataDir, 'photos/a.jpg'), 'utf-8')).toBe('photo a');
+        expect(readFileSync(join(env.dataDir, 'photos/deep/b.jpg'), 'utf-8')).toBe('photo b');
+        // The restored directory is owner-writable again
+        expect(statSync(join(env.dataDir, 'photos')).mode & 0o700).toBe(0o700);
+      },
+    );
+
+    itNonRoot(
+      'strips setuid and setgid bits and makes every entry owner-readable and writable',
+      async () => {
+        const rawDb = seedLive(env, ['live']);
+        using _db = rawDb;
+        await buildArchiveWithModes(
+          (root) => {
+            buildDbFile(join(root, 'data', DB_NAME), ['from-archive']).close();
+            put(root, 'data/photos/run.sh', 'echo');
+            put(root, 'data/photos/readonly.txt', 'ro');
+          },
+          (root) => {
+            chmodSync(join(root, 'data/photos/run.sh'), 0o4755);
+            chmodSync(join(root, 'data/photos/readonly.txt'), 0o400);
+            chmodSync(join(root, 'data/photos'), 0o2755);
+          },
+          () => {},
+        );
+        const modes: Record<string, number> = {};
+        await tar.list({
+          file: join(env.backupDir, V1_ARCHIVE),
+          onReadEntry: (entry) => void (modes[entry.path] = (entry.mode ?? 0) & 0o7777),
+        });
+        // Non-vacuous: the archive really carries the special bits
+        expect(modes['data/photos/run.sh']! & 0o4000).toBe(0o4000);
+        expect(modes['data/photos/']! & 0o2000).toBe(0o2000);
+
+        await restore(drizzle(rawDb), V1_ARCHIVE);
+
+        // Guards: restoring setuid/setgid (privilege escalation) or unreadable/unwritable entries
+        expect(exitSpy).toHaveBeenCalledWith(0);
+        expect(statSync(join(env.dataDir, 'photos/run.sh')).mode & 0o7777).toBe(0o755);
+        expect(statSync(join(env.dataDir, 'photos/readonly.txt')).mode & 0o7777).toBe(0o600);
+        expect(statSync(join(env.dataDir, 'photos')).mode & 0o7777).toBe(0o755);
+      },
+    );
+
+    it('leaves no -wal or -shm next to a WAL-mode backup that had to be migrated', async () => {
+      const rawDb = seedLive(env, ['live']);
+      using _db = rawDb;
+      jest.spyOn(console, 'warn').mockImplementation(() => {});
+      await buildArchive(env, V1_ARCHIVE, (root) => {
+        buildMigratedDb(join(root, 'data', DB_NAME), ['old-wal'], { skipLast: 2, wal: true });
+      });
+      // Non-vacuous: the archived database is in WAL mode, so opening it creates sidecars
+      using extracted = disposableTempDir('cornerstone-wal-extracted-');
+      await extractArchive(join(env.backupDir, V1_ARCHIVE), extracted.path);
+      const probe = new BetterSqlite3(join(extracted.path, DB_NAME));
+      expect(probe.pragma('journal_mode', { simple: true })).toBe('wal');
+      probe.close();
+
+      await restore(drizzle(rawDb), V1_ARCHIVE);
+
+      // Guards: a sidecar of the staged copy (opened for the migration run) surviving into the data dir
+      expect(exitSpy).toHaveBeenCalledWith(0);
+      // Checked before any read below: opening a WAL database itself creates sidecars
+      expect(readdirSync(env.dataDir)).toEqual([DB_NAME]);
+      expect(readItems(env.dbPath)).toEqual(['old-wal']);
+      expect(appliedMigrations(env.dbPath)).toEqual(listMigrationFiles());
+    });
   });
 
   // ─── Scenarios 11-13: Phase B rollback, end to end ─────────────────────────
