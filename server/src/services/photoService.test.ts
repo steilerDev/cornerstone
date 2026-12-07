@@ -1379,7 +1379,7 @@ describe('photoService', () => {
     it('returns null for original when photo directory does not exist', async () => {
       const result = await photoService.getPhotoFilePath(
         tempStoragePath,
-        'no-such-photo',
+        'bbbbbbb0-0000-4000-8000-000000000000',
         'original',
       );
       expect(result).toBeNull();
@@ -1388,14 +1388,14 @@ describe('photoService', () => {
     it('returns null for thumbnail when photo directory does not exist', async () => {
       const result = await photoService.getPhotoFilePath(
         tempStoragePath,
-        'no-such-photo',
+        'bbbbbbb0-0000-4000-8000-000000000000',
         'thumbnail',
       );
       expect(result).toBeNull();
     });
 
     it('returns the original file path when the file exists', async () => {
-      const photoId = 'filepath-test';
+      const photoId = 'bbbbbbb1-0000-4000-8000-000000000001';
       const photoDir = join(tempStoragePath, photoId);
       mkdirSync(photoDir, { recursive: true });
       const originalPath = join(photoDir, 'original.jpg');
@@ -1406,7 +1406,7 @@ describe('photoService', () => {
     });
 
     it('returns the thumbnail file path when the file exists', async () => {
-      const photoId = 'filepath-thumb-test';
+      const photoId = 'bbbbbbb2-0000-4000-8000-000000000002';
       const photoDir = join(tempStoragePath, photoId);
       mkdirSync(photoDir, { recursive: true });
       const thumbnailPath = join(photoDir, 'thumbnail.webp');
@@ -1417,7 +1417,7 @@ describe('photoService', () => {
     });
 
     it('returns null for original when directory exists but no original.* file', async () => {
-      const photoId = 'filepath-nofile';
+      const photoId = 'bbbbbbb3-0000-4000-8000-000000000003';
       const photoDir = join(tempStoragePath, photoId);
       mkdirSync(photoDir, { recursive: true });
       // Create thumbnail but not original
@@ -1428,7 +1428,7 @@ describe('photoService', () => {
     });
 
     it('returns null for thumbnail when directory exists but no thumbnail.webp', async () => {
-      const photoId = 'filepath-nothumb';
+      const photoId = 'bbbbbbb4-0000-4000-8000-000000000004';
       const photoDir = join(tempStoragePath, photoId);
       mkdirSync(photoDir, { recursive: true });
       // Create original but not thumbnail
@@ -1439,7 +1439,7 @@ describe('photoService', () => {
     });
 
     it('finds original.jpg extension', async () => {
-      const photoId = 'filepath-ext-jpg';
+      const photoId = 'bbbbbbb5-0000-4000-8000-000000000005';
       const photoDir = join(tempStoragePath, photoId);
       mkdirSync(photoDir, { recursive: true });
       writeFileSync(join(photoDir, 'original.jpg'), 'jpeg');
@@ -1449,7 +1449,7 @@ describe('photoService', () => {
     });
 
     it('finds original.png extension', async () => {
-      const photoId = 'filepath-ext-png';
+      const photoId = 'bbbbbbb6-0000-4000-8000-000000000006';
       const photoDir = join(tempStoragePath, photoId);
       mkdirSync(photoDir, { recursive: true });
       writeFileSync(join(photoDir, 'original.png'), 'png');
@@ -1457,6 +1457,29 @@ describe('photoService', () => {
       const result = await photoService.getPhotoFilePath(tempStoragePath, photoId, 'original');
       expect(result).toContain('original.png');
     });
+
+    it.each([
+      ['a word', 'filepath-test'],
+      ['an upper-case UUID', 'BBBBBBB1-0000-4000-8000-000000000001'],
+      ['a relative path', '../outside'],
+      ['a path inside a UUID-like prefix', 'bbbbbbb1-0000-4000-8000-000000000001/../x'],
+      ['an empty id', ''],
+      ['a dot', '.'],
+    ])(
+      'returns null for %s, even when a directory of that name holds the file',
+      async (_label, id) => {
+        // Non-vacuous: the file is really there for every id that can be made into a directory
+        mkdirSync(join(tempStoragePath, 'outside'), { recursive: true });
+        writeFileSync(join(tempStoragePath, 'outside', 'original.jpg'), 'outside the photo area');
+        for (const name of ['filepath-test', 'BBBBBBB1-0000-4000-8000-000000000001']) {
+          mkdirSync(join(tempStoragePath, name), { recursive: true });
+          writeFileSync(join(tempStoragePath, name, 'original.jpg'), 'x');
+        }
+
+        expect(await photoService.getPhotoFilePath(tempStoragePath, id, 'original')).toBeNull();
+        expect(await photoService.getPhotoFilePath(tempStoragePath, id, 'thumbnail')).toBeNull();
+      },
+    );
   });
 
   describe('buildPhotoAssetUrls()', () => {

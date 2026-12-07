@@ -39,6 +39,11 @@ class PatchedDatabase extends RealDatabase {
 }
 
 jest.unstable_mockModule('better-sqlite3', () => ({ default: PatchedDatabase }));
+// The check of an uploaded database runs in a child process that does not exist under ts-jest:
+// the in-process stand-in runs the same check, here on top of the patched library
+jest.unstable_mockModule('./backupCheckRunner.js', async () =>
+  (await import('../test-helpers/inProcessCheckRunner.js')).inProcessCheckRunner(),
+);
 
 const { prepareBackupDatabase } = await import('./backupDatabase.js');
 const { ArchiveRejection } = await import('./backupArchive.js');

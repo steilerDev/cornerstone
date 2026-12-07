@@ -71,6 +71,7 @@ import searchRoutes from './routes/search.js';
 import attentionRoutes from './routes/attention.js';
 import homeRoutes from './routes/home.js';
 import * as backupService from './services/backupService.js';
+import { killAllBackupChecks } from './services/backupCheckRunner.js';
 import * as photoService from './services/photoService.js';
 import * as draftCleanupService from './services/draftCleanupService.js';
 import { hashPassword, verifyPassword } from './services/userService.js';
@@ -309,6 +310,7 @@ export async function buildApp(): Promise<FastifyInstance> {
   // Stop schedulers on shutdown
   app.addHook('onClose', () => {
     backupService.stopScheduler();
+    killAllBackupChecks();
     draftCleanupService.stopScheduler();
   });
 

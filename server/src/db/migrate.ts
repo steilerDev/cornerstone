@@ -20,8 +20,10 @@ export function listMigrationFiles(customMigrationsDir?: string): string[] {
 export function runMigrations(
   db: Database.Database,
   customMigrationsDir?: string,
-  options: { quiet?: boolean } = {},
+  options: { quiet?: boolean; only?: ReadonlySet<string> } = {},
 ): void {
+  // WARNING: the exact text of this statement, indentation included, must never change:
+  // uploaded backups are compared with the schema it produces (ADR-042).
   db.exec(`
     CREATE TABLE IF NOT EXISTS _migrations (
       name TEXT PRIMARY KEY,
@@ -46,6 +48,8 @@ export function runMigrations(
 
   for (const file of files) {
     if (applied.has(file)) continue;
+    // `only` limits the run to these files (a reference schema at a given migration level)
+    if (options.only && !options.only.has(file)) continue;
     const sql = readFileSync(join(migrationsDir, file), 'utf-8');
 
     {

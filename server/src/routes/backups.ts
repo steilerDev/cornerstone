@@ -352,6 +352,7 @@ export default async function backupRoutes(fastify: FastifyInstance) {
             contentLength:
               declared !== undefined && /^\d+$/.test(declared) ? Number(declared) : null,
             isClosed: () => raw.socket === null || raw.socket.destroyed,
+            log: (message) => request.log.warn({ userId: request.user?.id }, message),
           });
         } catch (error) {
           if (error instanceof UploadAbortedError) {

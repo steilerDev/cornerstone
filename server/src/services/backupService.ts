@@ -8,7 +8,7 @@
  */
 
 import path from 'node:path';
-import { constants as fsConstants, createReadStream, promises as fs } from 'node:fs';
+import { constants as fsConstants, promises as fs } from 'node:fs';
 import type { FileHandle } from 'node:fs/promises';
 import * as tar from 'tar';
 import cron, { type ScheduledTask } from 'node-cron';
@@ -33,6 +33,7 @@ import {
   parseManifest,
 } from './backupArchive.js';
 import { prepareBackupDatabase, stripSnapshot } from './backupDatabase.js';
+import { runUntrustedDatabaseCheck } from './backupCheckRunner.js';
 import { UPLOAD_TMP_PREFIX } from './backupUploadService.js';
 import {
   BACKUP_MANIFEST_FILE,
@@ -355,7 +356,7 @@ export async function openBackup(backupDir: string, filename: string): Promise<O
     );
   } catch (error) {
     const code = (error as { code?: string }).code;
-    if (code === 'ENOENT' || code === 'ELOOP' || code === 'ENOTDIR') {
+    if (code === 'ENOENT' || code === 'ELOOP') {
       throw new BackupNotFoundError();
     }
     throw error;
@@ -418,13 +419,12 @@ export async function beginRestore(config: AppConfig, filename: string): Promise
     throw new BackupInProgressError();
   }
 
-  const backupPath = path.join(config.backupDir, filename);
+  // The same checks as a download: no symbolic link, a regular file, readable
   try {
-    await fs.access(backupPath, fs.constants.R_OK);
+    const { handle } = await openBackup(config.backupDir, filename);
+    await handle.close().catch(() => {});
   } catch (error) {
-    if ((error as unknown as { code: string }).code === 'ENOENT') {
-      throw new BackupNotFoundError();
-    }
+    if (error instanceof BackupNotFoundError) throw error;
     throw new RestoreFailedError('Backup archive could not be read', error);
   }
 
@@ -477,17 +477,20 @@ export const restoreLimits = {
  */
 async function runTarParser(parser: tar.Parser, file: string): Promise<void> {
   await new Promise<void>((resolve, reject) => {
-    const stream = createReadStream(file);
-    const fail = (e: unknown): void => {
-      stream.destroy();
-      reject(e);
-    };
-    // Stays attached: a damaged archive raises several errors, and one without a listener
-    // would end the process
-    parser.on('error', fail);
-    stream.on('error', fail);
-    parser.once(parser instanceof tar.Unpack ? 'close' : 'end', () => resolve());
-    stream.pipe(parser as unknown as NodeJS.WritableStream);
+    // Opened without following links (checked again here: the file may change after beginRestore)
+    fs.open(file, fsConstants.O_RDONLY | fsConstants.O_NOFOLLOW).then((handle) => {
+      const stream = handle.createReadStream();
+      const fail = (e: unknown): void => {
+        stream.destroy();
+        reject(e);
+      };
+      // Stays attached: a damaged archive raises several errors, and one without a listener
+      // would end the process
+      parser.on('error', fail);
+      stream.on('error', fail);
+      parser.once(parser instanceof tar.Unpack ? 'close' : 'end', () => resolve());
+      stream.pipe(parser as unknown as NodeJS.WritableStream);
+    }, reject);
   });
 }
 
@@ -528,7 +531,12 @@ async function preflightArchive(backupPath: string, dataDir: string): Promise<vo
     throw new StageError('Backup archive could not be extracted');
   }
   const required = bytes + count * PER_ENTRY_OVERHEAD_BYTES + restoreLimits.freeSpaceMarginBytes;
-  const { bavail, bsize, blocks } = await fs.statfs(dataDir);
+  const { bavail, bsize, blocks, ffree, files } = await fs.statfs(dataDir);
+  // Every entry needs an inode, and the rest of the system needs some too: keep a margin of
+  // the larger of 1000 and 5% of all. A file system that reports none (0) cannot be checked.
+  if (ffree > 0 && count + Math.max(1000, Math.floor(files * 0.05)) > ffree) {
+    throw new StageError('Not enough free disk space to restore this backup');
+  }
   // A file system that reports no blocks (some network mounts) cannot be checked
   if (blocks > 0 && required > bavail * bsize) {
     throw new StageError('Not enough free disk space to restore this backup');
@@ -575,10 +583,10 @@ async function extractToStaging(backupPath: string, staging: string): Promise<vo
         skipped.add(entry);
         return false;
       }
-      // Permission bits only (no setuid), and the owner always keeps access: a read-only
-      // directory must not block extraction.
+      // Owner-only, whatever the archive says (group and other bits, setuid): the data
+      // directory is the app's alone, and a read-only directory must not block extraction.
       const e = entry as { mode?: number };
-      e.mode = ((e.mode ?? 0) & 0o777) | (type === 'Directory' ? 0o700 : 0o600);
+      e.mode = type === 'Directory' ? 0o700 : 0o600;
       return true;
     },
   });
@@ -598,6 +606,9 @@ async function extractToStaging(backupPath: string, staging: string): Promise<vo
 /** Map a database or manifest refusal to the path-free restore message. */
 function toStageError(e: unknown): StageError {
   if (e instanceof StageError) return e;
+  // The check could not run at all (e.g. the compiled script is missing): its own fixed
+  // message, not "integrity check", so the log says what happened
+  if (e instanceof BackupFailedError) return new StageError(e.message, e);
   if (isDiskFullError(e) || isDiskFullError((e as { cause?: unknown } | null)?.cause)) {
     return new StageError('Not enough free disk space to restore this backup', e);
   }
@@ -713,7 +724,14 @@ export async function executeRestore(
 
       await resolveStagedDatabase(staging, dbName, archiveStem, untrusted);
       try {
-        prepareBackupDatabase(path.join(staging, dbName), { untrusted });
+        const stagedDb = path.join(staging, dbName);
+        if (untrusted) {
+          // An uploaded database is checked in a child process with a time and memory limit,
+          // here in Phase A before the marker: startup recovery never starts it
+          await runUntrustedDatabaseCheck(stagedDb, { log: (message) => logger.warn(message) });
+        } else {
+          prepareBackupDatabase(stagedDb, { untrusted: false });
+        }
       } catch (e) {
         throw toStageError(e);
       }

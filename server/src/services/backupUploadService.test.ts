@@ -24,16 +24,19 @@ import {
   PHOTO_ID,
   SNAPSHOT_NAME,
 } from '../test-helpers/backupArchives.js';
-import {
-  send,
-  startSend,
-  startServiceServer,
-  waitFor,
-  type ServiceServer,
-} from '../test-helpers/uploadHarness.js';
+import type { ServiceServer } from '../test-helpers/uploadHarness.js';
 import type { AppConfig } from '../plugins/config.js';
-import { listBackups } from './backupService.js';
-import { isUploadInProgress, uploadLimits, UPLOAD_TMP_PREFIX } from './backupUploadService.js';
+
+// The service's check runs in a child process that does not exist under ts-jest: use the
+// in-process stand-in (the runner itself has its own tests with stub scripts)
+jest.unstable_mockModule('./backupCheckRunner.js', async () =>
+  (await import('../test-helpers/inProcessCheckRunner.js')).inProcessCheckRunner(),
+);
+const { send, startSend, startServiceServer, waitFor } =
+  await import('../test-helpers/uploadHarness.js');
+const { listBackups } = await import('./backupService.js');
+const { isUploadInProgress, uploadLimits, UPLOAD_TMP_PREFIX } =
+  await import('./backupUploadService.js');
 
 const DEFAULT_LIMITS = { ...uploadLimits };
 
@@ -423,15 +426,46 @@ describe('refusals that are not a Cornerstone backup (BACKUP_INVALID)', () => {
     await expectRefusal(backupArchive({ database }), 'BACKUP_INVALID');
   });
 
-  it('accepts a database with crafted triggers and views (they are removed when it is restored)', async () => {
-    const database = migratedDatabase((db) =>
-      db.exec(
-        `CREATE TRIGGER evil AFTER INSERT ON users BEGIN SELECT 1; END; CREATE VIEW evil_view AS SELECT 1 AS x;`,
-      ),
-    );
-    const result = await send(server.port, { body: backupArchive({ database }) });
-    expect(result.status).toBe(201);
+  it.each(['TRIGGER', 'VIEW'])(
+    'a database with an object whose stored type is %s',
+    async (type) => {
+      const database = migratedDatabase((db) => {
+        db.exec(
+          type === 'TRIGGER'
+            ? `CREATE TRIGGER evil AFTER INSERT ON users BEGIN SELECT 1; END`
+            : `CREATE VIEW evil AS SELECT 1 AS x`,
+        );
+        db.unsafeMode(true);
+        db.pragma('writable_schema = ON');
+        db.prepare(`UPDATE sqlite_master SET type = ? WHERE name = 'evil'`).run(type);
+        db.pragma('writable_schema = OFF');
+      });
+      await expectRefusal(backupArchive({ database }), 'BACKUP_INVALID');
+    },
+  );
+
+  it('a database whose sessions table has the stored type TABLE', async () => {
+    const database = migratedDatabase((db) => {
+      db.unsafeMode(true);
+      db.pragma('writable_schema = ON');
+      db.prepare(`UPDATE sqlite_master SET type = 'TABLE' WHERE name = 'sessions'`).run();
+      db.pragma('writable_schema = OFF');
+    });
+    await expectRefusal(backupArchive({ database }), 'BACKUP_INVALID');
   });
+
+  it.each([
+    ['a trigger', `CREATE TRIGGER evil AFTER INSERT ON users BEGIN SELECT 1; END`],
+    ['a view', `CREATE VIEW evil_view AS SELECT 1 AS x`],
+    ['a table', `CREATE TABLE evil_table (x TEXT)`],
+    ['an index', `CREATE INDEX evil_index ON users (display_name)`],
+  ])(
+    'a database with an extra %s (nothing is dropped any more: it is refused)',
+    async (_label, sql) => {
+      const database = migratedDatabase((db) => db.exec(sql));
+      await expectRefusal(backupArchive({ database }), 'BACKUP_INVALID');
+    },
+  );
 });
 
 describe('refusals of damaged files (BACKUP_DAMAGED)', () => {
@@ -773,6 +807,177 @@ describe('limits', () => {
   it('refuses a manifest that is too large', async () => {
     uploadLimits.maxManifestBytes = 10;
     await expectRefusal(validArchive, 'BACKUP_INVALID');
+  });
+});
+
+describe('snapshot entries (F2)', () => {
+  const snapshotName = (i: number): string =>
+    `cornerstone-backup-2026-03-22T0200${String(i).padStart(2, '0')}Z.db`;
+
+  it('refuses more than 16 snapshot-named entries', async () => {
+    const extra = Array.from({ length: 16 }, (_, i) => ({
+      name: `data/${snapshotName(i + 1)}`,
+      data: 'x',
+    }));
+    // The valid one makes 17
+    await expectRefusal(backupArchive({ extra }), 'BACKUP_INVALID');
+  });
+
+  it('accepts exactly 16 snapshot-named entries', async () => {
+    const extra = Array.from({ length: 15 }, (_, i) => ({
+      name: `data/${snapshotName(i + 1)}`,
+      data: 'x',
+    }));
+    const result = await send(server.port, { body: backupArchive({ extra }) });
+    expect(result.status).toBe(201);
+  });
+
+  it('refuses many empty snapshot entries quickly, creating nothing', async () => {
+    const extra = Array.from({ length: 2000 }, (_, i) => ({
+      name: `data/cornerstone-backup-e${i}.db`,
+    }));
+    const started = Date.now();
+    await expectRefusal(backupArchive({ extra }), 'BACKUP_INVALID');
+    expect(Date.now() - started).toBeLessThan(5000);
+  });
+
+  it('creates no file for a snapshot of size zero', async () => {
+    // Send the archive up to its gzip trailer and wait: the temp directory is visible meanwhile
+    const body = gzip(
+      tarBytes([
+        { name: 'data/', type: '5' },
+        { name: 'data/cornerstone-backup-2026-01-01T000000Z.db' },
+        { name: 'data/cornerstone-backup-2026-01-02T000000Z.db' },
+        { name: 'data/cornerstone-backup-2026-01-03T000000Z.db' },
+      ]),
+    );
+    const sending = startSend(server.port, { body, stallAfter: body.length - 8 });
+    await sending.written;
+    await waitFor(() => readdirSync(backupDir).some((n) => n.startsWith(UPLOAD_TMP_PREFIX)));
+    // Give the parser time to see the entries
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    const tmp = readdirSync(backupDir).find((n) => n.startsWith(UPLOAD_TMP_PREFIX))!;
+    expect(readdirSync(join(backupDir, tmp))).toEqual(['archive.tar.gz']);
+    sending.req.destroy();
+    await waitFor(() => !isUploadInProgress());
+  });
+
+  it('refuses an archive whose only database is a snapshot of size zero', async () => {
+    const body = gzip(
+      tarBytes([
+        { name: 'data/', type: '5' },
+        { name: 'data/cornerstone-backup-2026-01-01T000000Z.db' },
+      ]),
+    );
+    await expectRefusal(body, 'BACKUP_INVALID');
+  });
+
+  it('uses the real database when empty snapshots sit next to it', async () => {
+    const body = backupArchive({
+      extra: [
+        { name: 'data/cornerstone-backup-2020-01-01T000000Z.db' },
+        { name: 'data/cornerstone-backup-2020-01-02T000000Z.db' },
+      ],
+    });
+    const result = await send(server.port, { body });
+    expect(result.status).toBe(201);
+  });
+});
+
+describe('a client that trickles (F5, sliding window)', () => {
+  /** An archive that gzip cannot shrink, so there is a body worth bursting. */
+  const bigArchive = (): Buffer =>
+    backupArchive({
+      extra: [
+        { name: 'data/photos/', type: '5' },
+        { name: 'data/photos/noise.bin', data: randomBytes(900_000) },
+      ],
+    });
+
+  function fastLimits(overrides: Partial<typeof uploadLimits> = {}): void {
+    Object.assign(uploadLimits, {
+      rateGraceMs: 300,
+      rateWindowMs: 400,
+      rateCheckIntervalMs: 50,
+      minBytesPerWindow: 100_000,
+      ...overrides,
+    });
+  }
+
+  it('is aborted when a window brings fewer bytes than the minimum, and the lock is freed', async () => {
+    fastLimits();
+    const body = bigArchive();
+    const sending = startSend(server.port, { body, stallAfter: 1000 });
+    await sending.written;
+    // About 13 KB per window: under the minimum, and always some data, so the idle timeout is quiet
+    const trickle = setInterval(() => {
+      if (!sending.req.destroyed) sending.req.write(Buffer.alloc(1024, 1));
+    }, 30);
+    try {
+      await waitFor(() => !isUploadInProgress(), 10_000);
+    } finally {
+      clearInterval(trickle);
+      sending.req.destroy();
+    }
+    expect(dirListing()).toEqual([]);
+    Object.assign(uploadLimits, DEFAULT_LIMITS);
+    const next = await send(server.port, { body: validArchive });
+    expect(next.status).toBe(201);
+  });
+
+  it('is aborted after a fast start followed by a trickle (a good average does not hide it)', async () => {
+    fastLimits();
+    const body = bigArchive();
+    // 500 KB in one go: 1000 bytes per millisecond at the start, an excellent average
+    const sending = startSend(server.port, { body, stallAfter: 500_000 });
+    await sending.written;
+    const started = Date.now();
+    const trickle = setInterval(() => {
+      if (!sending.req.destroyed) sending.req.write(Buffer.alloc(512, 1));
+    }, 30);
+    try {
+      await waitFor(() => !isUploadInProgress(), 10_000);
+    } finally {
+      clearInterval(trickle);
+      sending.req.destroy();
+    }
+    // Over the whole upload the average is far above the minimum per window...
+    expect(500_000 / ((Date.now() - started) / 400)).toBeGreaterThan(100_000);
+    // ...and the upload still went
+    expect(dirListing()).toEqual([]);
+  });
+
+  it('does not abort within the grace period, however slow', async () => {
+    fastLimits({ rateGraceMs: 60_000, minBytesPerWindow: 1_000_000_000 });
+    const result = await send(server.port, { body: validArchive });
+    expect(result.status).toBe(201);
+  });
+
+  it('does not abort a client that brings enough in every window after the grace period', async () => {
+    fastLimits({ rateGraceMs: 50, rateWindowMs: 200, minBytesPerWindow: 1000 });
+    const body = bigArchive();
+    const sending = startSend(server.port, { body, stallAfter: 1000 });
+    await sending.written;
+    const chunk = 60_000;
+    for (let at = 1000; at < body.length; at += chunk) {
+      await new Promise((resolve) => setTimeout(resolve, 30));
+      sending.req.write(body.subarray(at, Math.min(body.length, at + chunk)));
+    }
+    sending.req.end();
+    const result = await sending.result;
+    expect(result.status).toBe(201);
+  });
+
+  it('survives a pause shorter than the window', async () => {
+    fastLimits({ rateGraceMs: 50, rateWindowMs: 600, minBytesPerWindow: 50_000 });
+    const body = bigArchive();
+    const sending = startSend(server.port, { body, stallAfter: 300_000 });
+    await sending.written;
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    sending.req.write(body.subarray(300_000));
+    sending.req.end();
+    const result = await sending.result;
+    expect(result.status).toBe(201);
   });
 });
 

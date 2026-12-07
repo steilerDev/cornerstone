@@ -92,12 +92,20 @@ function assertDiaryPhotoUploadTarget(
 
 // No JSON schema for upload — multipart body parsed via request.file()
 
+/** Photo ids become directory names on disk: only the exact UUID form is accepted. */
+const photoIdParamSchema = {
+  type: 'string',
+  minLength: 36,
+  maxLength: 36,
+  pattern: '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$',
+} as const;
+
 const getPhotoFileSchema = {
   params: {
     type: 'object',
     required: ['id'],
     properties: {
-      id: { type: 'string' },
+      id: photoIdParamSchema,
     },
   },
   querystring: {
@@ -189,12 +197,7 @@ const getPhotoSchema = {
     type: 'object',
     required: ['id'],
     properties: {
-      id: {
-        type: 'string',
-        minLength: 36,
-        maxLength: 36,
-        pattern: '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$',
-      },
+      id: photoIdParamSchema,
     },
   },
 };
@@ -204,7 +207,7 @@ const getPhotoThumbnailSchema = {
     type: 'object',
     required: ['id'],
     properties: {
-      id: { type: 'string' },
+      id: photoIdParamSchema,
     },
   },
   querystring: {

@@ -30,7 +30,6 @@ import * as apiTokenService from '../services/apiTokenService.js';
 import { disposableTempDir } from '../test-helpers/disposables.js';
 import type { DisposableTempDir } from '../test-helpers/disposables.js';
 import { backupArchive, backupEntries, gzip, tarBytes } from '../test-helpers/backupArchives.js';
-import { startSend, waitFor } from '../test-helpers/uploadHarness.js';
 
 // Route the app's logger into a captured stream (set `logStream` before buildApp())
 let logStream: Writable | null = null;
@@ -43,6 +42,12 @@ jest.unstable_mockModule('fastify', () => ({
     return realFastify.default({ ...opts, logger } as FastifyServerOptions);
   },
 }));
+// The check of an uploaded database runs in a child process that does not exist under ts-jest:
+// the in-process stand-in runs the same check (the runner has its own tests)
+jest.unstable_mockModule('../services/backupCheckRunner.js', async () =>
+  (await import('../test-helpers/inProcessCheckRunner.js')).inProcessCheckRunner(),
+);
+const { startSend, waitFor } = await import('../test-helpers/uploadHarness.js');
 const { buildApp } = await import('../app.js');
 const { isUploadInProgress, uploadLimits } = await import('../services/backupUploadService.js');
 
@@ -767,6 +772,29 @@ describe('backup download and upload routes (#2405)', () => {
       } finally {
         restored.close();
       }
+    });
+
+    it('answers 404 when the name to restore is a symbolic link, and takes no lock', async () => {
+      await start();
+      writeFileSync(join(backups.path, 'outside.tar.gz'), gzip(tarBytes(backupEntries())));
+      symlinkSync(join(backups.path, 'outside.tar.gz'), join(backupDir, LOCAL));
+      const exit = jest.spyOn(process, 'exit').mockImplementation((() => undefined) as never);
+
+      const res = await request('POST', `/api/backups/${LOCAL}/restore`, { headers: asAdmin() });
+
+      expect(res.status).toBe(404);
+      expect(res.json().error?.code).toBe('BACKUP_NOT_FOUND');
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      expect(exit).not.toHaveBeenCalled();
+      // The operation lock is free: a backup can be made at once
+      expect((await request('POST', '/api/backups', { headers: asAdmin() })).status).toBe(201);
+    });
+
+    it('answers 404 when the name to restore is a directory', async () => {
+      await start();
+      mkdirSync(join(backupDir, LOCAL));
+      const res = await request('POST', `/api/backups/${LOCAL}/restore`, { headers: asAdmin() });
+      expect(res.status).toBe(404);
     });
 
     it('deletes an uploaded backup like a local one', async () => {

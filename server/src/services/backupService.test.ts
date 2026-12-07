@@ -46,12 +46,18 @@ import {
 import {
   backupArchive,
   gzip,
+  forgedIndexDatabase,
   migratedDatabase,
   tarBytes,
   PHOTO_ID,
   SNAPSHOT_NAME,
 } from '../test-helpers/backupArchives.js';
-import {
+// The check of an uploaded database runs in a child process that does not exist under ts-jest:
+// the in-process stand-in runs the same check (the runner has its own tests)
+jest.unstable_mockModule('./backupCheckRunner.js', async () =>
+  (await import('../test-helpers/inProcessCheckRunner.js')).inProcessCheckRunner(),
+);
+const {
   generateBackupFilename,
   parseBackupFilename,
   validateBackupFilename,
@@ -69,7 +75,7 @@ import {
   RESTORE_MAX_ENTRIES,
   RESTORE_FREE_SPACE_MARGIN_BYTES,
   PER_ENTRY_OVERHEAD_BYTES,
-} from './backupService.js';
+} = await import('./backupService.js');
 
 import type { AppConfig } from '../plugins/config.js';
 
@@ -620,16 +626,24 @@ describe('backupService', () => {
       });
     });
 
-    it('beginRestore throws RESTORE_FAILED when the backup path cannot be stat-ed for a reason other than ENOENT', async () => {
+    it('beginRestore throws RESTORE_FAILED when the backup cannot be opened for a reason other than "not there" (EIO)', async () => {
       const config = makeConfig({
         databaseUrl: join(tempDir.path, 'test.db'),
-        backupDir: pathUnderRegularFile(),
+        backupDir: backupTempDir.path,
       });
+      writeFileSync(join(backupTempDir.path, 'cornerstone-backup-2026-01-15T020000Z.tar.gz'), 'x');
+      jest
+        .spyOn(fs.promises, 'open')
+        .mockRejectedValue(
+          Object.assign(new Error(`EIO at ${backupTempDir.path}`), { code: 'EIO' }),
+        );
 
       const failure = await beginRestore(
         config,
         'cornerstone-backup-2026-01-15T020000Z.tar.gz',
       ).catch((e: unknown) => e);
+      jest.restoreAllMocks();
+
       expect(failure).toMatchObject({ name: 'RestoreFailedError' });
       expectSanitizedFailure(
         failure,
@@ -645,6 +659,59 @@ describe('backupService', () => {
           makeConfig({ databaseUrl: join(tempDir.path, 'test.db'), backupDir: backupTempDir.path }),
         ),
       ).resolves.toMatchObject({ filename: expect.stringMatching(/\.tar\.gz$/) });
+    });
+
+    it('beginRestore throws RESTORE_FAILED when the backup directory is not a directory (ENOTDIR)', async () => {
+      const config = makeConfig({
+        databaseUrl: join(tempDir.path, 'test.db'),
+        backupDir: pathUnderRegularFile(),
+      });
+
+      const failure = await beginRestore(
+        config,
+        'cornerstone-backup-2026-01-15T020000Z.tar.gz',
+      ).catch((e: unknown) => e);
+
+      expectSanitizedFailure(
+        failure,
+        { code: 'RESTORE_FAILED', message: 'Backup archive could not be read' },
+        [config.backupDir, backupTempDir.path],
+      );
+      // The lock was never taken
+      using rawDb = disposableDb(join(tempDir.path, 'test.db'));
+      await expect(
+        createBackup(
+          drizzle(rawDb),
+          makeConfig({ databaseUrl: join(tempDir.path, 'test.db'), backupDir: backupTempDir.path }),
+        ),
+      ).resolves.toMatchObject({ filename: expect.stringMatching(/\.tar\.gz$/) });
+    });
+
+    it('beginRestore answers "not found" for a symbolic link and a directory with a backup name, taking no lock', async () => {
+      const config = makeConfig({
+        databaseUrl: join(tempDir.path, 'test.db'),
+        backupDir: backupTempDir.path,
+      });
+      writeFileSync(join(backupTempDir.path, 'real.tar.gz'), 'x');
+      symlinkSync(
+        join(backupTempDir.path, 'real.tar.gz'),
+        join(backupTempDir.path, 'cornerstone-backup-2026-01-15T020000Z.tar.gz'),
+      );
+      mkdirSync(join(backupTempDir.path, 'cornerstone-backup-2026-01-16T020000Z.tar.gz'));
+
+      for (const name of [
+        'cornerstone-backup-2026-01-15T020000Z.tar.gz',
+        'cornerstone-backup-2026-01-16T020000Z.tar.gz',
+      ]) {
+        await expect(beginRestore(config, name)).rejects.toMatchObject({
+          code: 'BACKUP_NOT_FOUND',
+          statusCode: 404,
+        });
+      }
+      using rawDb = disposableDb(join(tempDir.path, 'test.db'));
+      await expect(createBackup(drizzle(rawDb), config)).resolves.toMatchObject({
+        source: 'local',
+      });
     });
 
     // chmod cannot make a file unreadable for root, so this case only runs unprivileged
@@ -2350,6 +2417,63 @@ describe('executeRestore() in place', () => {
       // (each lowers `required` below available, so the restore would go ahead and exit)
     });
 
+    describe('inodes (F2)', () => {
+      const archive = (): Promise<{ count: number; bytes: number }> =>
+        buildArchive(env, V1_ARCHIVE, (root) => {
+          validDb(root);
+          put(root, 'data/photos/a.jpg', 'a');
+          put(root, 'data/photos/b.jpg', 'b');
+        }).then(() => archiveTotals(join(env.backupDir, V1_ARCHIVE)));
+
+      /** Room in bytes; `files` is the volume's inode total, from which the margin is derived. */
+      const volume = (ffree: number, files: number) =>
+        ({ bavail: 1e9, bsize: 4096, blocks: 2e9, ffree, files }) as never;
+      // The margin the restore keeps free besides the entries: max(1000, 5% of all inodes)
+      const margin = (files: number): number => Math.max(1000, Math.floor(files * 0.05));
+
+      it.each([
+        ['a small volume (margin 1000)', 10_000],
+        ['a large volume (margin 5% of 4,000,000)', 4_000_000],
+      ])(
+        'refuses an archive that would leave fewer free inodes than the margin on %s',
+        async (_l, files) => {
+          await expectPhaseAFailure(async () => {
+            const { count } = await archive();
+            jest
+              .spyOn(fs.promises, 'statfs')
+              .mockResolvedValue(volume(count + margin(files) - 1, files));
+          }, 'Not enough free disk space to restore this backup');
+        },
+      );
+
+      it.each([
+        ['a small volume (margin 1000)', 10_000],
+        ['a large volume (margin 5% of 4,000,000)', 4_000_000],
+      ])('restores an archive that leaves exactly the margin free on %s', async (_l, files) => {
+        const rawDb = seedLive(env, ['live']);
+        using _db = rawDb;
+        const { count } = await archive();
+        jest.spyOn(fs.promises, 'statfs').mockResolvedValue(volume(count + margin(files), files));
+
+        await beginRestore(env.config, V1_ARCHIVE);
+        await executeRestore(drizzle(rawDb), env.config, V1_ARCHIVE, makeLogger().asFastify);
+
+        expect(exitSpy).toHaveBeenCalledWith(0);
+      });
+
+      it('does not check inodes on a volume that reports none (0)', async () => {
+        const rawDb = seedLive(env, ['live']);
+        using _db = rawDb;
+        await archive();
+        jest.spyOn(fs.promises, 'statfs').mockResolvedValue(volume(0, 0));
+
+        await beginRestore(env.config, V1_ARCHIVE);
+        await executeRestore(drizzle(rawDb), env.config, V1_ARCHIVE, makeLogger().asFastify);
+
+        expect(exitSpy).toHaveBeenCalledWith(0);
+      });
+    });
+
     it('rejects when the volume has no free blocks at all', async () => {
       await expectPhaseAFailure(async () => {
         await buildArchive(env, V1_ARCHIVE, (root) => validDb(root));
@@ -2539,6 +2663,28 @@ describe('executeRestore() in place', () => {
       }, 'Backup archive could not be extracted');
       // Non-vacuous: extraction really read the swapped archive
       expect(state!.swapped()).toBe(true);
+    });
+
+    it('refuses an archive that is swapped for a symbolic link after the checks, and keeps the data', async () => {
+      let swapped = false;
+      await expectPhaseAFailure(async () => {
+        await buildArchive(env, V1_ARCHIVE, (root) => validDb(root));
+        const real = fs.promises.statfs.bind(fs.promises);
+        jest.spyOn(fs.promises, 'statfs').mockImplementation((async (...args: unknown[]) => {
+          const result = await (real as (...a: unknown[]) => Promise<unknown>)(...args);
+          if (!swapped) {
+            swapped = true;
+            // The last step of preflight is done: now the name points somewhere else
+            const archivePath = join(env.backupDir, V1_ARCHIVE);
+            const target = join(env.backupDir, 'elsewhere.tar.gz');
+            fs.renameSync(archivePath, target);
+            symlinkSync(target, archivePath);
+          }
+          return result;
+        }) as never);
+      }, 'Backup archive could not be extracted');
+      // Non-vacuous: the swap really happened between the checks and the extraction
+      expect(swapped).toBe(true);
     });
 
     it('fails with RESTORE_FAILED and no uncaught exception when the archive has many invalid headers', async () => {
@@ -2844,7 +2990,7 @@ describe('executeRestore() in place', () => {
     );
 
     itNonRoot(
-      'strips setuid and setgid bits and makes every entry owner-readable and writable',
+      'restores files as 0600 and directories as 0700, whatever the archive says (no setuid, setgid, group or other bits)',
       async () => {
         const rawDb = seedLive(env, ['live']);
         using _db = rawDb;
@@ -2874,9 +3020,41 @@ describe('executeRestore() in place', () => {
 
         // Guards: restoring setuid/setgid (privilege escalation) or unreadable/unwritable entries
         expect(exitSpy).toHaveBeenCalledWith(0);
-        expect(statSync(join(env.dataDir, 'photos/run.sh')).mode & 0o7777).toBe(0o755);
+        expect(statSync(join(env.dataDir, 'photos/run.sh')).mode & 0o7777).toBe(0o600);
         expect(statSync(join(env.dataDir, 'photos/readonly.txt')).mode & 0o7777).toBe(0o600);
-        expect(statSync(join(env.dataDir, 'photos')).mode & 0o7777).toBe(0o755);
+        expect(statSync(join(env.dataDir, 'photos')).mode & 0o7777).toBe(0o700);
+      },
+    );
+
+    itNonRoot(
+      'restores group- and world-writable entries owner-only, nested ones too',
+      async () => {
+        const rawDb = seedLive(env, ['live']);
+        using _db = rawDb;
+        await buildArchiveWithModes(
+          (root) => {
+            buildDbFile(join(root, 'data', DB_NAME), ['from-archive']).close();
+            put(root, 'data/photos/deep/a.jpg', 'a');
+            put(root, 'data/photos/b.jpg', 'b');
+          },
+          (root) => {
+            chmodSync(join(root, 'data/photos/deep/a.jpg'), 0o777);
+            chmodSync(join(root, 'data/photos/b.jpg'), 0o666);
+            chmodSync(join(root, 'data/photos/deep'), 0o777);
+            chmodSync(join(root, 'data/photos'), 0o775);
+          },
+          () => {},
+        );
+
+        await restore(drizzle(rawDb), V1_ARCHIVE);
+
+        expect(exitSpy).toHaveBeenCalledWith(0);
+        const mode = (rel: string) => statSync(join(env.dataDir, rel)).mode & 0o7777;
+        expect(mode('photos/deep/a.jpg')).toBe(0o600);
+        expect(mode('photos/b.jpg')).toBe(0o600);
+        expect(mode('photos/deep')).toBe(0o700);
+        expect(mode('photos')).toBe(0o700);
+        expect(mode(DB_NAME)).toBe(0o600);
       },
     );
 
@@ -3704,7 +3882,7 @@ describe('restoring uploaded and local backups (#2405)', () => {
     expect(restored('SELECT * FROM sessions')).toEqual([]);
   });
 
-  it('replaces crafted triggers and views of an uploaded backup before the swap', async () => {
+  it('refuses an uploaded backup with a crafted trigger or view, and keeps the data', async () => {
     const database = migratedDatabase((db) =>
       db.exec(
         `CREATE TRIGGER evil AFTER INSERT ON users BEGIN DELETE FROM users; END;
@@ -3712,14 +3890,38 @@ describe('restoring uploaded and local backups (#2405)', () => {
       ),
     );
     place(UPLOAD_ARCHIVE, backupArchive({ database }));
+    const live = seedLive(env, ['live']);
+    using _db = live;
+    const before = snapshotTree(env.dataDir);
+    await beginRestore(env.config, UPLOAD_ARCHIVE);
+
+    const failure = await executeRestore(
+      drizzle(live),
+      env.config,
+      UPLOAD_ARCHIVE,
+      makeLogger().asFastify,
+    ).catch((e: unknown) => e);
+
+    expect(failure).toMatchObject({
+      code: 'RESTORE_FAILED',
+      message: 'Backup database failed the integrity check',
+    });
+    expect(exitSpy).not.toHaveBeenCalled();
+    expect(snapshotTree(env.dataDir)).toEqual(before);
+  });
+
+  it('an uploaded backup with a forged index entry comes back with a consistent index', async () => {
+    place(UPLOAD_ARCHIVE, backupArchive({ database: forgedIndexDatabase() }));
 
     expect(await restore(UPLOAD_ARCHIVE)).toBeUndefined();
 
+    expect(exitSpy).toHaveBeenCalledWith(0);
     expect(
-      restored<{ name: string }>(
-        `SELECT name FROM sqlite_master WHERE type IN ('trigger','view') ORDER BY name`,
-      ).map((r) => r.name),
-    ).toEqual(['trg_work_items_assignment_insert', 'trg_work_items_assignment_update']);
+      restored(
+        `SELECT id FROM users INDEXED BY idx_users_oidc_lookup WHERE oidc_subject = 'sub-a'`,
+      ),
+    ).toEqual(restored(`SELECT id FROM users NOT INDEXED WHERE oidc_subject = 'sub-a'`));
+    expect(restored('PRAGMA integrity_check')).toEqual([{ integrity_check: 'ok' }]);
   });
 
   it('refuses an uploaded backup whose photo rows are not safe, and keeps the data', async () => {

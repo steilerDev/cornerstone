@@ -3,10 +3,16 @@
  *
  * - `stripSnapshot`: copy a raw snapshot into a clean file without sessions
  * - `prepareBackupDatabase`: check a backup's database, run pending migrations on it and
- *   remove credentials; used at restore for every archive and at upload for the temporary copy
+ *   remove credentials. A local backup is checked in-process. An uploaded one is untrusted
+ *   input for SQLite and is checked in a child process (`backupCheckRunner.ts`), which calls
+ *   this function with `untrusted: true`.
  *
- * A database from outside is untrusted input for SQLite (ADR-042 §5). Messages here are fixed
- * strings: no paths and no archive content.
+ * Untrusted order (ADR-042 §5): read the migration names, compare the file's whole schema with
+ * the one the bundled migrations build at that level, then quick_check, REINDEX, the pending
+ * migrations, the comparison with today's schema, photo rows, credentials, WAL mode. Nothing
+ * of the file's own SQL is evaluated before the first comparison has passed.
+ *
+ * Messages are fixed strings: no paths and no archive content.
  */
 
 import { promises as fs } from 'node:fs';
@@ -14,14 +20,7 @@ import Database from 'better-sqlite3';
 import { listMigrationFiles, runMigrations } from '../db/migrate.js';
 import { registerSqlFunctions } from '../db/sqlFunctions.js';
 import { ArchiveRejection, isDiskFullError, type ArchiveRejectionReason } from './backupArchive.js';
-import { ALLOWED_MIME_TYPES } from './photoService.js';
-
-const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-/** Quote an identifier taken from a file we do not trust. */
-function quoteIdentifier(name: string): string {
-  return `"${name.replace(/"/g, '""')}"`;
-}
+import { ALLOWED_MIME_TYPES, PHOTO_ID_PATTERN } from './photoConstants.js';
 
 /** A rejection or a full disk stays as it is (callers tell the user); anything else is wrapped. */
 function wrap(e: unknown, reason: ArchiveRejectionReason, message: string): unknown {
@@ -30,8 +29,13 @@ function wrap(e: unknown, reason: ArchiveRejectionReason, message: string): unkn
     : new ArchiveRejection(reason, message, e);
 }
 
+const INTEGRITY = 'Backup database failed the integrity check';
+
+/** SQLite compares type and table names without regard to case, so this does as well. */
 function hasTable(db: Database.Database, name: string): boolean {
-  return !!db.prepare(`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?`).get(name);
+  return !!db
+    .prepare(`SELECT 1 FROM sqlite_master WHERE lower(type) = 'table' AND lower(name) = lower(?)`)
+    .get(name);
 }
 
 /**
@@ -56,189 +60,274 @@ export async function stripSnapshot(rawPath: string, targetPath: string): Promis
   }
 }
 
-/** Tables and columns plus trigger statements of a freshly migrated in-memory database. */
-function buildReference(): {
-  columns: Map<string, string[]>;
-  triggers: string[];
-} {
+/** One schema row as compared: every column of sqlite_master except the root page. */
+interface SchemaRow {
+  type: string;
+  name: string;
+  tableName: string;
+  sql: string | null;
+}
+
+const schemaRowKey = (r: SchemaRow): string => JSON.stringify([r.type, r.name, r.tableName, r.sql]);
+
+/** SQLite's planner statistics: not part of the app's schema, dropped from an uploaded file. */
+const SQLITE_STAT_TABLES: ReadonlySet<string> = new Set([
+  'sqlite_stat1',
+  'sqlite_stat2',
+  'sqlite_stat3',
+  'sqlite_stat4',
+]);
+
+function readSchema(db: Database.Database): SchemaRow[] {
+  return db
+    .prepare('SELECT type, name, tbl_name AS tableName, sql FROM sqlite_master')
+    .all() as SchemaRow[];
+}
+
+/** The schema the bundled migrations build; `only` limits them to the names of a file's level. */
+function buildReference(only?: ReadonlySet<string>): SchemaRow[] {
   const ref = new Database(':memory:');
   try {
     registerSqlFunctions(ref);
-    runMigrations(ref, undefined, { quiet: true });
-    const columns = new Map<string, string[]>();
-    const tables = ref
-      .prepare(`SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'`)
-      .all() as { name: string }[];
-    for (const { name } of tables) {
-      const cols = ref.prepare('SELECT name FROM pragma_table_info(?)').all(name) as {
-        name: string;
-      }[];
-      columns.set(
-        name,
-        cols.map((c) => c.name),
-      );
-    }
-    const triggers = (
-      ref.prepare(`SELECT sql FROM sqlite_master WHERE type = 'trigger'`).all() as {
-        sql: string;
-      }[]
-    ).map((t) => t.sql);
-    return { columns, triggers };
+    runMigrations(ref, undefined, { quiet: true, only });
+    return readSchema(ref);
   } finally {
     ref.close();
   }
 }
 
-function dropTriggersAndViews(db: Database.Database): void {
-  const objects = db
-    .prepare(`SELECT type, name FROM sqlite_master WHERE type IN ('trigger', 'view')`)
-    .all() as { type: string; name: string }[];
-  for (const { type, name } of objects) {
-    db.exec(`DROP ${type === 'view' ? 'VIEW' : 'TRIGGER'} IF EXISTS ${quoteIdentifier(name)}`);
+/**
+ * The file's whole schema must be exactly `expected`: every row (type, name, table, SQL),
+ * nothing extra, nothing missing, nothing different. A genuine instance runs the same migration
+ * files, so its stored SQL is identical (checked against every release tag, see ADR-042).
+ * Planner statistics are left out. This closes the attacks that hide behaviour in a trigger, a
+ * view or a table definition (a conflict clause or default that rewrites a value, a generated
+ * column, a CHECK).
+ */
+function assertSchemaMatches(db: Database.Database, expected: SchemaRow[]): void {
+  const have = readSchema(db).filter(
+    (r) => !(r.type === 'table' && SQLITE_STAT_TABLES.has(r.name)),
+  );
+  const want = new Set(expected.map(schemaRowKey));
+  if (have.length !== expected.length || have.some((row) => !want.has(schemaRowKey(row)))) {
+    throw new ArchiveRejection('invalid', INTEGRITY);
+  }
+}
+
+/**
+ * Read the migration names of an untrusted file. The definition of `_migrations` is compared
+ * with the genuine one first, so that reading its rows evaluates nothing hostile; the number
+ * of names is capped by the number of bundled migrations. A name above our newest bundled one
+ * means a newer version; any other unknown name is invalid.
+ */
+function readAppliedMigrations(db: Database.Database, reference: SchemaRow[]): Set<string> {
+  const genuine = reference.find((r) => r.type === 'table' && r.name === '_migrations');
+  const rows = db
+    .prepare(
+      `SELECT type, name, tbl_name AS tableName, sql FROM sqlite_master WHERE name = '_migrations'`,
+    )
+    .all() as SchemaRow[];
+  if (!genuine || rows.length !== 1 || schemaRowKey(rows[0]!) !== schemaRowKey(genuine)) {
+    throw new ArchiveRejection('invalid', INTEGRITY);
+  }
+  const bundled = listMigrationFiles();
+  // A genuine file has at most as many names as its version has migrations, a newer one more
+  // than we do: bound the read generously, so such a file is reported as newer, not invalid
+  const cap = 10_000;
+  const names = db.prepare('SELECT name FROM _migrations LIMIT ?').all(cap + 1) as {
+    name: unknown;
+  }[];
+  if (names.length > cap) {
+    throw new ArchiveRejection('invalid', INTEGRITY);
+  }
+  const known = new Set(bundled);
+  const newest = bundled.at(-1) ?? '';
+  const applied = new Set<string>();
+  let newer = false;
+  for (const { name } of names) {
+    if (typeof name !== 'string') throw new ArchiveRejection('invalid', INTEGRITY);
+    if (known.has(name)) applied.add(name);
+    else if (name > newest) newer = true;
+    else throw new ArchiveRejection('invalid', INTEGRITY);
+  }
+  if (newer) {
+    throw new ArchiveRejection('newer', 'Backup is from a newer version of Cornerstone');
+  }
+  return applied;
+}
+
+/** Leave WAL mode: the checkpoint on close can fail (full disk) and SQLite keeps the -wal. */
+function leaveWalMode(db: Database.Database): void {
+  let mode: string;
+  try {
+    mode = String(db.pragma('journal_mode = DELETE', { simple: true })).toLowerCase();
+  } catch (e) {
+    throw wrap(e, 'invalid', 'Backup database could not be finalized');
+  }
+  if (mode !== 'delete') {
+    throw new ArchiveRejection('invalid', 'Backup database could not be finalized');
+  }
+}
+
+const countRows = (db: Database.Database, sql: string): number =>
+  (db.prepare(sql).get() as { n: number }).n;
+
+/** Remove sessions (and, for an uploaded file, tokens) and check nothing of it is left. */
+function removeCredentials(db: Database.Database, untrusted: boolean): void {
+  // Sessions never survive a restore; an uploaded file has been outside the server, so its
+  // tokens are not trusted either
+  const hasSessions = hasTable(db, 'sessions');
+  if (hasSessions) db.exec('DELETE FROM sessions');
+  if (untrusted) {
+    db.exec('DELETE FROM api_tokens');
+    db.exec('UPDATE users SET dav_token = NULL');
+  }
+  // Whatever the schema says, nothing of this may be left
+  if (
+    (hasSessions && countRows(db, 'SELECT count(*) AS n FROM sessions') !== 0) ||
+    (untrusted &&
+      (countRows(db, 'SELECT count(*) AS n FROM api_tokens') !== 0 ||
+        countRows(db, 'SELECT count(*) AS n FROM users WHERE dav_token IS NOT NULL') !== 0))
+  ) {
+    throw new ArchiveRejection('invalid', INTEGRITY);
+  }
+}
+
+/** Photo ids become directory names and mime types become Content-Type headers. */
+function checkPhotoRows(db: Database.Database): void {
+  for (const row of db.prepare('SELECT id, mime_type FROM photos').iterate() as Iterable<{
+    id: unknown;
+    mime_type: unknown;
+  }>) {
+    if (
+      typeof row.id !== 'string' ||
+      !PHOTO_ID_PATTERN.test(row.id) ||
+      typeof row.mime_type !== 'string' ||
+      !ALLOWED_MIME_TYPES.has(row.mime_type)
+    ) {
+      throw new ArchiveRejection('invalid', INTEGRITY);
+    }
+  }
+}
+
+/** The untrusted flow, in the order of the file comment. */
+function prepareUntrusted(db: Database.Database): void {
+  const full = buildReference();
+  try {
+    // 1+2. migration names, then the schema at that level, before anything else is evaluated
+    const applied = readAppliedMigrations(db, full);
+    assertSchemaMatches(db, buildReference(applied));
+    // Planner statistics of a stranger's file are not wanted: SQLite rebuilds them on demand
+    for (const stat of SQLITE_STAT_TABLES) db.exec(`DROP TABLE IF EXISTS "${stat}"`);
+
+    // 3. Integrity
+    if (db.pragma('quick_check', { simple: true }) !== 'ok') {
+      throw new ArchiveRejection('damaged', INTEGRITY);
+    }
+
+    // 4. quick_check does not compare an index with its table, so a forged index entry could
+    // make a lookup by id find a row that a table scan never shows. The schema is genuine now:
+    // rebuild every index from the table data, so none of them can be forged.
+    db.exec('REINDEX');
+  } catch (e) {
+    throw wrap(e, 'invalid', INTEGRITY);
+  }
+
+  // 5. Upgrade the copy now, so a failing migration leaves the original data untouched
+  try {
+    runMigrations(db);
+  } catch (e) {
+    throw wrap(e, 'invalid', 'Backup database could not be upgraded');
+  }
+
+  try {
+    // 6. Now exactly today's schema
+    assertSchemaMatches(db, full);
+    // 7-8. Data the app trusts, credentials, counts
+    checkPhotoRows(db);
+    // Without an active administrator the set-up page would be open to the first visitor
+    // after the restore
+    if (
+      countRows(
+        db,
+        `SELECT count(*) AS n FROM users WHERE role = 'admin' AND deactivated_at IS NULL`,
+      ) < 1
+    ) {
+      throw new ArchiveRejection('invalid', INTEGRITY);
+    }
+    removeCredentials(db, true);
+    // 9.
+    leaveWalMode(db);
+  } catch (e) {
+    throw wrap(e, 'invalid', INTEGRITY);
+  }
+}
+
+/** The local flow: our own backup, checked in-process. */
+function prepareLocal(db: Database.Database): void {
+  try {
+    if (db.pragma('quick_check', { simple: true }) !== 'ok') {
+      throw new ArchiveRejection('damaged', INTEGRITY);
+    }
+    const migrations = db
+      .prepare(`SELECT type FROM sqlite_master WHERE name = '_migrations'`)
+      .get() as { type: string } | undefined;
+    const migrationsKind = db
+      .prepare(`SELECT type FROM pragma_table_list WHERE schema = 'main' AND name = '_migrations'`)
+      .get() as { type: string } | undefined;
+    if (!migrations || migrations.type !== 'table' || migrationsKind?.type !== 'table') {
+      throw new ArchiveRejection('invalid', INTEGRITY);
+    }
+    const maxApplied = (
+      db.prepare('SELECT MAX(name) AS m FROM _migrations').get() as { m: string | null }
+    ).m;
+    const maxBundled = listMigrationFiles().at(-1) ?? null;
+    if (maxApplied !== null && (maxBundled === null || maxApplied > maxBundled)) {
+      throw new ArchiveRejection('newer', 'Backup is from a newer version of Cornerstone');
+    }
+  } catch (e) {
+    throw wrap(e, 'invalid', INTEGRITY);
+  }
+
+  try {
+    runMigrations(db);
+  } catch (e) {
+    throw wrap(e, 'invalid', 'Backup database could not be upgraded');
+  }
+
+  try {
+    removeCredentials(db, false);
+    leaveWalMode(db);
+  } catch (e) {
+    throw wrap(e, 'invalid', INTEGRITY);
   }
 }
 
 /**
  * Check the database file at `dbPath`, run its pending migrations and remove credentials.
- * `untrusted` (an uploaded backup) adds the checks and removals of ADR-042 §5 marked U.
+ * `untrusted` (an uploaded backup) takes the stricter flow of the file comment; it is meant to
+ * run in the check's child process, never in the server.
  * Throws `ArchiveRejection` with `reason` `invalid`, `damaged` or `newer`; a failing migration
  * is an `invalid` rejection whose message is `Backup database could not be upgraded`.
  */
 export function prepareBackupDatabase(dbPath: string, options: { untrusted: boolean }): void {
-  const { untrusted } = options;
   let db: Database.Database;
   try {
     db = new Database(dbPath, { fileMustExist: true });
   } catch (e) {
-    throw new ArchiveRejection('damaged', 'Backup database failed the integrity check', e);
+    throw new ArchiveRejection('damaged', INTEGRITY, e);
   }
   try {
-    // 1. Open safely and check integrity
     try {
       registerSqlFunctions(db);
       db.pragma('trusted_schema = OFF');
       db.pragma('cell_size_check = ON');
-      if (db.pragma('quick_check', { simple: true }) !== 'ok') {
-        throw new ArchiveRejection('damaged', 'Backup database failed the integrity check');
-      }
     } catch (e) {
-      throw wrap(e, 'damaged', 'Backup database failed the integrity check');
+      throw wrap(e, 'damaged', INTEGRITY);
     }
-
-    try {
-      // 2. _migrations is an ordinary table; its highest entry is not newer than ours
-      const migrations = db
-        .prepare(`SELECT type, sql FROM sqlite_master WHERE name = '_migrations'`)
-        .get() as { type: string; sql: string | null } | undefined;
-      const migrationsKind = db
-        .prepare(
-          `SELECT type FROM pragma_table_list WHERE schema = 'main' AND name = '_migrations'`,
-        )
-        .get() as { type: string } | undefined;
-      if (
-        !migrations ||
-        migrations.type !== 'table' ||
-        migrationsKind?.type !== 'table' ||
-        /^\s*CREATE\s+VIRTUAL\b/i.test(migrations.sql ?? '')
-      ) {
-        throw new ArchiveRejection('invalid', 'Backup database failed the integrity check');
-      }
-      const maxApplied = (
-        db.prepare('SELECT MAX(name) AS m FROM _migrations').get() as { m: string | null }
-      ).m;
-      const maxBundled = listMigrationFiles().at(-1) ?? null;
-      if (maxApplied !== null && (maxBundled === null || maxApplied > maxBundled)) {
-        throw new ArchiveRejection('newer', 'Backup is from a newer version of Cornerstone');
-      }
-
-      // 3. U: no virtual tables; no triggers or views of the file
-      if (untrusted) {
-        // pragma_table_list knows the real kind; a text match on the SQL can be fooled by comments
-        const virtual = db
-          .prepare(
-            `SELECT 1 FROM pragma_table_list WHERE schema = 'main' AND type IN ('virtual', 'shadow')`,
-          )
-          .get();
-        if (virtual) {
-          throw new ArchiveRejection('invalid', 'Backup database failed the integrity check');
-        }
-        dropTriggersAndViews(db);
-      }
-    } catch (e) {
-      throw wrap(e, 'invalid', 'Backup database failed the integrity check');
-    }
-
-    // 4. Upgrade the copy now, so a failing migration leaves the original data untouched
-    try {
-      runMigrations(db);
-    } catch (e) {
-      throw wrap(e, 'invalid', 'Backup database could not be upgraded');
-    }
-
-    try {
-      if (untrusted) {
-        // 5. Every table and column of a freshly migrated database must exist
-        const reference = buildReference();
-        for (const [table, columns] of reference.columns) {
-          const present = new Set(
-            (
-              db.prepare('SELECT name FROM pragma_table_info(?)').all(table) as { name: string }[]
-            ).map((c) => c.name),
-          );
-          if (present.size === 0 || columns.some((c) => !present.has(c))) {
-            throw new ArchiveRejection('invalid', 'Backup database failed the integrity check');
-          }
-        }
-
-        // 6. Pending migrations may have created triggers: drop them again, then create the
-        // triggers of the reference database
-        dropTriggersAndViews(db);
-        for (const sql of reference.triggers) {
-          db.exec(sql);
-        }
-
-        // 7. Photo ids become directory names and mime types become Content-Type headers
-        for (const row of db.prepare('SELECT id, mime_type FROM photos').iterate() as Iterable<{
-          id: unknown;
-          mime_type: unknown;
-        }>) {
-          if (
-            typeof row.id !== 'string' ||
-            !UUID_PATTERN.test(row.id) ||
-            typeof row.mime_type !== 'string' ||
-            !ALLOWED_MIME_TYPES.has(row.mime_type)
-          ) {
-            throw new ArchiveRejection('invalid', 'Backup database failed the integrity check');
-          }
-        }
-      }
-
-      // 8. Credentials: sessions never survive a restore; an uploaded file has been outside
-      // the server, so its tokens are not trusted either
-      if (hasTable(db, 'sessions')) {
-        db.exec('DELETE FROM sessions');
-      }
-      if (untrusted) {
-        db.exec('DELETE FROM api_tokens');
-        db.exec('UPDATE users SET dav_token = NULL');
-      }
-
-      // Leave WAL mode before closing.
-      // When the checkpoint on close fails (full disk), SQLite keeps the -wal without an error.
-      let mode: string;
-      try {
-        mode = String(db.pragma('journal_mode = DELETE', { simple: true })).toLowerCase();
-      } catch (e) {
-        throw wrap(e, 'invalid', 'Backup database could not be finalized');
-      }
-      if (mode !== 'delete') {
-        throw new ArchiveRejection('invalid', 'Backup database could not be finalized');
-      }
-    } catch (e) {
-      throw wrap(e, 'invalid', 'Backup database failed the integrity check');
-    }
+    if (options.untrusted) prepareUntrusted(db);
+    else prepareLocal(db);
   } finally {
-    // 9.
     db.close();
   }
 }

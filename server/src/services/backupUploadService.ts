@@ -46,7 +46,7 @@ import {
   snapshotNameTime,
   uploadedBackupName,
 } from './backupArchive.js';
-import { prepareBackupDatabase } from './backupDatabase.js';
+import { BackupCheckAbortedError, runUntrustedDatabaseCheck } from './backupCheckRunner.js';
 import { BACKUP_MANIFEST_FILE, BACKUP_SNAPSHOT_PATTERN } from './restoreSwap.js';
 
 /** Temporary directory of a running upload, inside `BACKUP_DIR`. */
@@ -72,6 +72,17 @@ export const uploadLimits = {
   maxDatabaseBytes: 2 * GIB,
   maxManifestBytes: 64 * 1024,
   idleTimeoutMs: 120_000,
+  /** At most this many entries of database snapshots (a genuine archive has one) */
+  maxSnapshotEntries: 16,
+  /**
+   * A slow client: once the grace period is over, fewer than `minBytesPerWindow` bytes in any
+   * `rateWindowMs` aborts the upload. A sliding window, so a burst followed by a trickle does
+   * not hide behind a good average.
+   */
+  minBytesPerWindow: 600 * 1024,
+  rateWindowMs: 60_000,
+  rateGraceMs: 5 * 60_000,
+  rateCheckIntervalMs: 5_000,
   /** After a refusal, at most this many more body bytes are read and dropped ... */
   drainMaxBytes: 2 * GIB,
   /** ... for at most this long */
@@ -101,6 +112,8 @@ function discardRequestBody(
   const stop = (): void => clearTimeout(timer);
   req.once('end', stop);
   req.once('close', stop);
+  // After the response has gone out, Node's keep-alive timeout (72 s in Fastify) takes the
+  // place of this idle timeout for the socket; the byte and time caps apply either way
   req.setTimeout(limits.idleTimeoutMs, () => req.destroy());
   const start = (): void => {
     let dropped = 0;
@@ -133,6 +146,8 @@ export interface UploadRequest {
   contentLength: number | null;
   /** True once the client connection is gone */
   isClosed: () => boolean;
+  /** Receives the fixed message of a stopped database check */
+  log?: (message: string) => void;
 }
 
 function errorCode(e: unknown): string | undefined {
@@ -168,10 +183,11 @@ export async function receiveBackupUpload(
   let archive: FileHandle | undefined;
   const gunzip = zlib.createGunzip();
   const parser = new tar.Parser({ strict: true });
-  const openWrites: WriteStream[] = [];
+  const openWrites = new Set<WriteStream>();
   let sawEntry = false;
   let appVersion: string | null = null;
   let iterator: AsyncIterator<unknown> | undefined;
+  let rateTimer: NodeJS.Timeout | undefined;
 
   try {
     // 2. Cheap refusals before any byte is read
@@ -230,7 +246,8 @@ export async function receiveBackupUpload(
     let entryCount = 0;
     let databaseBytes = 0;
     let manifestText: string | null = null;
-    const snapshotFiles = new Map<string, string>(); // snapshot name -> temp file
+    // snapshot name -> temp file; null for an empty snapshot, which has no file
+    const snapshotFiles = new Map<string, string | null>();
     const seenTopLevel = new Set<string>();
     const writeDone: Promise<void>[] = [];
     const check = createEntryChecker();
@@ -252,6 +269,14 @@ export async function receiveBackupUpload(
         if (!isManifest && !isSnapshot) {
           entry.resume();
           return;
+        }
+        // Counted before any stream exists: a million empty snapshot entries must cost nothing
+        if (
+          isSnapshot &&
+          snapshotFiles.size >= limits.maxSnapshotEntries &&
+          !seenTopLevel.has(info.name)
+        ) {
+          throw new ArchiveRejection('invalid', 'Backup archive has too many database entries');
         }
         if (seenTopLevel.has(info.name)) {
           throw new ArchiveRejection('invalid', 'Backup archive has duplicate entries');
@@ -283,10 +308,17 @@ export async function receiveBackupUpload(
           },
           () => {},
         );
+        if (entry.size === 0) {
+          // An empty database is no database: remember the name, create nothing
+          snapshotFiles.set(info.name, null);
+          entry.resume();
+          return;
+        }
         const file = path.join(tmpDir!, `snapshot-${snapshotFiles.size}.db`);
         snapshotFiles.set(info.name, file);
         const out = createWriteStream(file, { flags: 'wx', mode: 0o600 });
-        openWrites.push(out);
+        openWrites.add(out);
+        out.once('close', () => openWrites.delete(out));
         out.on('error', setError);
         writeDone.push(
           new Promise<void>((resolve) => {
@@ -370,6 +402,27 @@ export async function receiveBackupUpload(
     // Idle timeout: a stalled client must not hold the lock
     req.setTimeout(limits.idleTimeoutMs, () => req.destroy());
 
+    // A client that only trickles bytes would hold the upload lock for ever: the idle timeout
+    // sees data every few minutes, so also demand a minimum number of bytes in every sliding
+    // window once the grace period is over
+    const startedAt = Date.now();
+    const samples: { at: number; bytes: number }[] = [{ at: startedAt, bytes: 0 }];
+    rateTimer = setInterval(() => {
+      const now = Date.now();
+      samples.push({ at: now, bytes: received });
+      // Keep one sample at or before the start of the window
+      while (samples.length > 2 && samples[1]!.at <= now - limits.rateWindowMs) samples.shift();
+      const windowStart = samples[0]!;
+      if (
+        now - startedAt > limits.rateGraceMs &&
+        now - windowStart.at >= limits.rateWindowMs &&
+        received - windowStart.bytes < limits.minBytesPerWindow
+      ) {
+        req.destroy();
+      }
+    }, limits.rateCheckIntervalMs);
+    rateTimer.unref();
+
     let lastSpaceCheck = 0;
     iterator = req.iterator({ destroyOnReturn: false });
     try {
@@ -400,6 +453,7 @@ export async function receiveBackupUpload(
       throw e;
     }
     req.setTimeout(0);
+    clearInterval(rateTimer);
 
     gunzip.end();
     await race(parserEnded);
@@ -434,7 +488,23 @@ export async function receiveBackupUpload(
     if (database === null) {
       throw new ArchiveRejection('invalid', 'Backup archive contains no database');
     }
-    prepareBackupDatabase(snapshotFiles.get(database)!, { untrusted: true });
+    const databaseFile = snapshotFiles.get(database);
+    if (!databaseFile) {
+      throw new ArchiveRejection('invalid', 'Backup archive contains no database');
+    }
+    // The check runs in a child process that is killed on a time or memory limit, when the
+    // client leaves and when the server exits (ADR-042 §5)
+    const abort = new AbortController();
+    const onSocketClose = (): void => abort.abort();
+    req.socket?.once('close', onSocketClose);
+    try {
+      await runUntrustedDatabaseCheck(databaseFile, { signal: abort.signal, log: upload.log });
+    } catch (e) {
+      if (e instanceof BackupCheckAbortedError) throw new UploadAbortedError();
+      throw e;
+    } finally {
+      req.socket?.off('close', onSocketClose);
+    }
 
     // 10. Cancel while checking: yield so a closed connection is noticed
     await new Promise<void>((resolve) => setImmediate(resolve));
@@ -490,6 +560,7 @@ export async function receiveBackupUpload(
     throw toAppError(e, sawEntry, appVersion);
   } finally {
     // 12. Nothing stays behind
+    if (rateTimer) clearInterval(rateTimer);
     gunzip.destroy();
     // A damaged archive can raise more errors after this point; an error without a listener
     // would end the process
@@ -498,7 +569,7 @@ export async function receiveBackupUpload(
     // Let every snapshot file settle (closed) before the directory goes, so a late open
     // cannot create a file after the removal started
     await Promise.all(
-      openWrites.map(
+      [...openWrites].map(
         (out) =>
           new Promise<void>((resolve) => {
             if (out.closed) {

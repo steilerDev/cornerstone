@@ -648,6 +648,8 @@ Docusaurus site in `docs/` deployed to GitHub Pages on stable releases via `.git
 
 Hand-written SQL files in `server/src/db/migrations/` with a numeric prefix (e.g., `0001_create_users.sql`). Run `npm run db:migrate` to apply. The runner (`server/src/db/migrate.ts`) tracks applied migrations in `_migrations` and runs new ones in a transaction. The runner reads `server/dist/db/migrations/`; `build`, `dev` and `db:migrate` copy the `.sql` files there with `npm run copy-migrations -w server` (`tsc` does not). A migration added while `npm run dev` is running needs a dev restart (or a `copy-migrations` run).
 
+**Never edit a migration file after it was released (any tag, beta included), and change the schema only through migrations.** An uploaded backup is accepted only if its complete schema, after its pending migrations, equals the schema of a freshly migrated database, SQL text included (ADR-042 §5). A changed comment or space inside a `CREATE` statement is enough to refuse genuine backups. The same holds for the text of `CREATE TABLE IF NOT EXISTS _migrations (…)` in `server/src/db/migrate.ts`, including its line breaks and indentation. Fix a released migration with a new one. Remove triggers only with `DROP TRIGGER IF EXISTS`.
+
 ### Environment Variables
 
 | Variable                     | Default                    | Description                                                                                                          |

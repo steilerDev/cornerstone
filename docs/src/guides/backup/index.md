@@ -235,6 +235,10 @@ A restore replaces all current data with the archive contents. This is a **full 
 The restore flow exits the Node.js process intentionally so the new data directory is picked up cleanly on the next start. This requires your container restart policy to be set to **`unless-stopped`** or **`always`**. The policy `on-failure` does **not** work for a successful restore, because the process exits with code 0 (which signals "do not restart" to Docker). A bare `docker run` without a `--restart` flag will stop after the restore and stay stopped -- you must start it manually. The default `docker-compose.yml` and `docker run` examples in this documentation use `restart: unless-stopped`, which is correct.
 :::
 
+### File Permissions After a Restore
+
+A restore writes the data folder again. Its files are readable only by the user Cornerstone runs as: files get mode 0600 and folders mode 0700. A tool on the host that runs as another user, such as a copy job or a sync agent, cannot read them. Run the tool as the Cornerstone user, or as root, or copy the data as that user, as described in [Off-Site Copies](#off-site-copies).
+
 ### Restoring on a New Host
 
 To move Cornerstone to another server with a backup:

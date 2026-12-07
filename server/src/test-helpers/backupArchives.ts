@@ -81,8 +81,8 @@ export function migratedDatabase(edit?: (db: BetterSqlite3.Database) => void): B
         registerSqlFunctions(db);
         runMigrations(db, undefined, { quiet: true });
         db.prepare(
-          `INSERT INTO users (id, email, display_name, auth_provider, created_at, updated_at, dav_token)
-           VALUES ('u1', 'member@example.test', 'Member', 'local', '2026-01-01', '2026-01-01', 'dav-secret')`,
+          `INSERT INTO users (id, email, display_name, role, auth_provider, created_at, updated_at, dav_token)
+           VALUES ('u1', 'admin@example.test', 'Admin', 'admin', 'local', '2026-01-01', '2026-01-01', 'dav-secret')`,
         ).run();
         db.prepare(
           `INSERT INTO sessions (id, user_id, expires_at, created_at)
@@ -155,4 +155,50 @@ export function backupEntries(options: BackupArchiveOptions = {}): RawEntry[] {
 /** A valid backup archive as .tar.gz bytes. */
 export function backupArchive(options: BackupArchiveOptions = {}): Buffer {
   return gzip(tarBytes(backupEntries(options)));
+}
+
+/**
+ * A migrated database in which the unique index `idx_users_oidc_lookup` disagrees with its
+ * table: looking up `sub-a` through the index finds user `u2`, while the table says `u3`.
+ * `quick_check` does not compare an index with its table, so it still reports "ok".
+ * The index row is taken out of the schema, the table is changed while SQLite does not know
+ * the index, and the row is put back.
+ */
+export function forgedIndexDatabase(): Buffer {
+  const dir = mkdtempSync(join(tmpdir(), 'cornerstone-forged-index-'));
+  try {
+    const file = join(dir, 'forged.db');
+    writeFileSync(file, migratedDatabase());
+    let db = new BetterSqlite3(file);
+    const insert = db.prepare(
+      `INSERT INTO users (id, email, display_name, auth_provider, oidc_subject, created_at, updated_at)
+       VALUES (?, ?, ?, 'oidc', ?, '2026-01-01', '2026-01-01')`,
+    );
+    insert.run('u2', 'a@example.test', 'A', 'sub-a');
+    insert.run('u3', 'b@example.test', 'B', 'sub-b');
+    const row = db
+      .prepare(`SELECT type, name, tbl_name, rootpage, sql FROM sqlite_master WHERE name = ?`)
+      .get('idx_users_oidc_lookup') as Record<string, unknown>;
+    db.unsafeMode(true);
+    db.pragma('writable_schema = ON');
+    db.prepare(`DELETE FROM sqlite_master WHERE name = 'idx_users_oidc_lookup'`).run();
+    db.close();
+
+    db = new BetterSqlite3(file);
+    db.prepare(
+      `UPDATE users SET oidc_subject = CASE id WHEN 'u2' THEN 'sub-b' ELSE 'sub-a' END WHERE id IN ('u2', 'u3')`,
+    ).run();
+    db.close();
+
+    db = new BetterSqlite3(file);
+    db.unsafeMode(true);
+    db.pragma('writable_schema = ON');
+    db.prepare(
+      `INSERT INTO sqlite_master (type, name, tbl_name, rootpage, sql) VALUES (?, ?, ?, ?, ?)`,
+    ).run(row.type, row.name, row.tbl_name, row.rootpage, row.sql);
+    db.close();
+    return readFileSync(file);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 }

@@ -23,8 +23,10 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import BetterSqlite3 from 'better-sqlite3';
 import { disposableTempDir } from '../test-helpers/disposables.js';
+import { forgedIndexDatabase } from '../test-helpers/backupArchives.js';
 import type { DisposableTempDir } from '../test-helpers/disposables.js';
 import { listMigrationFiles, runMigrations } from '../db/migrate.js';
 import { registerSqlFunctions } from '../db/sqlFunctions.js';
@@ -45,8 +47,8 @@ function buildTemplate(file: string): void {
     registerSqlFunctions(db);
     runMigrations(db, undefined, { quiet: true });
     db.prepare(
-      `INSERT INTO users (id, email, display_name, auth_provider, created_at, updated_at, dav_token)
-       VALUES ('u1', 'member@example.test', 'Member', 'local', '2026-01-01', '2026-01-01', 'dav-secret')`,
+      `INSERT INTO users (id, email, display_name, role, auth_provider, created_at, updated_at, dav_token)
+       VALUES ('u1', 'admin@example.test', 'Admin', 'admin', 'local', '2026-01-01', '2026-01-01', 'dav-secret')`,
     ).run();
     db.prepare(
       `INSERT INTO sessions (id, user_id, expires_at, created_at) VALUES ('session-live-1', 'u1', '2099-01-01', '2026-01-01')`,
@@ -165,15 +167,17 @@ describe('prepareBackupDatabase: every database', () => {
     );
   });
 
-  it('refuses a file that is not a database as damaged', () => {
+  it('refuses a file that is not a database', () => {
     const file = join(work.path, 'text.db');
     writeFileSync(
       file,
       'this is definitely not sqlite, and it is longer than a header '.repeat(10),
     );
-    const r = rejection(() => prepareBackupDatabase(file, { untrusted: false }));
-    expect(r.reason).toBe('damaged');
-    expect(r.message).toBe('Backup database failed the integrity check');
+    for (const untrusted of [false, true]) {
+      const r = rejection(() => prepareBackupDatabase(file, { untrusted }));
+      expect(['invalid', 'damaged']).toContain(r.reason);
+      expect(r.message).toBe('Backup database failed the integrity check');
+    }
   });
 
   it('refuses a missing file as damaged', () => {
@@ -263,26 +267,36 @@ describe('prepareBackupDatabase: every database', () => {
     expect(() => prepareBackupDatabase(freshCopy(), { untrusted: false })).not.toThrow();
   });
 
-  it('refuses a failing migration as "could not be upgraded" and leaves the file consistent', () => {
-    for (const untrusted of [false, true]) {
-      const file = freshCopy();
-      edit(file, (db) =>
-        db.prepare('DELETE FROM _migrations WHERE name = ?').run(listMigrationFiles().at(-1)!),
-      );
-      const r = rejection(() => prepareBackupDatabase(file, { untrusted }));
-      expect(r.reason).toBe('invalid');
-      expect(r.message).toBe('Backup database could not be upgraded');
-      // The failed migration rolled back with its record
-      expect(
-        query(file, `SELECT 1 AS x FROM sqlite_master WHERE name = 'api_tokens'`),
-      ).toHaveLength(1);
-      expect(
-        query<{ name: string }>(
-          file,
-          `SELECT name FROM _migrations WHERE name = '${listMigrationFiles().at(-1)}'`,
-        ),
-      ).toEqual([]);
-    }
+  it('refuses a failing migration of a local backup as "could not be upgraded" and leaves the file consistent', () => {
+    const file = freshCopy();
+    edit(file, (db) =>
+      db.prepare('DELETE FROM _migrations WHERE name = ?').run(listMigrationFiles().at(-1)!),
+    );
+    const r = rejection(() => prepareBackupDatabase(file, { untrusted: false }));
+    expect(r.reason).toBe('invalid');
+    expect(r.message).toBe('Backup database could not be upgraded');
+    // The failed migration rolled back with its record
+    expect(query(file, `SELECT 1 AS x FROM sqlite_master WHERE name = 'api_tokens'`)).toHaveLength(
+      1,
+    );
+    expect(
+      query<{ name: string }>(
+        file,
+        `SELECT name FROM _migrations WHERE name = '${listMigrationFiles().at(-1)}'`,
+      ),
+    ).toEqual([]);
+  });
+
+  it('refuses an uploaded database whose records say a migration is missing that its tables already have', () => {
+    const file = freshCopy();
+    edit(file, (db) =>
+      db.prepare('DELETE FROM _migrations WHERE name = ?').run(listMigrationFiles().at(-1)!),
+    );
+    // Compared at the level its own records claim, the schema does not match: refused before
+    // any migration runs
+    const r = rejection(() => prepareBackupDatabase(file, { untrusted: true }));
+    expect(r.reason).toBe('invalid');
+    expect(r.message).toBe('Backup database failed the integrity check');
   });
 
   it('leaves no -wal or -shm next to a WAL-mode database, also when the check refuses it', () => {
@@ -320,7 +334,7 @@ describe('prepareBackupDatabase: untrusted (uploaded) databases', () => {
     expect(query<{ id: string }>(file, 'SELECT id FROM users')).toEqual([{ id: 'u1' }]);
   });
 
-  it('removes a malicious trigger and a view and restores the two genuine triggers', () => {
+  it('refuses a malicious trigger and a view (nothing is dropped and rebuilt any more)', () => {
     const file = freshCopy();
     edit(file, (db) => {
       db.exec(
@@ -328,18 +342,17 @@ describe('prepareBackupDatabase: untrusted (uploaded) databases', () => {
          CREATE VIEW evil_view AS SELECT * FROM users;`,
       );
     });
-    expect(triggerNames(file)).toContain('evil');
+    const before = query(file, 'SELECT type, name FROM sqlite_master ORDER BY name');
 
-    prepareBackupDatabase(file, { untrusted: true });
+    const r = rejection(() => prepareBackupDatabase(file, { untrusted: true }));
 
-    expect(triggerNames(file)).toEqual([
-      'trg_work_items_assignment_insert',
-      'trg_work_items_assignment_update',
-    ]);
-    expect(query(file, `SELECT name FROM sqlite_master WHERE type = 'view'`)).toEqual([]);
+    expect(r.reason).toBe('invalid');
+    expect(r.message).toBe('Backup database failed the integrity check');
+    // Refused before anything was changed
+    expect(query(file, 'SELECT type, name FROM sqlite_master ORDER BY name')).toEqual(before);
   });
 
-  it('removes objects whose names contain quotes without running their text', () => {
+  it('refuses objects whose names contain quotes without running their text', () => {
     const file = freshCopy();
     edit(file, (db) => {
       db.exec(
@@ -348,22 +361,15 @@ describe('prepareBackupDatabase: untrusted (uploaded) databases', () => {
       );
     });
 
-    prepareBackupDatabase(file, { untrusted: true });
+    expect(rejection(() => prepareBackupDatabase(file, { untrusted: true })).reason).toBe(
+      'invalid',
+    );
 
-    expect(triggerNames(file)).toEqual([
-      'trg_work_items_assignment_insert',
-      'trg_work_items_assignment_update',
-    ]);
-    expect(query(file, `SELECT name FROM sqlite_master WHERE type = 'view'`)).toEqual([]);
     expect(query<{ id: string }>(file, 'SELECT id FROM users')).toEqual([{ id: 'u1' }]);
   });
 
-  it('replaces a genuine trigger that was tampered with by the reference text', () => {
+  it('refuses a genuine trigger name with other SQL', () => {
     const file = freshCopy();
-    const reference = query<{ sql: string }>(
-      template,
-      `SELECT sql FROM sqlite_master WHERE name = 'trg_work_items_assignment_insert'`,
-    )[0]!.sql;
     edit(file, (db) => {
       db.exec('DROP TRIGGER trg_work_items_assignment_insert');
       db.exec(
@@ -371,14 +377,10 @@ describe('prepareBackupDatabase: untrusted (uploaded) databases', () => {
       );
     });
 
-    prepareBackupDatabase(file, { untrusted: true });
-
-    expect(
-      query<{ sql: string }>(
-        file,
-        `SELECT sql FROM sqlite_master WHERE name = 'trg_work_items_assignment_insert'`,
-      )[0]!.sql,
-    ).toBe(reference);
+    expect(rejection(() => prepareBackupDatabase(file, { untrusted: true })).reason).toBe(
+      'invalid',
+    );
+    expect(query<{ id: string }>(file, 'SELECT id FROM users')).toEqual([{ id: 'u1' }]);
   });
 
   it('keeps the triggers of a local backup as they are (only uploads are rebuilt)', () => {
@@ -386,6 +388,156 @@ describe('prepareBackupDatabase: untrusted (uploaded) databases', () => {
     edit(file, (db) => db.exec(`CREATE TRIGGER mine AFTER INSERT ON users BEGIN SELECT 1; END`));
     prepareBackupDatabase(file, { untrusted: false });
     expect(triggerNames(file)).toContain('mine');
+  });
+
+  describe('objects whose stored type is written in another case (SQLite ignores the case)', () => {
+    /** Rewrite the type column of sqlite_master for `name`: the object keeps working. */
+    function forgeType(file: string, name: string, type: string): void {
+      edit(file, (db) => {
+        db.unsafeMode(true);
+        db.pragma('writable_schema = ON');
+        db.prepare('UPDATE sqlite_master SET type = ? WHERE name = ?').run(type, name);
+        db.pragma('writable_schema = OFF');
+      });
+    }
+
+    it.each([
+      ['TRIGGER', 'trigger', 'evil_trigger'],
+      ['Trigger', 'trigger', 'evil_trigger'],
+      ['VIEW', 'view', 'evil_view'],
+      ['View', 'view', 'evil_view'],
+    ])('refuses a %s whose type was rewritten', (type, kind, name) => {
+      const file = freshCopy();
+      edit(file, (db) =>
+        db.exec(
+          kind === 'trigger'
+            ? `CREATE TRIGGER ${name} AFTER INSERT ON users BEGIN UPDATE users SET role = 'admin'; END`
+            : `CREATE VIEW ${name} AS SELECT * FROM users`,
+        ),
+      );
+      forgeType(file, name, type);
+
+      const r = rejection(() => prepareBackupDatabase(file, { untrusted: true }));
+
+      expect(['invalid', 'damaged']).toContain(r.reason);
+    });
+
+    it('refuses a genuine trigger name with other SQL when its type was rewritten', () => {
+      const file = freshCopy();
+      edit(file, (db) => {
+        db.exec('DROP TRIGGER trg_work_items_assignment_insert');
+        db.exec(
+          `CREATE TRIGGER trg_work_items_assignment_insert BEFORE INSERT ON work_items BEGIN DELETE FROM users; END`,
+        );
+      });
+      forgeType(file, 'trg_work_items_assignment_insert', 'TRIGGER');
+      expect(rejection(() => prepareBackupDatabase(file, { untrusted: true })).reason).toMatch(
+        /invalid|damaged/,
+      );
+    });
+
+    it.each(['TABLE', 'Table'])(
+      'does not leave sessions behind when the type of the sessions table is %s',
+      (type) => {
+        for (const untrusted of [true, false]) {
+          const file = freshCopy();
+          forgeType(file, 'sessions', type);
+          let refused = false;
+          try {
+            prepareBackupDatabase(file, { untrusted });
+          } catch (e) {
+            refused = e instanceof ArchiveRejection;
+            if (!refused) throw e;
+          }
+          // Either refused, or the sessions are gone: never a usable session in the result
+          if (!refused) {
+            expect(query(file, 'SELECT * FROM sessions')).toEqual([]);
+          }
+          if (untrusted) expect(refused).toBe(true);
+        }
+      },
+    );
+
+    it('leaves exactly the genuine triggers and no view after preparing a genuine upload', () => {
+      const file = freshCopy();
+
+      prepareBackupDatabase(file, { untrusted: true });
+
+      expect(triggerNames(file)).toEqual([
+        'trg_work_items_assignment_insert',
+        'trg_work_items_assignment_update',
+      ]);
+      expect(
+        query<{ type: string }>(file, `SELECT type FROM sqlite_master WHERE lower(type) = 'view'`),
+      ).toEqual([]);
+      expect(
+        query<{ type: string }>(
+          file,
+          `SELECT DISTINCT type FROM sqlite_master WHERE lower(type) = 'trigger'`,
+        ),
+      ).toEqual([{ type: 'trigger' }]);
+    });
+  });
+
+  describe('a schema with far too many objects (F1)', () => {
+    const objectCount = (file: string): number =>
+      query<{ n: number }>(file, `SELECT COUNT(*) AS n FROM sqlite_master`)[0]!.n;
+
+    function addObjects(file: string, triggers: number, views: number): void {
+      edit(file, (db) => {
+        db.transaction(() => {
+          for (let i = 0; i < triggers; i++) {
+            db.exec(`CREATE TRIGGER extra_t${i} AFTER INSERT ON users BEGIN SELECT ${i}; END`);
+          }
+          for (let i = 0; i < views; i++) db.exec(`CREATE VIEW extra_v${i} AS SELECT ${i} AS x`);
+        })();
+      });
+    }
+
+    it('refuses a database with 60 extra triggers and views, and changes nothing', () => {
+      const file = freshCopy();
+      addObjects(file, 30, 30);
+      const before = objectCount(file);
+
+      const r = rejection(() => prepareBackupDatabase(file, { untrusted: true }));
+
+      expect(r.reason).toBe('invalid');
+      expect(r.message).toBe('Backup database failed the integrity check');
+      // Guards: dropping objects one by one before the count is judged
+      expect(objectCount(file)).toBe(before);
+    });
+
+    it('refuses a database with far too many objects quickly, before any DROP', () => {
+      const file = freshCopy();
+      addObjects(file, 0, 20_000);
+      const before = objectCount(file);
+
+      const started = Date.now();
+      const r = rejection(() => prepareBackupDatabase(file, { untrusted: true }));
+      const elapsed = Date.now() - started;
+
+      expect(r.reason).toBe('invalid');
+      // Dropping 20,000 views one statement at a time takes many seconds; a count check does not
+      expect(elapsed).toBeLessThan(2000);
+      expect(objectCount(file)).toBe(before);
+    });
+
+    it('refuses a database with thousands of extra tables quickly, and changes nothing', () => {
+      const file = freshCopy();
+      edit(file, (db) =>
+        db.transaction(() => {
+          for (let i = 0; i < 3000; i++) db.exec(`CREATE TABLE extra_${i} (x TEXT)`);
+        })(),
+      );
+      const before = objectCount(file);
+      const started = Date.now();
+
+      const r = rejection(() => prepareBackupDatabase(file, { untrusted: true }));
+
+      expect(r.reason).toBe('invalid');
+      expect(Date.now() - started).toBeLessThan(2000);
+      expect(objectCount(file)).toBe(before);
+    });
   });
 
   it('refuses a virtual table', () => {
@@ -425,13 +577,443 @@ describe('prepareBackupDatabase: untrusted (uploaded) databases', () => {
     );
   });
 
-  it('accepts extra tables and columns (a backup of a slightly different build)', () => {
-    const file = freshCopy();
-    edit(file, (db) => {
-      db.exec('CREATE TABLE extra_table (x TEXT)');
-      db.exec('ALTER TABLE photos ADD COLUMN extra_col TEXT');
+  describe('the complete schema must equal the freshly migrated one', () => {
+    const REFUSED = 'Backup database failed the integrity check';
+
+    /** Rewrite the stored SQL of one object, as a hostile file would (the engine trusts it). */
+    function forgeSql(file: string, name: string, from: string, to: string): void {
+      edit(file, (db) => {
+        db.unsafeMode(true);
+        db.pragma('writable_schema = ON');
+        const changed = db
+          .prepare('UPDATE sqlite_master SET sql = replace(sql, ?, ?) WHERE name = ?')
+          .run(from, to, name).changes;
+        db.pragma('writable_schema = OFF');
+        expect(changed).toBe(1);
+      });
+    }
+
+    const refused = (file: string) => {
+      const r = rejection(() => prepareBackupDatabase(file, { untrusted: true }));
+      expect(r.reason).toBe('invalid');
+      expect(r.message).toBe(REFUSED);
+    };
+
+    it('refuses an extra table', () => {
+      const file = freshCopy();
+      edit(file, (db) => db.exec('CREATE TABLE extra_table (x TEXT)'));
+      refused(file);
     });
-    expect(() => prepareBackupDatabase(file, { untrusted: true })).not.toThrow();
+
+    it('refuses an extra column', () => {
+      const file = freshCopy();
+      edit(file, (db) => db.exec('ALTER TABLE photos ADD COLUMN extra_col TEXT'));
+      refused(file);
+    });
+
+    it('refuses the forged dav_token column with a conflict clause and a known default', () => {
+      const file = freshCopy();
+      forgeSql(
+        file,
+        'users',
+        'dav_token TEXT)',
+        "dav_token TEXT NOT NULL ON CONFLICT REPLACE DEFAULT 'known')",
+      );
+      refused(file);
+    });
+
+    it('refuses a changed column definition', () => {
+      const file = freshCopy();
+      forgeSql(file, 'users', 'display_name TEXT NOT NULL', 'display_name TEXT');
+      refused(file);
+    });
+
+    it('refuses a changed check constraint', () => {
+      const file = freshCopy();
+      forgeSql(
+        file,
+        'users',
+        "CHECK(role IN ('admin', 'member'))",
+        "CHECK(role IN ('admin', 'member', 'root'))",
+      );
+      refused(file);
+    });
+
+    it('refuses an extra index', () => {
+      const file = freshCopy();
+      edit(file, (db) => db.exec('CREATE INDEX extra_idx ON users (display_name)'));
+      refused(file);
+    });
+
+    it('refuses a missing index', () => {
+      const file = freshCopy();
+      edit(file, (db) => db.exec('DROP INDEX idx_users_dav_token'));
+      refused(file);
+    });
+
+    it('refuses an index with another definition under a genuine name', () => {
+      const file = freshCopy();
+      edit(file, (db) => {
+        db.exec('DROP INDEX idx_users_oidc_lookup');
+        db.exec('CREATE INDEX idx_users_oidc_lookup ON users (display_name)');
+      });
+      refused(file);
+    });
+
+    it('refuses a missing table', () => {
+      const file = freshCopy();
+      edit(file, (db) => db.exec('DROP TABLE app_settings'));
+      refused(file);
+    });
+
+    it('accepts an older database that matches the reference after migrating', () => {
+      const all = listMigrationFiles();
+      using older = disposableTempDir('cornerstone-older-subset-');
+      const bundled = join(dirname(fileURLToPath(import.meta.url)), '../db/migrations');
+      for (const name of all.slice(0, -3))
+        copyFileSync(join(bundled, name), join(older.path, name));
+      const file = join(work.path, 'older.db');
+      edit(file, (db) => {
+        registerSqlFunctions(db);
+        runMigrations(db, older.path, { quiet: true });
+        db.prepare(
+          `INSERT INTO users (id, email, display_name, role, auth_provider, created_at, updated_at)
+           VALUES ('a1', 'admin@example.test', 'Admin', 'admin', 'local', '2026-01-01', '2026-01-01')`,
+        ).run();
+      });
+      expect(
+        query<{ name: string }>(file, 'SELECT name FROM _migrations ORDER BY name').length,
+      ).toBe(all.length - 3);
+
+      expect(() => prepareBackupDatabase(file, { untrusted: true })).not.toThrow();
+
+      expect(
+        query<{ name: string }>(file, 'SELECT name FROM _migrations ORDER BY name').map(
+          (r) => r.name,
+        ),
+      ).toEqual(all);
+    });
+
+    it('refuses an older database that does not match even after migrating', () => {
+      const all = listMigrationFiles();
+      using older = disposableTempDir('cornerstone-older-subset-');
+      const bundled = join(dirname(fileURLToPath(import.meta.url)), '../db/migrations');
+      for (const name of all.slice(0, -3))
+        copyFileSync(join(bundled, name), join(older.path, name));
+      const file = join(work.path, 'older-extra.db');
+      edit(file, (db) => {
+        registerSqlFunctions(db);
+        runMigrations(db, older.path, { quiet: true });
+        db.prepare(
+          `INSERT INTO users (id, email, display_name, role, auth_provider, created_at, updated_at)
+           VALUES ('a1', 'admin@example.test', 'Admin', 'admin', 'local', '2026-01-01', '2026-01-01')`,
+        ).run();
+        db.exec('CREATE TABLE extra_table (x TEXT)');
+      });
+      refused(file);
+    });
+
+    it('accepts the unmodified current schema (the reference itself)', () => {
+      expect(() => prepareBackupDatabase(freshCopy(), { untrusted: true })).not.toThrow();
+    });
+  });
+
+  describe('a hostile definition is refused without being evaluated', () => {
+    /** How long one evaluation of the heavy expression takes here (the yardstick). */
+    function evaluationMs(): number {
+      const db = new BetterSqlite3(':memory:');
+      try {
+        const started = Date.now();
+        db.prepare('SELECT length(hex(zeroblob(100000000)))').get();
+        return Date.now() - started;
+      } finally {
+        db.close();
+      }
+    }
+    const HEAVY = 'length(hex(zeroblob(100000000))) > 0';
+
+    it('a CHECK constraint that is expensive to evaluate', () => {
+      const yardstick = evaluationMs();
+      const file = freshCopy();
+      // Stored in the schema only: nothing evaluates it while the file is made
+      edit(file, (db) => {
+        db.unsafeMode(true);
+        db.pragma('writable_schema = ON');
+        db.prepare(`UPDATE sqlite_master SET sql = replace(sql, ?, ?) WHERE name = 'users'`).run(
+          "CHECK(role IN ('admin', 'member'))",
+          `CHECK(role IN ('admin', 'member') AND ${HEAVY})`,
+        );
+        db.pragma('writable_schema = OFF');
+      });
+
+      const started = Date.now();
+      const r = rejection(() => prepareBackupDatabase(file, { untrusted: true }));
+      const elapsed = Date.now() - started;
+
+      expect(r.reason).toBe('invalid');
+      // An evaluation (a CHECK runs for every row an UPDATE touches) would cost at least the
+      // yardstick; the refusal comes from comparing text, long before
+      expect(yardstick).toBeGreaterThan(50);
+      expect(elapsed).toBeLessThan(yardstick / 2);
+    });
+
+    it('an expression index that is expensive to evaluate', () => {
+      const yardstick = evaluationMs();
+      const file = freshCopy();
+      // Creating it evaluates the expression once per row (one user): that is the fixture's cost
+      edit(file, (db) => db.exec(`CREATE INDEX hostile_idx ON users ((${HEAVY}))`));
+
+      const started = Date.now();
+      const r = rejection(() => prepareBackupDatabase(file, { untrusted: true }));
+      const elapsed = Date.now() - started;
+
+      expect(r.reason).toBe('invalid');
+      // REINDEX would evaluate it again for every row
+      expect(elapsed).toBeLessThan(yardstick / 2);
+    });
+
+    it('a generated column that is expensive to evaluate', () => {
+      const yardstick = evaluationMs();
+      const file = freshCopy();
+      edit(file, (db) => {
+        db.unsafeMode(true);
+        db.pragma('writable_schema = ON');
+        db.prepare(`UPDATE sqlite_master SET sql = replace(sql, ?, ?) WHERE name = 'users'`).run(
+          'dav_token TEXT)',
+          `dav_token TEXT, hostile INT GENERATED ALWAYS AS (${HEAVY}) VIRTUAL)`,
+        );
+        db.pragma('writable_schema = OFF');
+      });
+
+      const started = Date.now();
+      const r = rejection(() => prepareBackupDatabase(file, { untrusted: true }));
+
+      expect(['invalid', 'damaged']).toContain(r.reason);
+      expect(Date.now() - started).toBeLessThan(yardstick / 2);
+    });
+  });
+
+  describe('old databases are checked at their own migration level', () => {
+    const all = listMigrationFiles();
+
+    function olderAt(file: string, count: number, withAdmin = true): void {
+      edit(file, (db) => {
+        registerSqlFunctions(db);
+        runMigrations(db, undefined, { quiet: true, only: new Set(all.slice(0, count)) });
+        if (withAdmin) {
+          db.prepare(
+            `INSERT INTO users (id, email, display_name, role, auth_provider, created_at, updated_at)
+             VALUES ('a1', 'admin@example.test', 'Admin', 'admin', 'local', '2026-01-01', '2026-01-01')`,
+          ).run();
+        }
+      });
+    }
+
+    it.each([1, 10, 30, all.length - 10, all.length - 1, all.length])(
+      'accepts a genuine database at level %i and migrates it to today',
+      (count) => {
+        const file = join(work.path, `level-${count}.db`);
+        olderAt(file, count);
+        expect(query(file, 'SELECT name FROM _migrations')).toHaveLength(count);
+
+        expect(() => prepareBackupDatabase(file, { untrusted: true })).not.toThrow();
+
+        expect(
+          query<{ name: string }>(file, 'SELECT name FROM _migrations ORDER BY name').map(
+            (r) => r.name,
+          ),
+        ).toEqual(all);
+        expect(query<{ id: string }>(file, 'SELECT id FROM users')).toEqual([{ id: 'a1' }]);
+      },
+    );
+
+    it.each([10, all.length - 10])('refuses an extra table at level %i', (count) => {
+      const file = join(work.path, `extra-${count}.db`);
+      olderAt(file, count);
+      edit(file, (db) => db.exec('CREATE TABLE extra_table (x TEXT)'));
+      expect(rejection(() => prepareBackupDatabase(file, { untrusted: true })).reason).toBe(
+        'invalid',
+      );
+    });
+
+    it.each([10, all.length - 10])('refuses a changed column definition at level %i', (count) => {
+      const file = join(work.path, `forged-${count}.db`);
+      olderAt(file, count);
+      edit(file, (db) => {
+        db.unsafeMode(true);
+        db.pragma('writable_schema = ON');
+        db.prepare(
+          `UPDATE sqlite_master SET sql = replace(sql, 'display_name TEXT NOT NULL', 'display_name TEXT') WHERE name = 'users'`,
+        ).run();
+        db.pragma('writable_schema = OFF');
+      });
+      expect(rejection(() => prepareBackupDatabase(file, { untrusted: true })).reason).toBe(
+        'invalid',
+      );
+    });
+
+    it('refuses records with a gap: a later migration recorded, an earlier one missing', () => {
+      const file = join(work.path, 'gap.db');
+      olderAt(file, 20);
+      edit(file, (db) => db.prepare('DELETE FROM _migrations WHERE name = ?').run(all[5]!));
+      expect(rejection(() => prepareBackupDatabase(file, { untrusted: true })).reason).toBe(
+        'invalid',
+      );
+    });
+
+    it('refuses a record of a migration name that is not ours and is not newer', () => {
+      const file = join(work.path, 'alien.db');
+      olderAt(file, 20);
+      edit(file, (db) =>
+        db.prepare(`INSERT INTO _migrations (name) VALUES ('0000_alien.sql')`).run(),
+      );
+      expect(rejection(() => prepareBackupDatabase(file, { untrusted: true })).reason).toBe(
+        'invalid',
+      );
+    });
+
+    it('reports a database with a newer migration as newer before anything else', () => {
+      const file = join(work.path, 'newer.db');
+      olderAt(file, 20);
+      edit(file, (db) =>
+        db.prepare(`INSERT INTO _migrations (name) VALUES ('9999_future.sql')`).run(),
+      );
+      expect(rejection(() => prepareBackupDatabase(file, { untrusted: true })).reason).toBe(
+        'newer',
+      );
+    });
+
+    it('reports 25 unknown newer migrations as newer (a file a few releases ahead)', () => {
+      const file = join(work.path, 'many-newer.db');
+      olderAt(file, 20);
+      edit(file, (db) => {
+        const insert = db.prepare('INSERT INTO _migrations (name) VALUES (?)');
+        db.transaction(() => {
+          for (let i = 0; i < 25; i++) insert.run(`9${String(i).padStart(3, '0')}_future.sql`);
+        })();
+      });
+      const r = rejection(() => prepareBackupDatabase(file, { untrusted: true }));
+      expect(r.reason).toBe('newer');
+      expect(r.message).toBe('Backup is from a newer version of Cornerstone');
+    });
+
+    it('still reports newer for several hundred unknown newer migrations (cap 10,000)', () => {
+      const file = join(work.path, 'hundreds-newer.db');
+      olderAt(file, 20);
+      edit(file, (db) => {
+        const insert = db.prepare('INSERT INTO _migrations (name) VALUES (?)');
+        db.transaction(() => {
+          for (let i = 0; i < 500; i++) insert.run(`9${String(i).padStart(4, '0')}_future.sql`);
+        })();
+      });
+      expect(rejection(() => prepareBackupDatabase(file, { untrusted: true })).reason).toBe(
+        'newer',
+      );
+    });
+
+    it('refuses more than 10,000 rows in _migrations as invalid, not as newer', () => {
+      const file = join(work.path, 'too-many-newer.db');
+      olderAt(file, 20);
+      edit(file, (db) => {
+        const insert = db.prepare('INSERT INTO _migrations (name) VALUES (?)');
+        db.transaction(() => {
+          for (let i = 0; i < 10_001; i++) insert.run(`9${String(i).padStart(5, '0')}_future.sql`);
+        })();
+      });
+      expect(rejection(() => prepareBackupDatabase(file, { untrusted: true })).reason).toBe(
+        'invalid',
+      );
+    });
+
+    it('refuses a _migrations table with far more rows than a genuine one', () => {
+      const file = join(work.path, 'many-rows.db');
+      olderAt(file, 20);
+      edit(file, (db) => {
+        const insert = db.prepare('INSERT INTO _migrations (name) VALUES (?)');
+        db.transaction(() => {
+          for (let i = 0; i < 500; i++) insert.run(`0000_${i}.sql`);
+        })();
+      });
+      expect(rejection(() => prepareBackupDatabase(file, { untrusted: true })).reason).toBe(
+        'invalid',
+      );
+    });
+  });
+
+  describe('an uploaded database needs an active admin', () => {
+    const REFUSED = 'Backup database failed the integrity check';
+    const setUsers = (file: string, sql: string): void => edit(file, (db) => db.exec(sql));
+
+    it.each([
+      [
+        'no user at all',
+        `DELETE FROM sessions; DELETE FROM api_tokens; DELETE FROM photos; DELETE FROM users`,
+      ],
+      ['only members', `UPDATE users SET role = 'member'`],
+      ['only a deactivated admin', `UPDATE users SET deactivated_at = '2026-02-01T00:00:00.000Z'`],
+      [
+        'a deactivated admin and a member',
+        `UPDATE users SET deactivated_at = '2026-02-01T00:00:00.000Z';
+         INSERT INTO users (id, email, display_name, role, auth_provider, created_at, updated_at)
+         VALUES ('m1', 'member@example.test', 'M', 'member', 'local', '2026-01-01', '2026-01-01')`,
+      ],
+    ])('refuses %s', (_label, sql) => {
+      const file = freshCopy();
+      setUsers(file, sql);
+      const r = rejection(() => prepareBackupDatabase(file, { untrusted: true }));
+      expect(r.reason).toBe('invalid');
+      expect(r.message).toBe(REFUSED);
+    });
+
+    it('accepts one active admin, with members and a deactivated admin around', () => {
+      const file = freshCopy();
+      setUsers(
+        file,
+        `INSERT INTO users (id, email, display_name, role, auth_provider, created_at, updated_at, deactivated_at)
+         VALUES ('d1', 'old@example.test', 'Old', 'admin', 'local', '2026-01-01', '2026-01-01', '2026-02-01');
+         INSERT INTO users (id, email, display_name, role, auth_provider, created_at, updated_at)
+         VALUES ('m1', 'member@example.test', 'M', 'member', 'local', '2026-01-01', '2026-01-01')`,
+      );
+      expect(() => prepareBackupDatabase(file, { untrusted: true })).not.toThrow();
+    });
+
+    it('does not apply to a local backup (made by this instance)', () => {
+      const file = freshCopy();
+      setUsers(file, `UPDATE users SET role = 'member'`);
+      expect(() => prepareBackupDatabase(file, { untrusted: false })).not.toThrow();
+    });
+  });
+
+  describe('after the cleanup of an upload', () => {
+    it('leaves no session and no API token, and every calendar token is NULL', () => {
+      const file = freshCopy();
+      edit(file, (db) => {
+        const user = db.prepare(
+          `INSERT INTO users (id, email, display_name, auth_provider, created_at, updated_at, dav_token)
+           VALUES (?, ?, 'Person', 'local', '2026-01-01', '2026-01-01', ?)`,
+        );
+        const session = db.prepare(
+          `INSERT INTO sessions (id, user_id, expires_at, created_at) VALUES (?, ?, '2099-01-01', '2026-01-01')`,
+        );
+        const token = db.prepare(
+          `INSERT INTO api_tokens (id, user_id, name, token_hash, token_hint, created_at)
+           VALUES (?, ?, 'T', ?, 'abcd', '2026-01-01')`,
+        );
+        for (let i = 0; i < 5; i++) {
+          user.run(`user-${i}`, `p${i}@example.test`, `dav-${i}`);
+          session.run(`s-${i}-a`, `user-${i}`);
+          session.run(`s-${i}-b`, `user-${i}`);
+          token.run(`tok-${i}`, `user-${i}`, `uniq-hash-${i}`);
+        }
+      });
+
+      prepareBackupDatabase(file, { untrusted: true });
+
+      expect(query(file, 'SELECT * FROM sessions')).toEqual([]);
+      expect(query(file, 'SELECT * FROM api_tokens')).toEqual([]);
+      expect(query(file, 'SELECT id FROM users WHERE dav_token IS NOT NULL')).toEqual([]);
+      expect(query<{ n: number }>(file, 'SELECT COUNT(*) AS n FROM users')[0]!.n).toBe(6);
+    });
   });
 
   it.each([
@@ -469,14 +1051,60 @@ describe('prepareBackupDatabase: untrusted (uploaded) databases', () => {
     );
   });
 
-  it('accepts every allowed photo MIME type and a UUID in upper case', () => {
-    const file = freshCopy();
-    edit(file, (db) =>
-      db
-        .prepare('UPDATE photos SET id = ?, mime_type = ?')
-        .run(PHOTO_ID.toUpperCase(), 'image/webp'),
-    );
-    expect(() => prepareBackupDatabase(file, { untrusted: true })).not.toThrow();
+  it('accepts every allowed photo MIME type with a lower-case UUID', () => {
+    for (const mime of ['image/jpeg', 'image/png', 'image/webp']) {
+      const file = freshCopy();
+      edit(file, (db) => db.prepare('UPDATE photos SET mime_type = ?').run(mime));
+      expect(() => prepareBackupDatabase(file, { untrusted: true })).not.toThrow();
+    }
+  });
+
+  it.each([
+    ['upper case', PHOTO_ID.toUpperCase()],
+    ['mixed case', `${PHOTO_ID.slice(0, 8).toUpperCase()}${PHOTO_ID.slice(8)}`],
+  ])(
+    'refuses a photo whose UUID is in %s (photo files are found by the lower-case form)',
+    (_label, id) => {
+      const file = freshCopy();
+      edit(file, (db) => db.prepare('UPDATE photos SET id = ?').run(id));
+      expect(rejection(() => prepareBackupDatabase(file, { untrusted: true })).reason).toBe(
+        'invalid',
+      );
+    },
+  );
+
+  describe('a forged index entry', () => {
+    const lookups = (file: string) => ({
+      indexed: query(
+        file,
+        `SELECT id FROM users INDEXED BY idx_users_oidc_lookup WHERE oidc_subject = 'sub-a'`,
+      ),
+      scan: query(file, `SELECT id FROM users NOT INDEXED WHERE oidc_subject = 'sub-a'`),
+    });
+
+    it('is a real forgery: quick_check passes while the index and the table disagree', () => {
+      const file = join(work.path, 'forged.db');
+      writeFileSync(file, forgedIndexDatabase());
+      expect(query<{ quick_check: string }>(file, 'PRAGMA quick_check')).toEqual([
+        { quick_check: 'ok' },
+      ]);
+      expect(lookups(file).indexed).toEqual([{ id: 'u2' }]);
+      expect(lookups(file).scan).toEqual([{ id: 'u3' }]);
+    });
+
+    it('is repaired (REINDEX) for an upload: the index answers what the table says', () => {
+      const file = join(work.path, 'forged.db');
+      writeFileSync(file, forgedIndexDatabase());
+
+      prepareBackupDatabase(file, { untrusted: true });
+
+      const { indexed, scan } = lookups(file);
+      expect(indexed).toEqual(scan);
+      expect(scan).toEqual([{ id: 'u3' }]);
+      expect(query<{ integrity_check: string }>(file, 'PRAGMA integrity_check')).toEqual([
+        { integrity_check: 'ok' },
+      ]);
+    });
   });
 
   it('accepts a local database with a bad photo row (only uploads are checked)', () => {
