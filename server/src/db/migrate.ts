@@ -17,7 +17,11 @@ export function listMigrationFiles(customMigrationsDir?: string): string[] {
     .sort();
 }
 
-export function runMigrations(db: Database.Database, customMigrationsDir?: string): void {
+export function runMigrations(
+  db: Database.Database,
+  customMigrationsDir?: string,
+  options: { quiet?: boolean } = {},
+): void {
   db.exec(`
     CREATE TABLE IF NOT EXISTS _migrations (
       name TEXT PRIMARY KEY,
@@ -52,6 +56,6 @@ export function runMigrations(db: Database.Database, customMigrationsDir?: strin
       })();
     } // FK re-enabled here even if transaction throws
 
-    console.warn(`Applied migration: ${file}`);
+    if (!options.quiet) console.warn(`Applied migration: ${file}`);
   }
 }

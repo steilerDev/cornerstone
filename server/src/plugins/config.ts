@@ -35,6 +35,8 @@ export interface AppConfig {
   backupDir: string;
   backupCadence?: string;
   backupRetention?: number;
+  /** Maximum size of an uploaded backup in MB (BACKUP_UPLOAD_MAX_SIZE_MB, default 20480) */
+  backupUploadMaxSizeMb: number;
   llmBaseUrl?: string;
   llmApiKey?: string;
   llmModel?: string;
@@ -85,7 +87,10 @@ export const INTEGRATION_ENV: {
     optional: ['OIDC_JIT_PROVISIONING'],
   },
   calendarContacts: { required: [], optional: [] },
-  backups: { required: ['BACKUP_CADENCE'], optional: ['BACKUP_RETENTION', 'BACKUP_DIR'] },
+  backups: {
+    required: ['BACKUP_CADENCE'],
+    optional: ['BACKUP_RETENTION', 'BACKUP_DIR', 'BACKUP_UPLOAD_MAX_SIZE_MB'],
+  },
   diaryEvents: { required: [], optional: [] },
   money: { required: [], optional: ['CURRENCY', 'VAT_RATE'] },
   photos: { required: [], optional: ['PHOTO_STORAGE_PATH', 'PHOTO_MAX_FILE_SIZE_MB'] },
@@ -344,6 +349,19 @@ export function loadConfig(env: Record<string, string | undefined>): AppConfig {
     }
   }
 
+  const backupUploadMaxSizeStr = getValue('BACKUP_UPLOAD_MAX_SIZE_MB');
+  let backupUploadMaxSizeMb = 20480;
+  if (backupUploadMaxSizeStr !== undefined) {
+    const parsed = parseStrictInteger(backupUploadMaxSizeStr);
+    if (isNaN(parsed) || parsed <= 0) {
+      errors.push(
+        `BACKUP_UPLOAD_MAX_SIZE_MB must be a positive integer, got: ${backupUploadMaxSizeStr}`,
+      );
+    } else {
+      backupUploadMaxSizeMb = parsed;
+    }
+  }
+
   // Validate that BACKUP_DIR is not a child of the app data directory
   const dataDir = path.dirname(databaseUrl);
   const resolvedBackupDir = path.resolve(backupDir);
@@ -475,6 +493,7 @@ export function loadConfig(env: Record<string, string | undefined>): AppConfig {
     backupDir,
     backupCadence,
     backupRetention,
+    backupUploadMaxSizeMb,
     llmBaseUrl,
     llmApiKey,
     llmModel,

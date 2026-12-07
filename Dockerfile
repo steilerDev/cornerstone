@@ -147,6 +147,10 @@ ENV HOST=0.0.0.0
 ENV DATABASE_URL=/app/data/cornerstone.db
 ENV LOG_LEVEL=info
 ENV CURRENCY=EUR
+# Version shown in backup manifests (read by the server as APP_VERSION; not a setting).
+# Repeated here because the ARG of the builder stage is not visible in this stage.
+ARG APP_VERSION=0.0.0-dev
+ENV APP_VERSION=${APP_VERSION}
 
 # Health check — exec form required (DHI production image has no /bin/sh)
 # Uses /api/health/ready which verifies DB access and password hashing round-trip

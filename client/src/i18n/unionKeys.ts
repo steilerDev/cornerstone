@@ -76,7 +76,11 @@ import {
   SCHEDULE_SUBJECT_KINDS,
 } from '../lib/scheduleViewKeys.js';
 import { ATTENTION_KIND_WORDS } from '../lib/attention/kinds.js';
-import { BACKUP_RUN_OUTCOMES, INTEGRATION_STATUSES } from '../lib/integrationStatus.js';
+import {
+  BACKUP_ORIGINS,
+  BACKUP_RUN_OUTCOMES,
+  INTEGRATION_STATUSES,
+} from '../lib/integrationStatus.js';
 import { USER_ACCOUNT_STATUSES } from '../lib/userAccountStatus.js';
 import { API_TOKEN_STATUSES } from '../lib/apiTokenStatus.js';
 import { API_TOKEN_EXPIRY_CHOICES } from '../lib/apiTokenExpiry.js';
@@ -299,6 +303,8 @@ export const I18N_UNION_KEYS = {
   integrationStatus: unionKeySet('common', 'integrationStatus', INTEGRATION_STATUSES),
   /** common — last automatic backup outcome chip (#2217). */
   backupRun: unionKeySet('common', 'backupRun', BACKUP_RUN_OUTCOMES),
+  /** common — origin chip of an uploaded backup on Settings > Backups (#2405). */
+  backupOrigin: unionKeySet('common', 'backupOrigin', BACKUP_ORIGINS),
   /** common — account chip on Settings > Users (Active, Locked, Deactivated) (#2219). */
   userAccountStatus: unionKeySet('common', 'userAccountStatus', USER_ACCOUNT_STATUSES),
   /** common — expired chip on Settings > Account > API access (#2394). */

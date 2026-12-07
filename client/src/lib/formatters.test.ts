@@ -705,6 +705,28 @@ describe('formatFileSize', () => {
     });
   });
 
+  describe('GB tier (#2405)', () => {
+    const GB = 1024 * 1024 * 1024;
+
+    it('formats one byte below 1 GB as MB, never as "1.0 GB"', () => {
+      const result = formatFileSize(GB - 1, 'en-US');
+      expect(result).toContain('MB');
+      expect(result).not.toContain('GB');
+    });
+
+    it('formats exactly 1 GB as "1.0 GB" (GB boundary, inclusive)', () => {
+      expect(formatFileSize(GB, 'en-US')).toBe('1.0 GB');
+    });
+
+    it('formats the default 20 GB upload limit as "20.0 GB", not "20,480.0 MB"', () => {
+      expect(formatFileSize(20 * GB, 'en-US')).toBe('20.0 GB');
+    });
+
+    it('formats 1.5 GB with a comma decimal separator in de-DE', () => {
+      expect(formatFileSize(1.5 * GB, 'de-DE')).toBe('1,5 GB');
+    });
+  });
+
   describe('locale-aware decimal formatting', () => {
     it('formats 1572864 bytes (1.5 MB) in de-DE with a comma decimal separator', () => {
       const result = formatFileSize(1572864, 'de-DE');

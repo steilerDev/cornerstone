@@ -42,7 +42,7 @@ A token cannot do these things. Use the browser for them:
 - Create, list, or revoke API tokens
 - Change your password, your profile, or your calendar and contacts sync settings
 - Create, change, deactivate, or unlock users
-- Create, delete, or restore backups
+- Create, download, upload, delete, or restore backups
 
 A token that tries one of these actions gets `403 SESSION_REQUIRED`.
 
@@ -81,7 +81,7 @@ An agent with a token has your full rights in the app. It can delete data, and n
 - **Deactivating a user** stops all of that user's tokens at once. Deactivate the account in Cornerstone to cut off a person's access, including their tokens.
 - **Disabling a person only at the sign-in provider** (for example in Authentik or Keycloak) does **not** stop their tokens. Deactivate the account in Cornerstone as well.
 - **Changing a password** does **not** revoke tokens.
-- **Restoring a backup** can bring back a token that was revoked after the backup was taken. Administrators cannot see other users' tokens, so after a restore ask every user to check their own tokens in **Settings › Account › API access** and revoke any that should not work. To stop a person's tokens at once, deactivate their account.
+- **Restoring a backup** can bring back a token that was revoked after the backup was taken. An uploaded backup carries no tokens, so its users create them again. Administrators cannot see other users' tokens, so after a restore ask every user to check their own tokens in **Settings › Account › API access** and revoke any that should not work. To stop a person's tokens at once, deactivate their account.
 - **A sign-in proxy in front of Cornerstone** must let requests to `/api/` through to Cornerstone without its own sign-in page, and must forward the `Authorization` header unchanged. Otherwise agents cannot reach the API. Cornerstone still checks every token.
 
 ## Errors

@@ -75,7 +75,7 @@ Names of screens, sections and tabs.
 | **Project setup** | The settings of the house: lists, categories, trades and photo orientations. | Manage |
 | **Account** | Your own login, name, language and theme. | -- |
 | **Users** | The household members who can sign in, and their roles. | User management |
-| **Backups** | Copies of the database you can create and restore. | -- |
+| **Backups** | Copies of your data you can create, download, upload and restore. | -- |
 | **Integrations** | Connections to other services such as Paperless, AI and calendar feeds. | -- |
 | **Documents** | The Paperless documents linked to your records (only with Paperless). | -- |
 | **Payment** | An invoice or progress payment was paid; as a tab, the payments of a record. | -- |

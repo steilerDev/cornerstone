@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import {
   buildApiTokenStatusVariants,
   buildAttentionTierVariants,
+  buildBackupOriginVariants,
   buildBackupRunVariants,
   buildBudgetVerdictVariants,
   buildCostLineStateVariants,
@@ -33,6 +34,7 @@ export function useStatusBadgeVariants() {
     () => ({
       integration: buildIntegrationStatusVariants(t),
       backupRun: buildBackupRunVariants(t),
+      backupOrigin: buildBackupOriginVariants(t),
       userAccount: buildUserAccountStatusVariants(t),
       apiToken: buildApiTokenStatusVariants(t),
       invoice: buildInvoiceStatusVariants(t),

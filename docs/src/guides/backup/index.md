@@ -7,7 +7,7 @@ title: Backups
 
 Cornerstone has a built-in backup feature that snapshots your entire app data directory -- the SQLite database and any associated files like diary photos -- into a single compressed archive. Backups can be created manually from the admin UI or run automatically on a schedule, with optional retention limits to keep the backup directory tidy.
 
-This guide walks through configuring the backup directory, scheduling automatic backups, and restoring from an archive when you need to roll back.
+This guide walks through configuring the backup directory, scheduling automatic backups, and restoring from an archive when you need to roll back. It also covers downloading a backup, uploading one from another server, and the reverse proxy settings that large uploads need.
 
 ## What Gets Backed Up
 
@@ -29,13 +29,14 @@ Archives created by earlier Cornerstone versions (which contained the live datab
 
 ## Configuration
 
-All backup behaviour is controlled by three environment variables:
+All backup behaviour is controlled by four environment variables:
 
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `BACKUP_DIR` | `/backups` | Directory where backup archives are written. Must be outside the app data directory. |
 | `BACKUP_CADENCE` | -- | Cron expression for automatic scheduled backups. If unset, only manual backups are available. |
-| `BACKUP_RETENTION` | -- | Maximum number of backup archives to keep. Oldest are deleted when the limit is exceeded. If unset, archives are kept indefinitely. |
+| `BACKUP_RETENTION` | -- | Maximum number of local backup archives to keep. Oldest local archives are deleted when the limit is exceeded. Uploaded backups are never counted or deleted. If unset, archives are kept indefinitely. |
+| `BACKUP_UPLOAD_MAX_SIZE_MB` | `20480` (20 GB) | Largest backup that can be uploaded, in MB. Larger uploads are refused. Must be a positive whole number. |
 
 These are also listed alongside the other server settings in [Configuration](/getting-started/configuration#backups).
 
@@ -93,19 +94,59 @@ volumes:
 
 ## Manual Backups
 
-When the backup feature is configured, a **Backups** entry appears in the admin sidebar (admins only).
+Backups are at **Settings > Backups**. Only admins can see the page.
 
 From the Backups page you can:
 
 - **Create Backup** -- triggers a new backup archive immediately
 - **Restore** -- restores from a selected archive (see [Restoring from a Backup](#restoring-from-a-backup) below)
+- **Download** -- saves a copy of an archive to your computer
+- **Upload backup** -- adds an archive from another server, or one you downloaded earlier
 - **Delete** -- removes a specific archive from disk
 
-The list shows each archive's filename, creation timestamp, and size on disk, sorted newest-first.
+The list shows each archive's filename, creation timestamp, and size on disk, sorted newest-first. Uploaded backups show an **Uploaded** badge.
 
 :::note Admin-only
 All backup actions -- create, list, restore, and delete -- require an admin role. Members do not see the Backups page.
 :::
+
+### Downloading a Backup
+
+Select **Download** on a backup row to save it to your computer. The file is the same `.tar.gz` archive that Cornerstone made.
+
+:::caution Keep downloaded backups safe
+A backup holds all your data and your sign-in details, including password hashes and tokens. Store downloads somewhere private, and never share them.
+:::
+
+Some browsers, such as Safari, unpack a downloaded `.gz` file automatically. If that happens, upload the original `.tar.gz` file instead.
+
+### Uploading a Backup
+
+Select **Upload backup** on the Backups page to add an archive from another server, or one you downloaded earlier. Choose the `.tar.gz` file.
+
+- Cornerstone shows the upload progress, then checks the file. A large backup can take a while to check.
+- An uploaded backup appears in the list with an **Uploaded** badge. Its date is the time the backup was made.
+- Uploaded backups stay until you delete them. Retention never counts or removes them.
+- **Cancel** stops an upload. If you leave the page during an upload, the upload stops and nothing is saved.
+- Only one upload runs at a time. While an upload runs, **Upload backup** and **Restore** are unavailable. **Create Backup**, **Download** and **Delete** still work.
+
+The limit for an upload is set by `BACKUP_UPLOAD_MAX_SIZE_MB` (20 GB by default). A note under the toolbar on the Backups page shows the limit.
+
+### What Cornerstone Refuses
+
+Cornerstone checks a file before it is kept. It refuses these:
+
+| Message | Why |
+|---------|-----|
+| This file is not a Cornerstone backup. Choose a backup you downloaded from Cornerstone. | The file is not a Cornerstone archive. A raw database file is refused too. |
+| This backup is damaged and cannot be used. Download it again and try once more. | The archive cannot be read to the end, or its database fails the integrity check. |
+| This backup was made with a newer version of Cornerstone. Update Cornerstone first. | The backup comes from a newer release than the one you run. Update, then upload it again. |
+| This file is too large. The limit is set by `BACKUP_UPLOAD_MAX_SIZE_MB`. | The file is above the upload limit. |
+| The file is too large for the proxy in front of Cornerstone. | A reverse proxy refused the upload. Raise its limit (see [Large Uploads Behind a Reverse Proxy](#large-uploads-behind-a-reverse-proxy)). |
+| There is not enough free space on the server to keep this backup. | The disk does not have room for the file and a small reserve. |
+| The connection was lost before the upload finished. Nothing was saved. | The network dropped during the upload. Try again. |
+
+A refused upload changes nothing. Cornerstone removes the partial file.
 
 ## Scheduled Backups
 
@@ -153,19 +194,23 @@ If a scheduled backup fails -- for example because the backup directory is full 
 
 ## Retention Policy
 
-Set `BACKUP_RETENTION` to a positive integer to cap the number of archives Cornerstone keeps. After every backup (manual or scheduled), Cornerstone counts the archives in `BACKUP_DIR` and deletes the oldest ones until the count is at or below the limit.
+Set `BACKUP_RETENTION` to a positive integer to cap the number of local backups Cornerstone keeps. After every backup (manual or scheduled), Cornerstone counts the local archives in `BACKUP_DIR` and deletes the oldest ones until the count is at or below the limit.
 
 For example, with `BACKUP_RETENTION=7` and a daily cadence, you always have roughly the last week of backups on disk.
 
 If `BACKUP_RETENTION` is unset, archives accumulate indefinitely -- you are responsible for pruning them manually.
 
+Uploaded backups are never counted or deleted automatically. They stay until you delete them, however many there are.
+
 :::caution Retention only counts valid archives
-The retention sweep only inspects files matching the `cornerstone-backup-*.tar.gz` naming pattern. Other files in `BACKUP_DIR` are ignored, so you can safely keep notes or off-site copies alongside the managed archives without risking accidental deletion.
+The retention sweep only inspects files matching the `cornerstone-backup-*.tar.gz` naming pattern. Uploaded archives are named `cornerstone-upload-*.tar.gz` and are never inspected. Other files in `BACKUP_DIR` are ignored, so you can safely keep notes or off-site copies alongside the managed archives without risking accidental deletion.
 :::
 
 ## Restoring from a Backup
 
 Restoring replaces the **entire app data directory** with the contents of the selected archive. Any tasks, money records, photos, or other data added since that backup was taken will be lost.
+
+Everyone is signed out after a restore, so every user signs in again.
 
 To restore:
 
@@ -176,8 +221,10 @@ To restore:
 
 After the process exits, your container orchestrator (Docker, Compose, Kubernetes, etc.) will restart the container automatically -- and the new instance comes up against the restored data.
 
+For an uploaded backup, the warning dialog also says that users and passwords from the backup replace the current ones, and that calendar apps and API tokens must be set up again.
+
 :::caution API tokens
-A restore can bring back an API token that was revoked after the backup was taken, so that token works again. Administrators cannot see other users' tokens. After a restore, ask each user to check their tokens in **Settings › Account › API access**. Deactivate an account to stop that person's tokens at once. See [Use the API with a token](/guides/users/api-tokens).
+A restore can bring back an API token that was revoked after the backup was taken, so that token works again. Administrators cannot see other users' tokens. After a restore, ask each user to check their tokens in **Settings › Account › API access**. Deactivate an account to stop that person's tokens at once. An uploaded backup carries no API tokens, so users create them again. See [Use the API with a token](/guides/users/api-tokens).
 :::
 
 :::caution Restoring is destructive
@@ -190,15 +237,21 @@ The restore flow exits the Node.js process intentionally so the new data directo
 
 ### Restoring on a New Host
 
-To migrate Cornerstone to a different machine using a backup:
+To move Cornerstone to another server with a backup:
 
-1. Copy the `.tar.gz` archive from the source host's `BACKUP_DIR` to the new host
-2. Start a fresh Cornerstone container on the new host with the same `BACKUP_DIR` mount
-3. Drop the archive into the mounted backup directory
-4. Open the Backups page on the new host -- the archive appears in the list
-5. Click **Restore** and confirm
+1. On the old server, download the backup you want (see [Downloading a Backup](#downloading-a-backup)).
+2. On the new server, start Cornerstone with a backup folder mounted at `BACKUP_DIR`, and sign in as an admin.
+3. Open **Settings > Backups** and select **Upload backup**. Choose the `.tar.gz` file.
+4. Select **Restore** on the uploaded backup and confirm.
 
-The restore flow rebuilds the data directory from the archive, so the new host comes up with the same database, photos, and configuration.
+Accounts and passwords come along with the backup. After the restore:
+
+- Check **Settings > Users**.
+- Connect your calendar apps again. Calendar and contact sync stop working until you do.
+- Create your API tokens again. An uploaded backup carries no tokens.
+- Everyone signs in again.
+
+If your proxy refuses a file that is too large to upload, copy the archive into the backup folder, keeping its file name, and restore it from the list. Cornerstone lists the archives it recognises.
 
 ### Restore Failure Handling
 
@@ -206,6 +259,7 @@ If a restore fails:
 
 - **Archive rejected during validation** (corrupt, from a newer version, or missing the database) -- the server logs the failure (`RESTORE_FAILED`), **keeps running** with your current data intact, and another backup or restore can be started. No data is modified. Check the container logs for details and try a different archive. The web interface still shows the 'Server is restarting' message, so if the data looks unchanged after refreshing, check the container logs.
 - **Swap failure** -- if the data swap encounters an error after the archive is validated, the server automatically rolls back to reinstate your original data, logs the error, and exits with code 1. On restart, your original data is restored.
+- **Failed upgrade** -- a backup made by an earlier version is upgraded during the restore. If the upgrade fails, nothing changes.
 
 :::info
 If a restore is interrupted by a crash (for example, power loss) during the swap, the next startup detects it automatically. If the swap had not finished, your original data is reinstated. If it had finished, the leftover temporary files are removed and the restored data is kept.
@@ -230,6 +284,84 @@ Bind mounts make this easier than named volumes, since the archives live at a kn
 :::note Archive file permissions
 New archives are created readable only by the user Cornerstone runs as (the `node` user in the official image; check with `docker exec <container> id -u`), with mode 0600. A copy job that runs as a different, non-root UID (for example an automated off-site sync service) cannot read the archives. Solutions: run the copy job as the same UID or as root, or have the copy job `chmod` the archives itself. Archives created by earlier versions of Cornerstone keep their original mode.
 :::
+
+## Large Uploads Behind a Reverse Proxy
+
+An uploaded backup can be as large as `BACKUP_UPLOAD_MAX_SIZE_MB` (20 GB by default). Your reverse proxy must accept a request body that large and must not cut the upload short. Check these settings in the proxy:
+
+- **Body size:** the largest request the proxy accepts. nginx accepts only 1 MB by default. Set it to at least `BACKUP_UPLOAD_MAX_SIZE_MB`.
+- **Timeouts:** a large upload can take an hour or more. Do not set a limit on the total upload time. In nginx the timeouts count only pauses, so 300 seconds is enough. Traefik stops every upload after 60 seconds by default, so turn that limit off. Cornerstone itself drops an upload after 2 minutes without data.
+- **Request buffering:** turn it off, so the proxy passes the file on as it arrives instead of storing a full copy first.
+
+**nginx**
+
+```nginx
+server {
+    # ...
+    client_max_body_size 20G;
+    client_body_timeout 300s;
+    proxy_request_buffering off;
+    proxy_max_temp_file_size 0;
+    proxy_read_timeout 300s;
+    proxy_send_timeout 300s;
+
+    location / {
+        proxy_pass http://cornerstone:3000;
+    }
+}
+```
+
+`proxy_max_temp_file_size 0` keeps slow backup downloads off the proxy's disk.
+
+**Caddy**
+
+```caddy
+{
+    servers {
+        timeouts {
+            read_body_idle 5m
+        }
+    }
+}
+
+cornerstone.example.com {
+    request_body {
+        max_size 20GiB
+    }
+    reverse_proxy cornerstone:3000
+}
+```
+
+Caddy stops an upload that pauses for a minute. The `read_body_idle` option in the global block sets a longer pause limit. Caddy does not store request bodies before it forwards them, so it needs no request-buffering setting. The `request_body` block is optional: it caps the upload size, and it counts GiB, not GB.
+
+**Traefik**
+
+Traefik 3.8 or newer: set the read timeout on the Cornerstone router in the dynamic configuration. Other sites keep their protection against slow clients.
+
+```yaml
+http:
+  routers:
+    cornerstone:
+      respondingTimeouts:
+        readTimeout: 0s
+```
+
+Older Traefik versions: set it on the entry point in the static configuration. This removes the protection against slow clients for every site on that entry point.
+
+```yaml
+entryPoints:
+  websecure:
+    address: ':443'
+    transport:
+      respondingTimeouts:
+        readTimeout: 0s
+```
+
+:::tip Hosted proxies
+Some hosted proxies and load balancers have a fixed upload limit that you cannot change. If your proxy refuses the upload, copy the backup file into the backup folder instead. See [Restoring on a New Host](#restoring-on-a-new-host).
+:::
+
+These settings were tested with nginx 1.26, Caddy 2.11.9 and Traefik 3.8.1.
 
 ## Troubleshooting
 

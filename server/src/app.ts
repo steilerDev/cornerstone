@@ -297,6 +297,9 @@ export async function buildApp(): Promise<FastifyInstance> {
   await app.register(attentionRoutes, { prefix: '/api/attention' });
   await app.register(homeRoutes, { prefix: '/api/home' });
 
+  // Remove what an interrupted backup or upload left behind, then start the scheduler
+  await backupService.sweepBackupDir(app.config.backupDir, app.log);
+
   // Initialize automatic backup scheduler (if configured)
   backupService.initScheduler(app.db, app.config, app.log);
 

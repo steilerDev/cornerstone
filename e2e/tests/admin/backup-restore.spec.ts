@@ -21,24 +21,27 @@
 
 import { test, expect } from '../../fixtures/auth.js';
 import { AppShellPage } from '../../pages/AppShellPage.js';
-import { BackupsPage } from '../../pages/BackupsPage.js';
+import { BackupsPage, MOCK_UPLOAD_MAX_BYTES, mockBackupMeta } from '../../pages/BackupsPage.js';
 import { API, ROUTES } from '../../fixtures/testData.js';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Shared mock backup data
 // ─────────────────────────────────────────────────────────────────────────────
 
-const MOCK_BACKUP_1 = {
+const MOCK_BACKUP_1 = mockBackupMeta({
   filename: 'cornerstone-backup-2026-03-22T100000Z.tar.gz',
   createdAt: '2026-03-22T10:00:00.000Z',
   sizeBytes: 1048576, // 1 MB
-};
+});
 
-const MOCK_BACKUP_2 = {
+const MOCK_BACKUP_2 = mockBackupMeta({
   filename: 'cornerstone-backup-2026-03-21T083000Z.tar.gz',
   createdAt: '2026-03-21T08:30:00.000Z',
   sizeBytes: 512000, // 500 KB
-};
+});
+
+/** Every list response now carries the upload limit (#2405). */
+const UPLOAD = { maxBytes: MOCK_UPLOAD_MAX_BYTES };
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Scenario 1: Admin navigation and page heading [smoke]
@@ -138,7 +141,7 @@ test.describe('Backups page — mocked API responses', () => {
         await route.fulfill({
           status: 200,
           contentType: 'application/json',
-          body: JSON.stringify({ backups: [MOCK_BACKUP_1, MOCK_BACKUP_2] }),
+          body: JSON.stringify({ backups: [MOCK_BACKUP_1, MOCK_BACKUP_2], upload: UPLOAD }),
         });
       } else {
         await route.continue();
@@ -149,11 +152,11 @@ test.describe('Backups page — mocked API responses', () => {
   // ─── Scenario 3: Create backup ────────────────────────────────────────────
 
   test('Create backup adds new entry to the list', async ({ page }) => {
-    const newBackup = {
+    const newBackup = mockBackupMeta({
       filename: 'cornerstone-backup-2026-03-22T120000Z.tar.gz',
       createdAt: '2026-03-22T12:00:00.000Z',
       sizeBytes: 2097152, // 2 MB
-    };
+    });
 
     // Mock POST /api/backups to return a new backup.
     // Use route.fallback() (not route.continue()) for non-POST requests so they
@@ -250,7 +253,7 @@ test.describe('Backups page — mocked API responses', () => {
         await route.fulfill({
           status: 200,
           contentType: 'application/json',
-          body: JSON.stringify({ backups: remaining }),
+          body: JSON.stringify({ backups: remaining, upload: UPLOAD }),
         });
       } else {
         await route.continue();

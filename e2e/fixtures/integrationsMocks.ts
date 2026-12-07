@@ -57,7 +57,10 @@ export const CONFIGURED_INTEGRATIONS: IntegrationsStatusResponse = {
     retention: 7,
     lastRun: { timestamp: '2026-03-22T10:00:00.000Z', success: true },
     nextRun: '2026-03-23T02:00:00.000Z',
-    env: { required: ['BACKUP_CADENCE'], optional: ['BACKUP_DIR', 'BACKUP_RETENTION'] },
+    env: {
+      required: ['BACKUP_CADENCE'],
+      optional: ['BACKUP_DIR', 'BACKUP_RETENTION', 'BACKUP_UPLOAD_MAX_SIZE_MB'],
+    },
   },
   // History is always on (#2223): no variable, no setup.
   diaryEvents: { enabled: true, env: { required: [], optional: [] } },

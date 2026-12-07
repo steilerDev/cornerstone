@@ -41,7 +41,7 @@ type DbType = BetterSQLite3Database<typeof schemaTypes>;
 /**
  * Allowed MIME types for photo uploads.
  */
-const ALLOWED_MIME_TYPES = new Set([
+export const ALLOWED_MIME_TYPES = new Set([
   'image/jpeg',
   'image/png',
   'image/webp',

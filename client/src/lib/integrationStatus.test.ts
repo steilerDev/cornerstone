@@ -1,5 +1,6 @@
 import { describe, it, expect } from '@jest/globals';
 import {
+  BACKUP_ORIGINS,
   BACKUP_RUN_OUTCOMES,
   INTEGRATION_STATUSES,
   paperlessChipState,
@@ -18,6 +19,10 @@ describe('integration status vocabularies', () => {
 
   it('lists the two backup run outcomes', () => {
     expect([...BACKUP_RUN_OUTCOMES]).toEqual(['succeeded', 'failed']);
+  });
+
+  it('lists the one backup origin chip, uploaded (local backups carry none)', () => {
+    expect([...BACKUP_ORIGINS]).toEqual(['uploaded']);
   });
 });
 

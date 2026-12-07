@@ -8,7 +8,7 @@
  */
 
 import { jest, describe, it, expect, beforeEach } from '@jest/globals';
-import { screen, waitFor, render } from '@testing-library/react';
+import { screen, waitFor, render, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import type { ReactNode } from 'react';
@@ -17,10 +17,12 @@ import type * as AuthContextTypes from '../../contexts/AuthContext.js';
 import { ApiClientError } from '../../lib/apiClient.js';
 import enErrors from '../../i18n/en/errors.json';
 import enSettings from '../../i18n/en/settings.json';
+import { ToastProvider } from '../../components/Toast/ToastContext.js';
 import { ownNavigations } from '../../test/navLandmarks.js';
 import badgeStyles from '../../components/Badge/Badge.module.css';
 import type {
   BackupListResponse,
+  BackupMeta,
   BackupResponse,
   RestoreInitiatedResponse,
   BackupSchedulerStatusResponse,
@@ -41,6 +43,7 @@ const mockCreateBackup = jest.fn<typeof BackupsApiTypes.createBackup>();
 const mockDeleteBackup = jest.fn<typeof BackupsApiTypes.deleteBackup>();
 const mockRestoreBackup = jest.fn<typeof BackupsApiTypes.restoreBackup>();
 const mockGetSchedulerStatus = jest.fn<typeof BackupsApiTypes.getSchedulerStatus>();
+const mockUploadBackup = jest.fn<typeof BackupsApiTypes.uploadBackup>();
 
 jest.unstable_mockModule('../../lib/backupsApi.js', () => ({
   listBackups: mockListBackups,
@@ -48,6 +51,8 @@ jest.unstable_mockModule('../../lib/backupsApi.js', () => ({
   deleteBackup: mockDeleteBackup,
   restoreBackup: mockRestoreBackup,
   getSchedulerStatus: mockGetSchedulerStatus,
+  uploadBackup: mockUploadBackup,
+  backupDownloadUrl: (filename: string) => `/api/backups/${encodeURIComponent(filename)}/download`,
 }));
 
 // Mock formatters to provide stable date formatting in tests.
@@ -77,7 +82,8 @@ jest.unstable_mockModule('../../lib/formatters.js', () => {
       }).format(value);
     if (bytes < 1024) return `${bytes} B`;
     if (bytes < 1024 * 1024) return `${oneDecimal(bytes / 1024)} KB`;
-    return `${oneDecimal(bytes / (1024 * 1024))} MB`;
+    if (bytes < 1024 * 1024 * 1024) return `${oneDecimal(bytes / (1024 * 1024))} MB`;
+    return `${oneDecimal(bytes / (1024 * 1024 * 1024))} GB`;
   };
   return {
     formatDate: fmtDate,
@@ -100,17 +106,39 @@ jest.unstable_mockModule('../../lib/formatters.js', () => {
 
 // ─── Fixtures ─────────────────────────────────────────────────────────────────
 
-const backup1 = {
+const backup1: BackupMeta = {
   filename: 'cornerstone-backup-2026-03-22T020000Z.tar.gz',
   createdAt: '2026-03-22T02:00:00.000Z',
   sizeBytes: 102400,
+  source: 'local',
+  uploadedAt: null,
 };
 
-const backup2 = {
+const backup2: BackupMeta = {
   filename: 'cornerstone-backup-2026-01-01T000000Z.tar.gz',
   createdAt: '2026-01-01T00:00:00.000Z',
   sizeBytes: 81920,
+  source: 'local',
+  uploadedAt: null,
 };
+
+/** A list response with the upload limit the page needs (20 GB, the server default). */
+function list(backups: BackupMeta[], maxBytes = 20 * 1024 * 1024 * 1024): BackupListResponse {
+  return { backups, upload: { maxBytes } };
+}
+
+/** The list and the scheduler status have both finished loading. */
+async function pageSettled() {
+  await screen.findByTestId('backups-live-region');
+  await waitFor(() =>
+    expect(
+      screen.queryByRole('status', { name: enSettings.backups.scheduler.loading }),
+    ).not.toBeInTheDocument(),
+  );
+}
+
+/** Queries scoped to the table surface (the card list mounts the same names and buttons). */
+const inTable = () => within(screen.getByRole('table'));
 
 const SENTINEL = 'RAW-SERVER-SENTINEL';
 
@@ -167,9 +195,11 @@ describe('BackupsPage', () => {
 
   function renderPage() {
     return render(
-      <MemoryRouter initialEntries={['/settings/backups']}>
-        <BackupsPage />
-      </MemoryRouter>,
+      <ToastProvider>
+        <MemoryRouter initialEntries={['/settings/backups']}>
+          <BackupsPage />
+        </MemoryRouter>
+      </ToastProvider>,
     );
   }
 
@@ -205,7 +235,7 @@ describe('BackupsPage', () => {
 
     it('translates an ApiClientError from createBackup', async () => {
       const user = userEvent.setup();
-      mockListBackups.mockResolvedValueOnce({ backups: [] } as BackupListResponse);
+      mockListBackups.mockResolvedValueOnce(list([]));
       mockCreateBackup.mockRejectedValueOnce(apiError(500, 'BACKUP_FAILED'));
       renderPage();
       await user.click(await screen.findByRole('button', { name: /create backup/i }));
@@ -217,7 +247,7 @@ describe('BackupsPage', () => {
 
     it('uses the createError fallback for a non-API createBackup failure', async () => {
       const user = userEvent.setup();
-      mockListBackups.mockResolvedValueOnce({ backups: [] } as BackupListResponse);
+      mockListBackups.mockResolvedValueOnce(list([]));
       mockCreateBackup.mockRejectedValueOnce(new Error('RAW-LOCAL'));
       renderPage();
       await user.click(await screen.findByRole('button', { name: /create backup/i }));
@@ -230,11 +260,11 @@ describe('BackupsPage', () => {
 
     it('translates an ApiClientError from deleteBackup', async () => {
       const user = userEvent.setup();
-      mockListBackups.mockResolvedValueOnce({ backups: [backup1] } as BackupListResponse);
+      mockListBackups.mockResolvedValueOnce(list([backup1]));
       mockDeleteBackup.mockRejectedValueOnce(apiError(404, 'BACKUP_NOT_FOUND'));
       renderPage();
-      await screen.findByText(backup1.filename);
-      await user.click(screen.getByRole('button', { name: /delete/i }));
+      await screen.findByRole('table');
+      await user.click(inTable().getByRole('button', { name: /delete/i }));
       await user.click(await screen.findByTestId('backup-delete-confirm'));
       await waitFor(() => {
         expect(screen.getByText(enErrors.BACKUP_NOT_FOUND)).toBeInTheDocument();
@@ -244,11 +274,11 @@ describe('BackupsPage', () => {
 
     it('uses the delete fallback for a non-API deleteBackup failure', async () => {
       const user = userEvent.setup();
-      mockListBackups.mockResolvedValueOnce({ backups: [backup1] } as BackupListResponse);
+      mockListBackups.mockResolvedValueOnce(list([backup1]));
       mockDeleteBackup.mockRejectedValueOnce(new Error('RAW-LOCAL'));
       renderPage();
-      await screen.findByText(backup1.filename);
-      await user.click(screen.getByRole('button', { name: /delete/i }));
+      await screen.findByRole('table');
+      await user.click(inTable().getByRole('button', { name: /delete/i }));
       await user.click(await screen.findByTestId('backup-delete-confirm'));
       await waitFor(() => {
         expect(screen.getByText(enSettings.backups.deleteModal.error)).toBeInTheDocument();
@@ -258,11 +288,11 @@ describe('BackupsPage', () => {
 
     it('translates an ApiClientError from restoreBackup', async () => {
       const user = userEvent.setup();
-      mockListBackups.mockResolvedValueOnce({ backups: [backup1] } as BackupListResponse);
+      mockListBackups.mockResolvedValueOnce(list([backup1]));
       mockRestoreBackup.mockRejectedValueOnce(apiError(409, 'BACKUP_IN_PROGRESS'));
       renderPage();
-      await screen.findByText(backup1.filename);
-      await user.click(screen.getByRole('button', { name: /restore/i }));
+      await screen.findByRole('table');
+      await user.click(inTable().getByRole('button', { name: /restore/i }));
       await user.click(await screen.findByTestId('backup-restore-confirm'));
       await waitFor(() => {
         expect(screen.getByText(enErrors.BACKUP_IN_PROGRESS)).toBeInTheDocument();
@@ -272,11 +302,11 @@ describe('BackupsPage', () => {
 
     it('shows the RESTORE_FAILED copy from errors.json when the restore is rejected with RESTORE_FAILED', async () => {
       const user = userEvent.setup();
-      mockListBackups.mockResolvedValueOnce({ backups: [backup1] } as BackupListResponse);
+      mockListBackups.mockResolvedValueOnce(list([backup1]));
       mockRestoreBackup.mockRejectedValueOnce(apiError(500, 'RESTORE_FAILED'));
       renderPage();
-      await screen.findByText(backup1.filename);
-      await user.click(screen.getByRole('button', { name: /restore/i }));
+      await screen.findByRole('table');
+      await user.click(inTable().getByRole('button', { name: /restore/i }));
       await user.click(await screen.findByTestId('backup-restore-confirm'));
       await waitFor(() => {
         expect(screen.getByText(enErrors.RESTORE_FAILED)).toBeInTheDocument();
@@ -286,11 +316,11 @@ describe('BackupsPage', () => {
 
     it('uses the restore fallback for a non-API restoreBackup failure', async () => {
       const user = userEvent.setup();
-      mockListBackups.mockResolvedValueOnce({ backups: [backup1] } as BackupListResponse);
+      mockListBackups.mockResolvedValueOnce(list([backup1]));
       mockRestoreBackup.mockRejectedValueOnce(new Error('RAW-LOCAL'));
       renderPage();
-      await screen.findByText(backup1.filename);
-      await user.click(screen.getByRole('button', { name: /restore/i }));
+      await screen.findByRole('table');
+      await user.click(inTable().getByRole('button', { name: /restore/i }));
       await user.click(await screen.findByTestId('backup-restore-confirm'));
       await waitFor(() => {
         expect(screen.getByText(enSettings.backups.restoreModal.error)).toBeInTheDocument();
@@ -299,7 +329,7 @@ describe('BackupsPage', () => {
     });
 
     it('translates an ApiClientError from getSchedulerStatus', async () => {
-      mockListBackups.mockResolvedValueOnce({ backups: [] } as BackupListResponse);
+      mockListBackups.mockResolvedValueOnce(list([]));
       mockGetSchedulerStatus.mockRejectedValueOnce(apiError(500, 'INTERNAL_ERROR'));
       renderPage();
       await waitFor(() => {
@@ -313,7 +343,7 @@ describe('BackupsPage', () => {
 
   describe('navigation', () => {
     it('renders no Settings tab row of its own: the sidebar lists the Settings views (AC5)', async () => {
-      mockListBackups.mockResolvedValueOnce({ backups: [] } as BackupListResponse);
+      mockListBackups.mockResolvedValueOnce(list([]));
       const { container } = renderPage();
       await screen.findByRole('heading', { level: 1 });
 
@@ -324,17 +354,17 @@ describe('BackupsPage', () => {
   describe('modal dismissal', () => {
     it('closes the delete modal via Cancel and via Escape without calling the API', async () => {
       const user = userEvent.setup();
-      mockListBackups.mockResolvedValueOnce({ backups: [backup1] } as BackupListResponse);
+      mockListBackups.mockResolvedValueOnce(list([backup1]));
       renderPage();
-      await screen.findByText(backup1.filename);
+      await screen.findByRole('table');
 
-      await user.click(screen.getByRole('button', { name: /delete/i }));
+      await user.click(inTable().getByRole('button', { name: /delete/i }));
       await user.click(await screen.findByTestId('backup-delete-cancel'));
       await waitFor(() => {
         expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
       });
 
-      await user.click(screen.getByRole('button', { name: /delete/i }));
+      await user.click(inTable().getByRole('button', { name: /delete/i }));
       await screen.findByRole('alertdialog');
       await user.keyboard('{Escape}');
       await waitFor(() => {
@@ -345,17 +375,17 @@ describe('BackupsPage', () => {
 
     it('closes the restore modal via Cancel and via Escape without calling the API', async () => {
       const user = userEvent.setup();
-      mockListBackups.mockResolvedValueOnce({ backups: [backup1] } as BackupListResponse);
+      mockListBackups.mockResolvedValueOnce(list([backup1]));
       renderPage();
-      await screen.findByText(backup1.filename);
+      await screen.findByRole('table');
 
-      await user.click(screen.getByRole('button', { name: /restore/i }));
+      await user.click(inTable().getByRole('button', { name: /restore/i }));
       await user.click(await screen.findByTestId('backup-restore-cancel'));
       await waitFor(() => {
         expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
       });
 
-      await user.click(screen.getByRole('button', { name: /restore/i }));
+      await user.click(inTable().getByRole('button', { name: /restore/i }));
       await screen.findByRole('alertdialog');
       await user.keyboard('{Escape}');
       await waitFor(() => {
@@ -380,7 +410,7 @@ describe('BackupsPage', () => {
 
     it('keeps exactly one "Backups" level-1 heading once loaded', async () => {
       renderPage();
-      await waitFor(() => expect(screen.queryByRole('status')).not.toBeInTheDocument());
+      await pageSettled();
 
       const h1s = screen.getAllByRole('heading', { level: 1 });
       expect(h1s).toHaveLength(1);
@@ -389,14 +419,14 @@ describe('BackupsPage', () => {
 
     it('sets the tab title to "Backups · Settings · Cornerstone"', async () => {
       renderPage();
-      await waitFor(() => expect(screen.queryByRole('status')).not.toBeInTheDocument());
+      await pageSettled();
 
       expect(document.title).toBe('Backups · Settings · Cornerstone');
     });
 
     it('shows no "You are here" trail (it is a view-level page)', async () => {
       renderPage();
-      await waitFor(() => expect(screen.queryByRole('status')).not.toBeInTheDocument());
+      await pageSettled();
 
       expect(screen.queryByRole('navigation', { name: 'You are here' })).not.toBeInTheDocument();
     });
@@ -426,7 +456,7 @@ describe('BackupsPage', () => {
 
   describe('when listBackups returns empty array', () => {
     it('renders the configured empty state message', async () => {
-      mockListBackups.mockResolvedValueOnce({ backups: [] } as BackupListResponse);
+      mockListBackups.mockResolvedValueOnce(list([]));
 
       renderPage();
 
@@ -436,7 +466,7 @@ describe('BackupsPage', () => {
     });
 
     it('renders the Create Backup button', async () => {
-      mockListBackups.mockResolvedValueOnce({ backups: [] } as BackupListResponse);
+      mockListBackups.mockResolvedValueOnce(list([]));
 
       renderPage();
 
@@ -450,9 +480,7 @@ describe('BackupsPage', () => {
 
   describe('when listBackups returns 2 backups', () => {
     it('renders a table with 2 rows', async () => {
-      mockListBackups.mockResolvedValueOnce({
-        backups: [backup1, backup2],
-      } as BackupListResponse);
+      mockListBackups.mockResolvedValueOnce(list([backup1, backup2]));
 
       renderPage();
 
@@ -465,75 +493,67 @@ describe('BackupsPage', () => {
     });
 
     it('renders filenames in the table', async () => {
-      mockListBackups.mockResolvedValueOnce({
-        backups: [backup1, backup2],
-      } as BackupListResponse);
+      mockListBackups.mockResolvedValueOnce(list([backup1, backup2]));
 
       renderPage();
 
       await waitFor(() => {
-        expect(screen.getByText(backup1.filename)).toBeInTheDocument();
-        expect(screen.getByText(backup2.filename)).toBeInTheDocument();
+        expect(inTable().getByText(backup1.filename)).toBeInTheDocument();
+        expect(inTable().getByText(backup2.filename)).toBeInTheDocument();
       });
     });
 
     it('renders Restore and Delete buttons for each backup', async () => {
-      mockListBackups.mockResolvedValueOnce({
-        backups: [backup1, backup2],
-      } as BackupListResponse);
+      mockListBackups.mockResolvedValueOnce(list([backup1, backup2]));
 
       renderPage();
 
       await waitFor(() => {
-        const restoreButtons = screen.getAllByRole('button', { name: /restore/i });
-        const deleteButtons = screen.getAllByRole('button', { name: /delete/i });
+        const restoreButtons = inTable().getAllByRole('button', { name: /restore/i });
+        const deleteButtons = inTable().getAllByRole('button', { name: /delete/i });
         expect(restoreButtons).toHaveLength(2);
         expect(deleteButtons).toHaveLength(2);
       });
     });
 
     it('renders backup file sizes formatted via formatFileSize (KB, en-US dot decimal)', async () => {
-      mockListBackups.mockResolvedValueOnce({
-        backups: [backup1],
-      } as BackupListResponse);
+      mockListBackups.mockResolvedValueOnce(list([backup1]));
 
       renderPage();
 
       // backup1.sizeBytes = 102400 → 100.0 KB
       await waitFor(() => {
-        expect(screen.getByText('100.0 KB')).toBeInTheDocument();
+        expect(inTable().getByText('100.0 KB')).toBeInTheDocument();
       });
     });
 
     it('renders backup file sizes with a comma decimal separator under de-DE locale', async () => {
       mockFormattersLocale = 'de-DE';
-      mockListBackups.mockResolvedValueOnce({
-        backups: [backup1],
-      } as BackupListResponse);
+      mockListBackups.mockResolvedValueOnce(list([backup1]));
 
       renderPage();
 
       await waitFor(() => {
-        expect(screen.getByText('100,0 KB')).toBeInTheDocument();
+        expect(inTable().getByText('100,0 KB')).toBeInTheDocument();
       });
-      expect(screen.queryByText('100.0 KB')).not.toBeInTheDocument();
+      expect(inTable().queryByText('100.0 KB')).not.toBeInTheDocument();
     });
 
     it('renders a 1.5 MB-scale backup as "1,5 MB" under de-DE locale', async () => {
       mockFormattersLocale = 'de-DE';
-      const largeBackup = {
+      const largeBackup: BackupMeta = {
         filename: 'cornerstone-backup-2026-04-01T020000Z.tar.gz',
         createdAt: '2026-04-01T02:00:00.000Z',
         sizeBytes: 1572864, // 1.5 MB
+        source: 'local',
+        uploadedAt: null,
       };
-      mockListBackups.mockResolvedValueOnce({
-        backups: [largeBackup],
-      } as BackupListResponse);
+      mockListBackups.mockResolvedValueOnce(list([largeBackup]));
 
       renderPage();
 
       await waitFor(() => {
-        expect(screen.getByText('1,5 MB')).toBeInTheDocument();
+        expect(inTable().getByText('1,5 MB')).toBeInTheDocument();
       });
     });
   });
@@ -543,7 +563,7 @@ describe('BackupsPage', () => {
   describe('Create Backup button', () => {
     it('calls createBackup() when clicked', async () => {
       const user = userEvent.setup();
-      mockListBackups.mockResolvedValueOnce({ backups: [] } as BackupListResponse);
+      mockListBackups.mockResolvedValueOnce(list([]));
       mockCreateBackup.mockResolvedValueOnce({
         backup: backup1,
       } as BackupResponse);
@@ -562,7 +582,7 @@ describe('BackupsPage', () => {
     it('shows creating state ("Creating backup...") while the request is in progress', async () => {
       const user = userEvent.setup();
       // Mock list to show configured empty state
-      mockListBackups.mockResolvedValueOnce({ backups: [] } as BackupListResponse);
+      mockListBackups.mockResolvedValueOnce(list([]));
       // Create backup never resolves — stays in creating state
       mockCreateBackup.mockReturnValueOnce(new Promise(() => {}));
 
@@ -580,7 +600,7 @@ describe('BackupsPage', () => {
 
     it('adds the new backup to the list after successful creation', async () => {
       const user = userEvent.setup();
-      mockListBackups.mockResolvedValueOnce({ backups: [] } as BackupListResponse);
+      mockListBackups.mockResolvedValueOnce(list([]));
       mockCreateBackup.mockResolvedValueOnce({
         backup: backup1,
       } as BackupResponse);
@@ -594,13 +614,13 @@ describe('BackupsPage', () => {
       await user.click(screen.getByRole('button', { name: /create backup/i }));
 
       await waitFor(() => {
-        expect(screen.getByText(backup1.filename)).toBeInTheDocument();
+        expect(inTable().getByText(backup1.filename)).toBeInTheDocument();
       });
     });
 
     it('resets to enabled state after a failed createBackup() call', async () => {
       const user = userEvent.setup();
-      mockListBackups.mockResolvedValueOnce({ backups: [] } as BackupListResponse);
+      mockListBackups.mockResolvedValueOnce(list([]));
       mockCreateBackup.mockRejectedValueOnce(
         new ApiClientError(500, { code: 'BACKUP_FAILED', message: 'Backup failed' }),
       );
@@ -628,9 +648,7 @@ describe('BackupsPage', () => {
   describe('Delete modal', () => {
     it('opens delete modal with correct filename when Delete button is clicked', async () => {
       const user = userEvent.setup();
-      mockListBackups.mockResolvedValueOnce({
-        backups: [backup1],
-      } as BackupListResponse);
+      mockListBackups.mockResolvedValueOnce(list([backup1]));
 
       renderPage();
 
@@ -640,7 +658,7 @@ describe('BackupsPage', () => {
       });
 
       // Click the Delete button for backup1
-      const deleteButton = screen.getByRole('button', { name: /delete/i });
+      const deleteButton = inTable().getByRole('button', { name: /delete/i });
       await user.click(deleteButton);
 
       // Modal should appear — the filename now appears in both table and modal
@@ -653,19 +671,17 @@ describe('BackupsPage', () => {
 
     it('calls deleteBackup() with the filename when confirm button is clicked', async () => {
       const user = userEvent.setup();
-      mockListBackups.mockResolvedValueOnce({
-        backups: [backup1],
-      } as BackupListResponse);
+      mockListBackups.mockResolvedValueOnce(list([backup1]));
       mockDeleteBackup.mockResolvedValueOnce(undefined as void);
 
       renderPage();
 
       await waitFor(() => {
-        expect(screen.getByText(backup1.filename)).toBeInTheDocument();
+        expect(inTable().getByText(backup1.filename)).toBeInTheDocument();
       });
 
       // Open delete modal
-      await user.click(screen.getByRole('button', { name: /delete/i }));
+      await user.click(inTable().getByRole('button', { name: /delete/i }));
 
       // Wait for modal
       await waitFor(() => {
@@ -679,19 +695,17 @@ describe('BackupsPage', () => {
 
     it('closes the modal after successful deletion', async () => {
       const user = userEvent.setup();
-      mockListBackups.mockResolvedValueOnce({
-        backups: [backup1],
-      } as BackupListResponse);
+      mockListBackups.mockResolvedValueOnce(list([backup1]));
       mockDeleteBackup.mockResolvedValueOnce(undefined as void);
 
       renderPage();
 
       await waitFor(() => {
-        expect(screen.getByText(backup1.filename)).toBeInTheDocument();
+        expect(inTable().getByText(backup1.filename)).toBeInTheDocument();
       });
 
       // Open modal
-      await user.click(screen.getByRole('button', { name: /delete/i }));
+      await user.click(inTable().getByRole('button', { name: /delete/i }));
       await waitFor(() => {
         expect(screen.getByRole('alertdialog', { name: /^Delete / })).toBeInTheDocument();
       });
@@ -711,18 +725,16 @@ describe('BackupsPage', () => {
   describe('Restore modal', () => {
     it('opens restore modal with the filename when Restore button is clicked', async () => {
       const user = userEvent.setup();
-      mockListBackups.mockResolvedValueOnce({
-        backups: [backup1],
-      } as BackupListResponse);
+      mockListBackups.mockResolvedValueOnce(list([backup1]));
 
       renderPage();
 
       await waitFor(() => {
-        expect(screen.getByText(backup1.filename)).toBeInTheDocument();
+        expect(inTable().getByText(backup1.filename)).toBeInTheDocument();
       });
 
       // Click Restore
-      await user.click(screen.getByRole('button', { name: /restore/i }));
+      await user.click(inTable().getByRole('button', { name: /restore/i }));
 
       await waitFor(() => {
         expect(screen.getByRole('alertdialog', { name: /^Restore / })).toBeInTheDocument();
@@ -735,17 +747,15 @@ describe('BackupsPage', () => {
 
     it('shows warning text in the restore modal', async () => {
       const user = userEvent.setup();
-      mockListBackups.mockResolvedValueOnce({
-        backups: [backup1],
-      } as BackupListResponse);
+      mockListBackups.mockResolvedValueOnce(list([backup1]));
 
       renderPage();
 
       await waitFor(() => {
-        expect(screen.getByText(backup1.filename)).toBeInTheDocument();
+        expect(inTable().getByText(backup1.filename)).toBeInTheDocument();
       });
 
-      await user.click(screen.getByRole('button', { name: /restore/i }));
+      await user.click(inTable().getByRole('button', { name: /restore/i }));
 
       await waitFor(() => {
         // Warning text from settings.json restoreModal.warning
@@ -757,9 +767,7 @@ describe('BackupsPage', () => {
 
     it('calls restoreBackup() with the filename when confirm button is clicked', async () => {
       const user = userEvent.setup();
-      mockListBackups.mockResolvedValueOnce({
-        backups: [backup1],
-      } as BackupListResponse);
+      mockListBackups.mockResolvedValueOnce(list([backup1]));
       mockRestoreBackup.mockResolvedValueOnce({
         message: 'Restore initiated. Server is restarting.',
       } as RestoreInitiatedResponse);
@@ -767,11 +775,11 @@ describe('BackupsPage', () => {
       renderPage();
 
       await waitFor(() => {
-        expect(screen.getByText(backup1.filename)).toBeInTheDocument();
+        expect(inTable().getByText(backup1.filename)).toBeInTheDocument();
       });
 
       // Open restore modal
-      await user.click(screen.getByRole('button', { name: /restore/i }));
+      await user.click(inTable().getByRole('button', { name: /restore/i }));
 
       await waitFor(() => {
         expect(screen.getByRole('alertdialog', { name: /^Restore / })).toBeInTheDocument();
@@ -785,9 +793,7 @@ describe('BackupsPage', () => {
 
     it('shows restarting message after successful restore initiation', async () => {
       const user = userEvent.setup();
-      mockListBackups.mockResolvedValueOnce({
-        backups: [backup1],
-      } as BackupListResponse);
+      mockListBackups.mockResolvedValueOnce(list([backup1]));
       mockRestoreBackup.mockResolvedValueOnce({
         message: 'Restore initiated. Server is restarting.',
       } as RestoreInitiatedResponse);
@@ -795,10 +801,10 @@ describe('BackupsPage', () => {
       renderPage();
 
       await waitFor(() => {
-        expect(screen.getByText(backup1.filename)).toBeInTheDocument();
+        expect(inTable().getByText(backup1.filename)).toBeInTheDocument();
       });
 
-      await user.click(screen.getByRole('button', { name: /restore/i }));
+      await user.click(inTable().getByRole('button', { name: /restore/i }));
 
       await waitFor(() => {
         expect(screen.getByRole('alertdialog', { name: /^Restore / })).toBeInTheDocument();
@@ -817,7 +823,7 @@ describe('BackupsPage', () => {
 
   describe('Scheduler status section', () => {
     it('shows a skeleton while the scheduler status is loading', async () => {
-      mockListBackups.mockResolvedValueOnce({ backups: [] } as BackupListResponse);
+      mockListBackups.mockResolvedValueOnce(list([]));
       // Never resolves — scheduler status stays in loading state
       mockGetSchedulerStatus.mockReturnValueOnce(new Promise(() => {}));
 
@@ -836,7 +842,7 @@ describe('BackupsPage', () => {
     });
 
     it('renders the Off chip and the off hint with an admin link when the scheduler is off', async () => {
-      mockListBackups.mockResolvedValueOnce({ backups: [] } as BackupListResponse);
+      mockListBackups.mockResolvedValueOnce(list([]));
       mockGetSchedulerStatus.mockResolvedValueOnce({
         scheduler: { enabled: false, lastRun: null, nextRuns: [] },
       } as BackupSchedulerStatusResponse);
@@ -858,7 +864,7 @@ describe('BackupsPage', () => {
     });
 
     it('keeps the off hint outside the status definition list', async () => {
-      mockListBackups.mockResolvedValueOnce({ backups: [] } as BackupListResponse);
+      mockListBackups.mockResolvedValueOnce(list([]));
 
       renderPage();
 
@@ -872,7 +878,7 @@ describe('BackupsPage', () => {
         ...mockUseAuth(),
         user: { ...mockUseAuth().user!, role: 'member' as const },
       });
-      mockListBackups.mockResolvedValueOnce({ backups: [] } as BackupListResponse);
+      mockListBackups.mockResolvedValueOnce(list([]));
 
       renderPage();
 
@@ -881,7 +887,7 @@ describe('BackupsPage', () => {
     });
 
     it('shows no off hint while loading, after an error, or when the scheduler is on', async () => {
-      mockListBackups.mockResolvedValue({ backups: [] } as BackupListResponse);
+      mockListBackups.mockResolvedValue(list([]));
       mockGetSchedulerStatus.mockReturnValueOnce(new Promise(() => {}));
       const loading = renderPage();
       await screen.findByRole('status', { name: /loading scheduler status/i });
@@ -903,7 +909,7 @@ describe('BackupsPage', () => {
     });
 
     it('renders enabled badge, a successful lastRun, and both next run times (primary + "then" secondary)', async () => {
-      mockListBackups.mockResolvedValueOnce({ backups: [] } as BackupListResponse);
+      mockListBackups.mockResolvedValueOnce(list([]));
       mockGetSchedulerStatus.mockResolvedValueOnce({
         scheduler: {
           enabled: true,
@@ -936,7 +942,7 @@ describe('BackupsPage', () => {
     });
 
     it('renders the "no runs yet" message when the scheduler is enabled but has never run', async () => {
-      mockListBackups.mockResolvedValueOnce({ backups: [] } as BackupListResponse);
+      mockListBackups.mockResolvedValueOnce(list([]));
       mockGetSchedulerStatus.mockResolvedValueOnce({
         scheduler: {
           enabled: true,
@@ -956,7 +962,7 @@ describe('BackupsPage', () => {
     });
 
     it('renders the failure badge for a failed lastRun', async () => {
-      mockListBackups.mockResolvedValueOnce({ backups: [] } as BackupListResponse);
+      mockListBackups.mockResolvedValueOnce(list([]));
       mockGetSchedulerStatus.mockResolvedValueOnce({
         scheduler: {
           enabled: true,
@@ -977,7 +983,7 @@ describe('BackupsPage', () => {
     });
 
     it('shows an error banner when the scheduler status fails to load with an API error', async () => {
-      mockListBackups.mockResolvedValueOnce({ backups: [] } as BackupListResponse);
+      mockListBackups.mockResolvedValueOnce(list([]));
       mockGetSchedulerStatus.mockRejectedValueOnce(
         new ApiClientError(500, { code: 'INTERNAL_ERROR', message: 'Something went wrong' }),
       );
@@ -993,7 +999,7 @@ describe('BackupsPage', () => {
     });
 
     it('shows the generic scheduler load error translation when a non-ApiClientError is thrown', async () => {
-      mockListBackups.mockResolvedValueOnce({ backups: [] } as BackupListResponse);
+      mockListBackups.mockResolvedValueOnce(list([]));
       mockGetSchedulerStatus.mockRejectedValueOnce(new Error('network dropped'));
 
       renderPage();
@@ -1008,7 +1014,7 @@ describe('BackupsPage', () => {
     });
 
     it('renders scheduler badges using the real Badge.module.css classes (not hardcoded literals)', async () => {
-      mockListBackups.mockResolvedValueOnce({ backups: [] } as BackupListResponse);
+      mockListBackups.mockResolvedValueOnce(list([]));
       mockGetSchedulerStatus.mockResolvedValueOnce({
         scheduler: {
           enabled: true,

@@ -112,6 +112,9 @@ describe('isApiTokenRouteAllowed', () => {
     expect(isApiTokenRouteAllowed('GET', '/api/backups/scheduler-status')).toBe(true);
     expect(isApiTokenRouteAllowed('DELETE', '/api/backups/:filename')).toBe(false);
     expect(isApiTokenRouteAllowed('POST', '/api/backups/:filename/restore')).toBe(false);
+    // Transfers of a whole backup (#2405) are session only: a token must not read or plant one
+    expect(isApiTokenRouteAllowed('GET', '/api/backups/:filename/download')).toBe(false);
+    expect(isApiTokenRouteAllowed('POST', '/api/backups/upload')).toBe(false);
   });
 
   it('does not let a single-route entry open the routes below it', () => {
@@ -216,6 +219,8 @@ describe('route policy lists against the registered routes', () => {
         'POST /api/backups',
         'DELETE /api/backups/:filename',
         'POST /api/backups/:filename/restore',
+        'POST /api/backups/upload',
+        'GET /api/backups/:filename/download',
       ].sort(),
     );
   });

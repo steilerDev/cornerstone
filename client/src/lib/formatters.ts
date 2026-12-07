@@ -314,7 +314,8 @@ export function formatFileSize(bytes: number, locale = 'en-US'): string {
     );
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${oneDecimal(bytes / 1024)} KB`;
-  return `${oneDecimal(bytes / (1024 * 1024))} MB`;
+  if (bytes < 1024 * 1024 * 1024) return `${oneDecimal(bytes / (1024 * 1024))} MB`;
+  return `${oneDecimal(bytes / (1024 * 1024 * 1024))} GB`;
 }
 
 /**

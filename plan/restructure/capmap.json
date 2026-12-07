@@ -3923,23 +3923,23 @@
     "to": "Settings > Backups (admin only) > list",
     "change": "same",
     "gate": "none",
-    "note": "Kept as it works today, inside Settings; only the shared page template, the words and the navigation around it change (monthly use). #2200: members who open the URL get the \"No access\" page in place (URL kept, sidebar stays). #2204: h1 \"Backups\", tab title \"Backups · Settings · ‹house›\"."
+    "note": "Kept as it works today, inside Settings; only the shared page template, the words and the navigation around it change (monthly use). #2200: members who open the URL get the \"No access\" page in place (URL kept, sidebar stays). #2204: h1 \"Backups\", tab title \"Backups · Settings · ‹house›\". #2405: Settings › Backups › list (table, cards on a narrow page); an uploaded backup carries the Uploaded badge."
   },
   "PLT-087": {
     "name": "Restore the whole instance from a backup",
     "from": "/settings/backups > row \"Restore\" > modal \"Restore Backup\" (filename + warning) > \"Restore & Restart\"",
-    "to": "Settings > Backups (admin only) > row ⋯ > Restore (modal)",
+    "to": "Settings > Backups (admin only) > row > Restore (modal)",
     "change": "same",
     "gate": "none",
-    "note": "Kept as it works today, inside Settings; only the shared page template, the words and the navigation around it change (rare use). #2209: Settings › Backups › Restore (ConfirmDialog, no list)."
+    "note": "Kept as it works today, inside Settings; only the shared page template, the words and the navigation around it change (rare use). #2209: Settings › Backups › Restore (ConfirmDialog, no list). #2405: Restore is a button on the row, not in a ⋯ menu. For an uploaded backup the dialog also says that its users and passwords replace the current ones."
   },
   "PLT-088": {
     "name": "Delete a backup archive",
     "from": "/settings/backups > row \"Delete\" > confirm modal > \"Delete\"",
-    "to": "Settings > Backups (admin only) > row ⋯ > Delete (modal)",
+    "to": "Settings > Backups (admin only) > row > Delete (modal)",
     "change": "same",
     "gate": "none",
-    "note": "Kept as it works today, inside Settings; only the shared page template, the words and the navigation around it change (rare use). #2209: Settings › Backups › Delete (ConfirmDialog, no list)."
+    "note": "Kept as it works today, inside Settings; only the shared page template, the words and the navigation around it change (rare use). #2209: Settings › Backups › Delete (ConfirmDialog, no list). #2405: Delete is a button on the row, not in a ⋯ menu."
   },
   "PLT-089": {
     "name": "Keep only the newest N backups automatically",
@@ -3947,15 +3947,15 @@
     "to": "Operator (container env) BACKUP_RETENTION — shown in Settings > Integrations (admin only)",
     "change": "same",
     "gate": "none",
-    "note": "No user interface today and none needed; the behaviour is unchanged and its status is visible to admins where relevant (Settings > Integrations)."
+    "note": "No user interface today and none needed; the behaviour is unchanged and its status is visible to admins where relevant (Settings > Integrations). #2405: only backups created on this instance count and are removed; uploaded ones stay until deleted."
   },
   "PLT-090": {
-    "name": "Move the instance to another host by restoring an archive copied into the backup directory",
+    "name": "Move the instance to another host by restoring an archive uploaded or copied to it",
     "from": "No upload UI: copy the .tar.gz into BACKUP_DIR on the new host, then /settings/backups > Restore",
-    "to": "Settings > Backups (admin only) > Restore (archive copied into BACKUP_DIR)",
+    "to": "Settings > Backups (admin only) > Upload backup, then row > Restore (or an archive copied into BACKUP_DIR)",
     "change": "same",
     "gate": "none",
-    "note": "Kept as it works today, inside Settings; only the shared page template, the words and the navigation around it change (rare use)."
+    "note": "Kept as it works today, inside Settings; only the shared page template, the words and the navigation around it change (rare use). #2405: Settings › Backups › Upload backup is the in-app way; copying the archive into BACKUP_DIR still works."
   },
   "PLT-091": {
     "name": "Switch between the reference-data tabs on the Manage page (deep-linkable)",
@@ -4243,5 +4243,21 @@
     "change": "same",
     "gate": "none",
     "note": "New in #2394, not part of the Phase-0 inventory. Settings › Account › API access is where the token is created. Sign-in, user and backup management stay session-only (ADR-041)."
+  },
+  "PLT-126": {
+    "name": "Download a backup",
+    "from": "Settings > Backups > row > Download",
+    "to": "Settings > Backups (admin only) > row > Download",
+    "change": "same",
+    "gate": "none",
+    "note": "New in #2405, not part of the Phase-0 inventory. Settings › Backups › list › row › Download. Session only, no API token (ADR-042)."
+  },
+  "PLT-127": {
+    "name": "Upload a backup made elsewhere",
+    "from": "Settings > Backups > Upload backup",
+    "to": "Settings > Backups (admin only) > Upload backup",
+    "change": "same",
+    "gate": "none",
+    "note": "New in #2405, not part of the Phase-0 inventory. Settings › Backups › toolbar › Upload backup. The file is checked and listed; nothing is restored. Session only, no API token (ADR-042)."
   }
 }

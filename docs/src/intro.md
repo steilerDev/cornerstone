@@ -77,7 +77,7 @@ Status changes, unlinks and payment row removals happen at once. An **Undo** mes
 - [Glossary](guides/glossary) -- What each word on screen means
 - [What moved where](guides/home/what-moved-where) -- Where older pages and names went
 - [Documents Guide](guides/documents) -- Paperless-ngx integration for document linking
-- [Backups](guides/backup) -- Manual and scheduled backups, restore
+- [Backups](guides/backup) -- Manual and scheduled backups, download, upload, and restore
 - [OIDC Setup](guides/users/oidc-setup) -- Connect your identity provider
 - [Behind the Scenes](development) -- How Cornerstone is built by a team of AI coding agents
 - [GitHub Repository](https://github.com/steilerDev/cornerstone) -- Source code and issue tracker

@@ -346,6 +346,15 @@ describe('home routes', () => {
       expect(member.steps.map((s) => s.id)).not.toContain('household');
     });
 
+    it('does not mark backups done for an uploaded archive alone, through the route', async () => {
+      writeFileSync(
+        join(backupDir, 'cornerstone-upload-2026-04-01T101500Z-created-2026-03-22T020000Z.tar.gz'),
+        'x',
+      );
+      const admin = (await get('/api/home/setup', adminCookie)).json<HomeSetupResponse>();
+      expect(admin.steps.find((s) => s.id === 'backups')).toEqual({ id: 'backups', done: false });
+    });
+
     it('reports backups as null (unknown) and never leaks the backup path when the directory cannot be read', async () => {
       const notADirectory = join(backupDir, 'backups-file');
       writeFileSync(notADirectory, 'x');

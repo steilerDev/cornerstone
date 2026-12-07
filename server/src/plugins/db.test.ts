@@ -125,6 +125,12 @@ describe('Database Plugin', () => {
     expect(result).toBe('wal');
   });
 
+  it('turns trusted_schema off, so triggers and views of a database file cannot call unsafe functions (#2405)', async () => {
+    app = await buildApp();
+
+    expect(app.db.$client.pragma('trusted_schema', { simple: true })).toBe(0);
+  });
+
   it('Scenario 5: Pending migrations run on startup (fresh database)', () => {
     // Given: Fresh database with test migrations in a temp directory
     const migrationsDir = join(tempDir, 'migrations');

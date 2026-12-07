@@ -14,7 +14,7 @@
  *             the check moved from the removed Settings tab row to the sidebar).
  *   E5b. AC5 (#2214) — a member opens Account and sees all five sections (Your details, Calendar &
  *             contacts sync, API access, Preferences, Password).
- *   E6. The server still refuses a member (403 on backups list and user creation).
+ *   E6. The server still refuses a member (403 on backups list, download, upload and user creation).
  *   E6b. #2219 — a member's GET /api/users rows never carry `lockedUntil`.
  *   E7. AC3/AC4 — computed colours in the real build: active sidebar view and primary button
  *             (light), page background and sidebar item (dark). Desktop only.
@@ -231,6 +231,18 @@ test.describe(
 
       const backups = await page.request.get(API.backups);
       expect(backups.status()).toBe(403);
+
+      // #2405: download and upload are admin only too (the role check runs before the file
+      // lookup and before the body is read, so a missing file still answers 403, not 404).
+      const download = await page.request.get(
+        `${API.backups}/cornerstone-backup-2026-01-01T000000Z.tar.gz/download`,
+      );
+      expect(download.status()).toBe(403);
+      const upload = await page.request.post(`${API.backups}/upload`, {
+        headers: { 'Content-Type': 'application/gzip' },
+        data: Buffer.from([0x1f, 0x8b, 0x08, 0x00]),
+      });
+      expect(upload.status()).toBe(403);
 
       if (!isolatedUserSession) throw new Error('isolated member session missing');
       const domain = isolatedUserSession.email.split('@')[1];

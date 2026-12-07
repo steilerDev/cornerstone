@@ -288,6 +288,8 @@ jest.unstable_mockModule('./lib/backupsApi.js', () => ({
   deleteBackup: jest.fn<typeof BackupsApiTypes.deleteBackup>(),
   restoreBackup: jest.fn<typeof BackupsApiTypes.restoreBackup>(),
   getSchedulerStatus: mockGetSchedulerStatus,
+  uploadBackup: jest.fn<typeof BackupsApiTypes.uploadBackup>(),
+  backupDownloadUrl: (filename: string) => `/api/backups/${filename}/download`,
 }));
 
 // IntegrationsPage (admin only) loads this on mount; a member must never trigger it (#2217).
@@ -1046,7 +1048,7 @@ describe('App', () => {
 
     it('lets an admin through to the Backups page', async () => {
       signInAs('admin');
-      mockListBackups.mockResolvedValue({ backups: [] });
+      mockListBackups.mockResolvedValue({ backups: [], upload: { maxBytes: 21474836480 } });
       mockGetSchedulerStatus.mockResolvedValue({
         scheduler: { enabled: false, lastRun: null, nextRuns: [] },
       });

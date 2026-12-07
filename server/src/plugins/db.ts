@@ -35,6 +35,9 @@ export default fp(
     // Search helpers (fold(), digits()) must exist before any query that uses them
     registerSqlFunctions(sqlite);
 
+    // Triggers and views of a database file must not call unsafe SQL functions (ADR-042 §5)
+    sqlite.pragma('trusted_schema = OFF');
+
     // Enable WAL mode for better concurrent read performance
     sqlite.pragma('journal_mode = WAL');
     fastify.log.info('WAL mode enabled');
