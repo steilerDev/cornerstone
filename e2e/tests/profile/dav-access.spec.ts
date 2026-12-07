@@ -246,7 +246,9 @@ test.describe('Calendar & contacts sync — dialogs and focus (mocked token endp
     expect(mock.posts()).toBe(1);
   });
 
-  test('The token sits in its own live region; Copy and Hide are outside it', async ({ page }) => {
+  test('The live region holds the heading and warning; the token, Copy and Hide are outside it', async ({
+    page,
+  }) => {
     const profilePage = new ProfilePage(page);
     await profilePage.mockTokenEndpoints();
     await profilePage.goto();
@@ -256,7 +258,11 @@ test.describe('Calendar & contacts sync — dialogs and focus (mocked token endp
     const region = profilePage.syncSection.locator('[role="status"][aria-atomic="true"]');
     await expect(region).toHaveCount(1);
     await expect(region).toContainText('Copy this token now. It is shown only once.');
-    await expect(region.getByTestId('account-sync-token')).toBeVisible();
+    // The secret is never read aloud: token, Copy and Hide sit outside the region
+    await expect(profilePage.tokenDisplay).toBeVisible();
+    await expect(region.getByTestId('account-sync-token')).toHaveCount(0);
+    await expect(region.getByTestId('account-sync-copy')).toHaveCount(0);
+    await expect(region.getByTestId('account-sync-hide')).toHaveCount(0);
     await expect(region.locator('button')).toHaveCount(0);
     // Copy has its visible label as its name (no aria-label override)
     await expect(profilePage.copyButton).not.toHaveAttribute('aria-label', /.+/);

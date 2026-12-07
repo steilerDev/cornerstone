@@ -1,9 +1,9 @@
 /**
  * Page Object Model for the Account page (/settings/profile, #2214)
  *
- * Four sections in page order: Your details (the Profile section), Calendar & contacts sync,
- * Preferences, Password. Each section carries a `data-testid` (account-profile,
- * account-sync, account-preferences, account-password).
+ * Five sections in page order: Your details (the Profile section), Calendar & contacts sync,
+ * API access, Preferences, Password. Each section carries a `data-testid` (account-profile,
+ * account-sync, account-api, account-preferences, account-password).
  */
 
 import type { Page, Locator } from '@playwright/test';
