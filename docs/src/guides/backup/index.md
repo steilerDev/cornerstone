@@ -138,7 +138,7 @@ Cornerstone checks a file before it is kept. It refuses these:
 
 | Message | Why |
 |---------|-----|
-| This file is not a Cornerstone backup. Choose a backup you downloaded from Cornerstone. | The file is not a Cornerstone archive. A raw database file is refused too. |
+| This file is not a Cornerstone backup. Choose a backup you downloaded from Cornerstone. | The file is not a Cornerstone archive, or it is a raw database file. A backup without an active administrator, such as one made before set-up, is refused too. |
 | This backup is damaged and cannot be used. Download it again and try once more. | The archive cannot be read to the end, or its database fails the integrity check. |
 | This backup was made with a newer version of Cornerstone. Update Cornerstone first. | The backup comes from a newer release than the one you run. Update, then upload it again. |
 | This file is too large. The limit is set by `BACKUP_UPLOAD_MAX_SIZE_MB`. | The file is above the upload limit. |
