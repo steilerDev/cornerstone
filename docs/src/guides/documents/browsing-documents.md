@@ -18,9 +18,7 @@ The page is only available when Paperless-ngx is connected (see [Setup](setup)).
 
 The page has no add button. Documents are created in Paperless-ngx, and Cornerstone only shows and links them.
 
-:::info Screenshot needed
-Add a screenshot of the Documents page with the list and the details panel open, in light and dark themes.
-:::
+![Documents page with the details panel open](/img/screenshots/documents-page-light.png)
 
 ## Searching and Filtering
 

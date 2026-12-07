@@ -29,7 +29,7 @@ Every task now displays the full **area ancestor path** as a breadcrumb -- for e
 - The task list (next to each row)
 - The task page
 - Task pickers (as a secondary line under the title)
-- Embedded references from diary entries, invoices, and household items that link to a task
+- Embedded references from diary entries, invoices, and purchases that link to a task
 
 See [Areas & Trades](areas-and-trades) for how areas are organized and nested.
 
@@ -121,9 +121,7 @@ Tick the checkboxes at the start of the rows, or tick the header checkbox to sel
 
 Click any task to open its page. The page has a header, a summary strip, and five tabs: **Overview**, **Timing**, **Cost**, **Site diary**, and **History**.
 
-:::info Screenshot needed
-The task page does not have a screenshot yet. One will be added with the next stable release.
-:::
+![Task page](/img/screenshots/work-item-detail-light.png)
 
 ### Header
 

@@ -9,7 +9,7 @@ You can link Paperless-ngx documents to **tasks**, **purchases**, **invoices**, 
 
 ## Where Documents Appear
 
-Each of these pages has a **Documents (n)** button, where *n* is the number of linked documents:
+Each of these pages has a **Documents** fact in its summary strip, showing the number of linked documents. On a funding source or grant card, the button reads **Documents (n)**:
 
 - **Task detail pages** -- Link contracts, permits, receipts, and plans to the task they relate to
 - **Purchase detail pages** -- Link product specs, receipts, warranties, and delivery confirmations to the purchase
@@ -17,23 +17,21 @@ Each of these pages has a **Documents (n)** button, where *n* is the number of l
 - **Funding source rows** -- Link loan contracts and related paperwork to a funding source
 - **Grant rows** -- Link application forms, approval letters, and related paperwork to a grant
 
-Click the button to open the **Documents** panel. On a desktop the panel slides in from the side. On a phone it fills the whole screen. The panel lists every linked document and is where you link new ones.
+Select the **Documents** fact to open the **Documents** panel. On a desktop the panel slides in from the side. On a phone it fills the whole screen. The panel lists every linked document and is where you link new ones.
 
-:::info Screenshot needed
-Add a screenshot of the **Documents (n)** button on a task detail page and of the open Documents panel.
-:::
+![Documents panel opened from the Documents fact on a purchase](/img/screenshots/documents-panel-light.png)
 
 ## Linking a Document
 
 1. Open a task, purchase, invoice, funding source, or grant
-2. Click **Documents (n)** to open the panel
+2. Select the **Documents** fact to open the panel, or **Documents (n)** on a card
 3. Click **Link document** at the bottom of the panel
 4. Search or browse for the document you want
 5. Click a document to link it
 
 The picker is shown inside the panel. The document is linked straight away and appears in the list. A screen reader announcement confirms the link.
 
-On an invoice, the picker also has a **Document type (optional)** dropdown. Choose **Quotation**, **Deposit**, or **Invoice** before you click the document to tag it with that type. Leave it empty to link the document without a type.
+On an invoice, the picker also has a **Document type (optional)** dropdown. Choose **Offer**, **Deposit**, or **Invoice** before you click the document to tag it with that type. Leave it empty to link the document without a type.
 
 To leave the picker without linking anything, press **Escape** or click **‹ Documents** at the top of the picker. Escape returns you to the list of linked documents. It does not close the panel.
 
@@ -53,12 +51,12 @@ Each linked document is a card in the panel. The card shows a thumbnail, the tit
 From the actions menu you can choose:
 
 - **Open in Paperless** -- Opens the document in your Paperless-ngx instance in a new tab
-- **Itemize** -- Only on invoices, and only when [Auto-itemize](/guides/budget/auto-itemize) is configured. Opens the Auto-itemize page for that document
+- **Split with AI** -- Only on invoices, and only when [Split with AI](/guides/budget/auto-itemize) is configured. Opens the Split with AI page for that document
 - **Unlink** -- Removes the link (see below)
 
 ## Unlinking a Document
 
-1. Open the **Documents (n)** panel on the record
+1. Open the **Documents** panel on the record
 2. Open the actions menu on the document's card
 3. Choose **Unlink**
 

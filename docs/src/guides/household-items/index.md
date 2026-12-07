@@ -12,10 +12,10 @@ Purchases let you track furniture, appliances, fixtures, and other things for yo
 The purchases system provides:
 
 - **Purchase Management** -- Create, edit, and track purchases with categories, statuses, companies, quantities, and product links
-- **Budget Integration** -- Add cost lines with a basis, cost categories, and financing sources -- purchase costs appear in the project-wide budget overview
+- **Money integration** -- Add cost lines with a basis, cost categories, and financing sources -- purchase costs appear in the project-wide budget overview
 - **Waits For** -- Make a purchase wait for a task or milestone, for installation coordination (e.g., "Kitchen sink" waits for "Plumbing rough-in")
 - **Delivery Scheduling** -- Track the order date, the delivery window (earliest and latest), the delivery date, and late detection
-- **Timeline Dependencies** -- Add dependencies on tasks and milestones so delivery dates integrate with the project schedule chart
+- **Schedule dependencies** -- Add dependencies on tasks and milestones so delivery dates integrate with the schedule chart
 - **Invoice Linking** -- Link company offers and invoices to purchase cost lines to track actual costs
 - **Document Linking** -- Attach documents from [Paperless-ngx](/guides/documents) (product specs, receipts, warranties) to purchases
 - **Areas** -- Assign purchases to project areas
@@ -66,17 +66,13 @@ All filter and sort settings are synced to the URL, so your view is bookmarkable
 
 The **Area** filter supports the full area hierarchy: picking a parent area also matches every descendant area. The **No area** option surfaces items that have not yet been assigned to any area.
 
-:::info Screenshot needed
-The Purchases list has changed layout. A new screenshot is needed for this section.
-:::
+![Purchases list](/img/screenshots/household-items-list-light.png)
 
 ## Purchase Page
 
 Click any purchase to open its page. The page has a header, a summary strip, and five tabs: **Overview**, **Timing**, **Cost**, **Site diary**, and **History**.
 
-:::info Screenshot needed
-The purchase page does not have a screenshot yet. One will be added with the next stable release.
-:::
+![Purchase page](/img/screenshots/household-item-detail-light.png)
 
 ### Header
 
@@ -120,7 +116,7 @@ The **Timing** tab holds everything about when the purchase arrives:
 
 The **Cost** tab shows the money side of the purchase:
 
-- **Cost lines** -- The estimates and the offers or invoices they are linked to. **Add cost line** adds a line, **New invoice** creates an invoice, and **Link to offer or invoice** connects an estimate to an existing document. See [Budget & Invoices](budget-and-invoices)
+- **Cost lines** -- The estimates and the offers or invoices they are linked to. **Add cost line** adds a line, **New invoice** creates an invoice, and **Link to offer or invoice** connects an estimate to an existing document. See [Money & Invoices](budget-and-invoices)
 - **Grants** -- The grants that cover this purchase. **Add** links a grant. When no grant covers the purchase, the card says so
 
 ### Site Diary
@@ -138,6 +134,6 @@ Press `e` to edit the purchase details and `Delete` to delete the purchase. Pres
 ## Next Steps
 
 - [Creating & Editing Items](creating-editing-items) -- How to create and manage purchases
-- [Budget & Invoices](budget-and-invoices) -- Track costs and link invoices
+- [Money & Invoices](budget-and-invoices) -- Track costs and link invoices
 - [Task Linking](work-item-linking) -- Coordinate installation with tasks
-- [Delivery & Dependencies](delivery-and-dependencies) -- Schedule deliveries with timeline dependencies
+- [Delivery & Dependencies](delivery-and-dependencies) -- Schedule deliveries with schedule dependencies

@@ -1,15 +1,15 @@
 ---
 sidebar_position: 5
-title: Budget
+title: Money
 ---
 
-# Budget
+# Money
 
-The budget system in Cornerstone helps you track construction costs across your entire project. Organize expenses by category, manage multiple financing sources, track company invoices, and apply grants -- all with an expected cost for the whole project, shown as a range from the lowest to the highest estimate.
+Money in Cornerstone helps you track construction costs across your entire project. Organize expenses by category, manage multiple financing sources, track company invoices, and apply grants -- all with an expected cost for the whole project, shown as a range from the lowest to the highest estimate.
 
 ## Overview
 
-The budget system provides:
+The Money section provides:
 
 - **Cost Categories** -- Organize costs into categories like "Electrical", "Plumbing", or "Windows & Doors"
 - **Financing** -- Track where money comes from on one page: loans and your own funds as cards with their figures, plus grants. Each funding source page shows its allocation, its cost lines, and its history, and lets you move lines to another source
@@ -27,7 +27,7 @@ When a company submits an **offer** or **invoice**, you split it into cost lines
 
 **Grants** reduce the total amount needed from financing sources. Each grant pays for the tasks and purchases linked to it.
 
-![Budget overview dashboard](/img/screenshots/budget-overview-light.png)
+![Money overview dashboard](/img/screenshots/budget-overview-light.png)
 
 ## Next Steps
 
@@ -35,7 +35,7 @@ When a company submits an **offer** or **invoice**, you split it into cost lines
 - [Financing](financing-sources) -- Funding sources, own funds, and the cost lines each one pays for
 - [Task Costs](work-item-budgets) -- Add cost estimates to tasks
 - [Invoices](vendors-and-invoices) -- Track invoices and link them to cost lines (companies have their own page)
-- [Auto-itemize Invoices](auto-itemize) -- Extract rows from invoice PDFs using your own LLM provider
+- [Split with AI](auto-itemize) -- Extract rows from invoice PDFs using your own LLM provider
 - [Grants](subsidies) -- Manage grants and the tasks and purchases they cover
 - [Money Overview](budget-overview) -- Left to spend, the funding sources, the cost breakdown by view, and print output
 - [Bank Reports](bank-reports) -- Generate draw-down request, proof-of-funds, and budget overview PDFs for a financing source, and revert a submission if it was recorded by mistake

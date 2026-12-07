@@ -21,7 +21,7 @@ After creating the admin account, you'll be redirected to the login page.
 
 ## Logging In
 
-Enter the email and password you just created to log in. You'll land on the work items page, ready to start managing your project.
+Enter the email and password you just created to log in. You'll land on Home, ready to start managing your project.
 
 ## Adding More Users
 
@@ -37,6 +37,6 @@ Cornerstone has two roles:
 | Role | Permissions |
 |------|-------------|
 | **Admin** | Full access including user management |
-| **Member** | Standard access to work items and project features |
+| **Member** | Standard access to tasks and project features |
 
 The first user created through the setup wizard is always an Admin.

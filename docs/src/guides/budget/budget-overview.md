@@ -41,7 +41,7 @@ A row of five facts sits under the headline:
 
 Paid and Still to pay come from your invoices, so they open the invoice list. Deposits count as they are paid, so a [staged deposit](invoice-deposits) adds to Paid once it has been paid.
 
-## Funding Sources
+## Funding sources
 
 The **Funding sources** section lists each [funding source](financing-sources) with a bar:
 
@@ -137,7 +137,7 @@ Open the **⋯** menu (**Page actions**) and choose **Print**, or use your brows
 If the printed page does not match what you see on screen, turn on **Background graphics** in the print dialog.
 :::
 
-## Budget Overview for the Bank
+## Budget overview for the bank
 
 Open the **⋯** menu and choose **Budget overview for the bank**. This opens the [Bank Reports](bank-reports) wizard with the **Budget overview** report type already selected.
 
@@ -151,8 +151,8 @@ Only Approved and Received [grants](subsidies) count towards Left to spend and E
 
 ## Related Pages
 
-- [Budget](/guides/budget/) -- how the budget pieces fit together
-- [Work Items](../work-items/) -- track progress and link cost lines to construction tasks
-- [Household Items](../household-items/) -- manage furniture and appliance purchases with their own cost lines
+- [Money](/guides/budget/) -- how the money pieces fit together
+- [Tasks](../work-items/) -- track progress and link cost lines to construction tasks
+- [Purchases](../household-items/) -- manage furniture and appliance purchases with their own cost lines
 - [Financing](financing-sources) -- each funding source, its allocated lines, and your own funds
 - [Grants](subsidies) -- manage grant applications and their impact on your budget

@@ -1,11 +1,11 @@
 ---
 sidebar_position: 2
-title: Admin Panel
+title: Users
 ---
 
-# Admin Panel
+# Users
 
-The admin panel lets administrators manage user accounts. Access it from the sidebar under **Admin > Users**.
+The Users page lets administrators manage user accounts. Access it from the sidebar under **Settings > Users**.
 
 ## User List
 

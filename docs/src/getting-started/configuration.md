@@ -133,9 +133,9 @@ The document integration is automatically enabled when both `PAPERLESS_URL` and 
 
 For detailed setup instructions, see [Documents Setup](/guides/documents/setup).
 
-## Auto-itemize Invoices (LLM)
+## Split with AI (LLM)
 
-The auto-itemize feature reads line items off invoice PDFs (via Paperless OCR) and proposes budget lines using any OpenAI-compatible LLM provider. It is **disabled by default** -- set all three required variables to enable it.
+The Split with AI feature reads line items off invoice PDFs (via Paperless OCR) and proposes cost lines using any OpenAI-compatible LLM provider. It is **disabled by default** -- set all three required variables to enable it.
 
 | Variable | Default | Description |
 |----------|---------|-------------|
@@ -146,4 +146,10 @@ The auto-itemize feature reads line items off invoice PDFs (via Paperless OCR) a
 | `LLM_MAX_TOKENS` | `16384` | Max output tokens per call. The default handles 100+ line invoices; increase if you see `LLM_INVALID_RESPONSE` errors with `finishReason="length"`. |
 | `LLM_PROVIDER` | -- | One of `openai`, `anthropic`, `gemini`, `ollama`, or `generic`. Auto-detected from `LLM_BASE_URL` when unset; override only if auto-detection misses your provider. |
 
-When all three required variables are set, the **Auto-itemize** button appears on invoice detail pages that have at least one Paperless document linked. See [Auto-itemize Invoices](/guides/budget/auto-itemize) for the full guide, provider examples, and what data leaves your host.
+When all three required variables are set, the **Split with AI** action appears on each linked Paperless document in the Documents panel of invoice detail pages. See [Split with AI](/guides/budget/auto-itemize) for the full guide, provider examples, and what data leaves your host.
+
+## Integration status
+
+Admins see the status of each connection under **Settings > Integrations**. The page is read-only. It shows the values set by the variables on this page, such as Paperless-ngx, AI, single sign-on, calendar and contact sync, backups, History, and currency and VAT.
+
+![Integrations settings page](/img/screenshots/integrations-light.png)

@@ -112,6 +112,6 @@ See the [Photo Capture guide](../diary/photo-capture) for details on capturing a
 
 ## Next Steps
 
-- [Construction Diary](../diary) -- Capture and tag photos in diary entries
+- [Site diary](../diary) -- Capture and tag photos in diary entries
 - [Photo Capture](../diary/photo-capture) -- Photography settings and orientation tagging
 - [Photo Annotation](../diary/photo-annotation) -- Mark up photos with shapes, text, and measurements

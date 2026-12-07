@@ -8,12 +8,14 @@ title: Invoices & Companies
 Invoices track the real cost of your project -- the receipts from everyone you pay. Each invoice can be split into cost lines across your tasks and purchases, and each company can have any number of invoices attached.
 
 :::info Companies have their own page
-Companies are a page of their own in the main navigation, separate from the budget. A company's name, trade, and contact persons are master data you set up once -- similar to areas, trades, and user accounts -- whereas invoices are financial transactions that belong with the rest of the budget. The company page also brings together what you owe the company, its offers, its work and its site diary entries.
+Companies are a page of their own in the main navigation, separate from Money. A company's name, trade, and contact persons are master data you set up once -- similar to areas, trades, and user accounts -- whereas invoices are financial transactions that belong with the rest of Money. The company page also brings together what you owe the company, its offers, its work and its site diary entries.
 :::
 
 ## Companies
 
 ### Company List
+
+![Company list](/img/screenshots/companies-list-light.png)
 
 Navigate to **Companies** in the main navigation to see all companies. The list is always grouped by trade. Each trade is a heading with the number of companies in it, and the trades are in alphabetical order. Companies without a trade sit in a **No trade** group at the end of the list. Search finds a company by its name or its trade, and each row has a **Call** button to call the company. The list shows these columns by default:
 
@@ -45,9 +47,7 @@ You can create a company from any company picker, for example from the **Company
 
 Select a company in the list to open its page. The page has a header, a summary strip and five tabs: **Overview**, **Work**, **Payments**, **Site diary** and **History**.
 
-:::info Screenshot needed
-A screenshot of the company page is still to come.
-:::
+![Company page](/img/screenshots/budget-vendor-detail-light.png)
 
 #### Header and Call
 
@@ -121,7 +121,7 @@ On an invoice or offer page, the company's name in the header links to the compa
 
 ### Invoice List
 
-Navigate to **Budget > Invoices** in the sidebar to see every invoice and offer across all companies. The page heading shows how many rows there are, such as **Invoices (24)**. Invoices stay in the Budget section, and companies have their own page.
+Navigate to **Money > Invoices** in the sidebar to see every invoice and offer across all companies. The page heading shows how many rows there are, such as **Invoices (24)**. Invoices stay under Money, and companies have their own page.
 
 The list loads more rows as you scroll down, so there are no pages to step through.
 
@@ -148,7 +148,7 @@ Select **Filters** to narrow the list by company, invoice date, due date and amo
 - **Not yet split** -- invoices and offers not yet divided into cost lines.
 - **Without document** -- no Paperless-ngx document is linked yet.
 - **Refunds due** -- a refund is still expected from the company. The option shows its count and amount, such as **Refunds due (1 · 250 EUR)**, and appears only while a refund is due or while it is ticked.
-- **Due or overdue** -- overdue, or due within the next 7 days. It counts the invoice itself and its pending progress payments. Refunds are not counted.
+- **Due or overdue** -- overdue, or due within the next 7 days. It counts the invoice itself and its progress payments that are To pay. Refunds are not counted.
 
 A note above the list names the active checkboxes, such as **Showing only: Not yet split, Due**, so an empty list is explained. **Clear filters** resets everything at once.
 
@@ -209,7 +209,7 @@ Links from before this list was redesigned still work. `?status=quotation` opens
 Open the dialog from any of these places. It opens over the page you are on, so that page stays visible behind it:
 
 - **New menu** -- choose **Invoice** or **Offer**. On a company's page, the company is already filled in.
-- **Budget > Invoices** -- select **New invoice**. On the **Offers** chip the button reads **New offer**.
+- **Money > Invoices** -- select **New invoice**. On the **Offers** chip the button reads **New offer**.
 - **Company page** -- on the **Payments** tab, select **New invoice**. The company is already filled in.
 - **Task or purchase page** -- in the **Cost lines** section, select **New invoice**. The task or purchase is already filled in.
 
@@ -252,7 +252,7 @@ An invoice cannot be turned back into an offer from this form. The only way from
 
 ### Creating an Invoice from a Paperless document
 
-If you have both [Paperless-ngx](/guides/documents/setup) and [Auto-itemize](auto-itemize) configured, the review screen can build the whole invoice from its PDF. Pick the document in the **New invoice** dialog and select **Read amounts and lines with AI**. Cornerstone reads the invoice straight off the page and opens a multi-step review screen:
+If you have both [Paperless-ngx](/guides/documents/setup) and [Split with AI](auto-itemize) configured, the review screen can build the whole invoice from its PDF. Pick the document in the **New invoice** dialog and select **Read amounts and lines with AI**. Cornerstone reads the invoice straight off the page and opens a multi-step review screen:
 
 **Step 1: Company & Status**
 
@@ -265,7 +265,7 @@ If you have both [Paperless-ngx](/guides/documents/setup) and [Auto-itemize](aut
 - **Pre-fills the invoice metadata** (number, amount, date, due date, notes) from the document, each with a one-click suggestion to apply the extracted value.
 - **Lists the extracted lines in the same grid as [Split with AI](auto-itemize)**, so you can include, edit, categorise, fund, and assign each line to a task or purchase. Net lines are grossed up by VAT so the totals match the invoice. If you specified a funding source in step 1, each line uses that source by default but can be overridden.
 
-Click **Create Invoice & Itemize** to create the invoice and its cost lines in one step. The new-invoice review screen and the existing-invoice [Split with AI](auto-itemize) page share the same grid, so line editing, assignment, and funding-source behaviour is identical in both. See [Assign each line](auto-itemize#6-assign-each-line-and-set-its-category-and-funding-source) for the details.
+Click **Create invoice and split** to create the invoice and its cost lines in one step. The new-invoice review screen and the existing-invoice [Split with AI](auto-itemize) page share the same grid, so line editing, assignment, and funding-source behaviour is identical in both. See [Assign each line](auto-itemize#6-assign-each-line-and-set-its-category-and-funding-source) for the details.
 
 The extraction also benefits from the [human-authored metadata you keep in Paperless](auto-itemize#what-data-leaves-your-server) -- title, correspondent, document type, tags, and date -- so the suggested company and dates tend to land closer to correct.
 
@@ -340,15 +340,13 @@ When the conversion succeeds, the page returns to the invoice's detail page with
 
 If you open the Convert page for an invoice that is already final, the page says that it is not an offer and links to the invoice.
 
-:::info Screenshot needed
-A screenshot of the Convert to final invoice page is still to come.
-:::
+![Convert offer to final invoice page](/img/screenshots/invoice-convert-light.png)
 
 ### Invoice Detail
 
 Click an invoice to see its full detail page with the invoice amount, current status, the **Deposits** section (for tracking staged payments), and the **Cost lines** section.
 
-If you have [Paperless-ngx configured](/guides/documents/setup), you can also link documents (invoice PDFs, receipts, supporting files) directly to invoices. Click **Documents (n)** on the invoice detail page to open the Documents panel and use **Link document**. See [Linking Documents](/guides/documents/linking-documents) for details.
+If you have [Paperless-ngx configured](/guides/documents/setup), you can also link documents (invoice PDFs, receipts, supporting files) directly to invoices. Select the **Documents** fact in the summary strip of the invoice detail page to open the Documents panel and use **Link document**. See [Linking Documents](/guides/documents/linking-documents) for details.
 
 ### Staged Payments (Deposits)
 
@@ -392,7 +390,7 @@ The grid is the same one used by [Split with AI](auto-itemize) and the new-invoi
 Save writes the lines. Each line is linked to this offer or invoice and appears in the Cost lines section. Lines that remain without a task or purchase are saved as **Not assigned**, and you can assign them later.
 
 :::tip Skip the typing with Split with AI
-If the invoice has a Paperless document linked and you have configured an LLM provider, the card for that document in the **Documents** panel has an **Itemize** action. It proposes the lines from the PDF in the same grid, with the PDF shown alongside. See [Auto-itemize Invoices](auto-itemize) for the full guide.
+If the invoice has a Paperless document linked and you have configured an LLM provider, the card for that document in the **Documents** panel has a **Split with AI** action. It proposes the lines from the PDF in the same grid, with the PDF shown alongside. See [Split with AI](auto-itemize) for the full guide.
 :::
 
 ### Linking an Existing Line

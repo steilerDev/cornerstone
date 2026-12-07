@@ -1,11 +1,11 @@
 ---
 sidebar_position: 8
-title: Auto-itemize Invoices
+title: Split with AI
 ---
 
-# Auto-itemize Invoices
+# Split with AI
 
-When a company sends you a PDF invoice, Cornerstone can read the rows off the page for you and turn them into cost lines you only need to review -- not type out. You scan or import the invoice into Paperless-ngx, link it to a Cornerstone invoice, and choose **Itemize** on the linked document. A language model reads the OCR text and proposes one cost line per row on the invoice. Cornerstone then opens the **Split with AI** page with the original PDF on one side and the extracted lines in a grid on the other, so you can edit, assign, and save each line against the document it came from.
+When a company sends you a PDF invoice, Cornerstone can read the rows off the page for you and turn them into cost lines you only need to review -- not type out. You scan or import the invoice into Paperless-ngx, link it to a Cornerstone invoice, and choose **Split with AI** on the linked document. A language model reads the OCR text and proposes one cost line per row on the invoice. Cornerstone then opens the **Split with AI** page with the original PDF on one side and the extracted lines in a grid on the other, so you can edit, assign, and save each line against the document it came from.
 
 This feature is **opt-in** and disabled by default. You connect Cornerstone to any LLM provider that speaks the OpenAI chat-completions API -- Google Gemini, Anthropic, OpenAI, or a self-hosted model running on your own machine. Cornerstone never sends the binary PDF off your server; only the OCR text and a few invoice details (company name, total, date) leave your host.
 
@@ -15,13 +15,13 @@ You can also go the other way: start from a Paperless document and let Cornersto
 
 ## Prerequisites
 
-Before you can auto-itemize, three things must be in place:
+Before you can split with AI, three things must be in place:
 
-1. **Paperless-ngx is configured.** Auto-itemize reads the OCR text Paperless produces, so the document integration must be active. See [Documents Setup](/guides/documents/setup) if you have not configured it yet.
+1. **Paperless-ngx is configured.** Split with AI reads the OCR text Paperless produces, so the document integration must be active. See [Documents Setup](/guides/documents/setup) if you have not configured it yet.
 2. **An LLM provider is configured.** Cornerstone needs an LLM endpoint to send the OCR text to (next section).
 3. **At least one Paperless document is linked to the invoice you want to itemize.** See [Linking Documents](/guides/documents/linking-documents).
 
-When all three are in place, each linked document in the **Documents** panel of the invoice detail page has an **Itemize** action in its actions menu. Choosing it opens the **Split with AI** page for that document.
+When all three are in place, each linked document in the **Documents** panel of the invoice detail page has a **Split with AI** action in its actions menu. Choosing it opens the **Split with AI** page for that document.
 
 ## Configure your LLM provider
 
@@ -36,7 +36,7 @@ Set the environment variables on the Cornerstone container and restart it. Only 
 | `LLM_MAX_TOKENS`          | No       | Max output tokens per call (default: `16384`, handles 100+ line invoices). Increase if you see `LLM_INVALID_RESPONSE` with `finishReason="length"`. |
 | `LLM_PROVIDER`            | No       | One of `openai`, `anthropic`, `gemini`, `ollama`, or `generic`. Auto-detected from `LLM_BASE_URL` when unset; override only if auto-detection misses your provider. |
 
-If any of the three required variables is missing, the **Auto-itemize** button is hidden everywhere in the app and no LLM calls are made -- you can still itemize invoices manually exactly as before.
+If any of the three required variables is missing, the **Split with AI** action is hidden everywhere in the app and no LLM calls are made -- you can still itemize invoices manually exactly as before.
 
 ### Example: Google Gemini 2.5 Flash
 
@@ -84,17 +84,17 @@ The numbers above are rough estimates for a typical one-page construction invoic
 
 ### Verify the configuration
 
-The easiest way to verify: open any invoice that has at least one linked Paperless document. If you see an **Itemize** action in that document's actions menu in the **Documents** panel, the LLM provider is configured correctly. If not, double-check the three required variables and that the container was restarted.
+The easiest way to verify: open any invoice that has at least one linked Paperless document. If you see a **Split with AI** action in that document's actions menu in the **Documents** panel, the LLM provider is configured correctly. If not, double-check the three required variables and that the container was restarted.
 
 ## Walkthrough
 
 This walkthrough assumes you have an invoice in Cornerstone with at least one Paperless document linked to it -- typically the PDF the company sent you.
 
-### 1. Open the invoice and start auto-itemize
+### 1. Open the invoice and start Split with AI
 
-Navigate to **Budget > Invoices** and open the invoice you want to itemize. Click **Documents (n)**, find the linked invoice PDF in the panel, open its actions menu, and choose **Itemize**.
+Navigate to **Money > Invoices** and open the invoice you want to split. Select the **Documents** fact, find the linked invoice PDF in the panel, open its actions menu, and choose **Split with AI**.
 
-Cornerstone opens the **Split with AI** page. A spinner with an elapsed-seconds counter shows while it fetches the OCR text from Paperless and sends it to your LLM provider. There is no document-picker step -- you choose which document to itemize when you choose **Itemize** on its card.
+Cornerstone opens the **Split with AI** page. A spinner with an elapsed-seconds counter shows while it fetches the OCR text from Paperless and sends it to your LLM provider. There is no document-picker step -- you choose which document to itemize when you choose **Split with AI** on its card.
 
 ### 2. Review the page layout
 
@@ -182,7 +182,7 @@ Reassigning the **funding source** (which pot of money pays for the line) is sep
 
 ## What data leaves your server
 
-Cornerstone sends the following to your LLM provider when you click Auto-itemize:
+Cornerstone sends the following to your LLM provider when you start Split with AI:
 
 - **The OCR text from the selected Paperless document.** This is plain text Paperless extracted from the PDF -- typically 1-5 KB. The text is truncated at 32,000 characters to keep prompts small and predictable.
 - **The human-authored Paperless metadata for that document** -- the details you (or Paperless) maintain about the file: its **title, correspondent, document type, tags, creation date, and original filename**. These are sent alongside the OCR text, and the model is told to treat them as authoritative over anything it would otherwise have to infer from the scanned text. This is what makes the extracted company, dates, and rows more accurate -- a clean correspondent name beats a smudged letterhead, and a Paperless creation date beats an OCR misread.
@@ -209,7 +209,7 @@ For the full architectural rationale and security review, see [ADR-031: Outbound
 | **LLM provider is unreachable**  | Cornerstone could not connect to `LLM_BASE_URL` (network issue, DNS failure, or the request timed out). Check the URL, your network, and try again. |
 | **LLM returned an invalid response** | The provider answered, but the response was not the JSON shape Cornerstone expected. Click **Retry** in the modal. If it persists, try a different model -- some smaller models cannot follow the JSON-only system prompt reliably. |
 | **LLM upstream error**           | The provider returned a non-200 status (e.g., rate-limited, out of quota, model not found). Check your provider's dashboard.                   |
-| **Auto-itemize is not configured** | One of `LLM_BASE_URL`, `LLM_API_KEY`, or `LLM_MODEL` is missing. The button should not be visible in this case -- if you see this error, double-check the container's environment.        |
+| **Split with AI is not configured** | One of `LLM_BASE_URL`, `LLM_API_KEY`, or `LLM_MODEL` is missing. The action should not be visible in this case -- if you see this error, double-check the container's environment.        |
 | **Sum exceeds invoice amount**   | The included lines' total is more than the invoice's amount. Uncheck some rows or correct their amounts before applying.                       |
 | **No rows detected**       | The OCR text did not contain anything the model recognized as a row. The invoice may be a scan of poor quality, or it might just be a single-line bill -- fall back to manual itemization. |
 

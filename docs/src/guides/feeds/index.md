@@ -11,7 +11,7 @@ Cornerstone exposes your project data as standard calendar and contact feeds tha
 
 Two feed endpoints are available:
 
-- **Calendar Feed** (`/feeds/cal.ics`) -- An iCalendar feed containing work item schedules, milestones, and household item deliveries
+- **Calendar Feed** (`/feeds/cal.ics`) -- An iCalendar feed containing task schedules, milestones, and purchase deliveries
 - **Contacts Feed** (`/feeds/contacts.vcf`) -- A vCard feed containing your companies and their contact persons
 
 Both feeds are read-only and update automatically. When your calendar or contacts app re-fetches the feed, it gets the latest data from Cornerstone.
@@ -37,9 +37,9 @@ The calendar feed includes three types of events:
 
 | Event Type | Source | Date Handling |
 |------------|--------|---------------|
-| **Work Items** | All work items with dates | Uses actual dates where available, falls back to planned dates |
+| **Tasks** | All tasks with dates | Uses actual dates where available, falls back to planned dates |
 | **Milestones** | All milestones with target dates | Single-day events on the target date |
-| **Household Item Deliveries** | Household items with delivery dates | Single-day events on the delivery date |
+| **Purchase deliveries** | Purchases with delivery dates | Single-day events on the delivery date |
 
 ### Contacts Feed
 

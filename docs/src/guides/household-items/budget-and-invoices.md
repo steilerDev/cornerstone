@@ -1,11 +1,11 @@
 ---
 sidebar_position: 2
-title: Budget & Invoices
+title: Money & Invoices
 ---
 
-# Budget & Invoices
+# Money & Invoices
 
-Purchases integrate with the project-wide budget system. Each purchase can have cost lines that track estimated and actual costs, and these costs appear alongside task costs in the [Money Overview](/guides/budget/budget-overview).
+Purchases integrate with Money. Each purchase can have cost lines that track estimated and actual costs, and these costs appear alongside task costs in the [Money Overview](/guides/budget/budget-overview).
 
 :::note Renamed from budget lines
 The lines on a purchase were called **budget lines** before. They are now called **cost lines**.

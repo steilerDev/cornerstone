@@ -23,4 +23,4 @@ Purchases that wait for a task are listed on that task's **Timing** tab, under *
 
 - **Installation coordination** -- Link a purchase to the task that will install it so you can verify the item has arrived before scheduling the work
 - **Area planning** -- Link all purchases destined for a specific area to the task that prepares that area
-- **Dependency tracking** -- Combined with [timeline dependencies](delivery-and-dependencies), linking ensures delivery dates align with the construction schedule
+- **Dependency tracking** -- Combined with [schedule dependencies](delivery-and-dependencies), linking ensures delivery dates align with the construction schedule

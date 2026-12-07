@@ -19,6 +19,8 @@ The milestone will appear as a diamond marker on both the [schedule chart](gantt
 
 ## Milestone Page
 
+![Milestone page](/img/screenshots/milestone-page-light.png)
+
 Open a milestone from the [Milestones list](#milestones-list), or select **Open milestone** in the schedule's side panel. On the calendar, selecting a milestone diamond opens the page directly.
 
 The page has a header, a summary strip, and three tabs: **Overview**, **Work**, and **History**.
@@ -118,10 +120,6 @@ Above the list, the chips **Upcoming** and **Reached** show only milestones with
 
 Select a row to open that milestone's page. Press **n** to open the **New milestone** dialog.
 
-:::info Screenshot needed
-The Milestones list replaced the milestone panel. A new screenshot is needed for this section.
-:::
+![Milestones list](/img/screenshots/milestones-list-light.png)
 
-:::info Screenshot needed
-The milestone page does not have a screenshot yet. One will be added with the next stable release.
-:::
+

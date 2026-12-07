@@ -9,6 +9,8 @@ Areas and trades replace the previous tag system and give you a structured way t
 
 ## Areas
 
+![Areas index](/img/screenshots/areas-index-light.png)
+
 Areas represent physical locations or spaces within your project -- rooms, floors, exterior zones, or any logical grouping of space. Areas are **hierarchical**, so you can nest them to reflect the actual structure of your home.
 
 ### Examples
@@ -41,7 +43,7 @@ If no area matches what you typed, choose **New area ‹text›**. The New area 
 Once you assign an area, Cornerstone displays the **full ancestor path** as a breadcrumb (e.g. `House / Ground Floor / Kitchen`) wherever the item surfaces:
 
 - Task and purchase lists, detail pages, and create pages
-- Pickers that let you select a task, purchase, or budget line (the area appears as a secondary line under the title)
+- Pickers that let you select a task, purchase, or cost line (the area appears as a secondary line under the title)
 - Embedded references -- diary entries, invoices, and purchase dependencies that point back to a task
 - The Money Overview cost breakdown and the Cost tab of a funding source page (grouped by the full area hierarchy)
 
@@ -90,9 +92,7 @@ Items booked on a larger area appear below the list in a separate box labelled *
 
 Each row shows its task and purchase counts and opens that area's page. These counts are never added to the figures on this page. Nothing planned yet shows as *Nothing planned in ‹area› yet.*
 
-:::info Screenshot needed
-The Area page does not have a screenshot yet. One will be added with the next stable release.
-:::
+![Area page](/img/screenshots/area-page-light.png)
 
 ### Latest from the Site
 

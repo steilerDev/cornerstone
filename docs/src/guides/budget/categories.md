@@ -5,7 +5,7 @@ title: Cost Categories
 
 # Cost Categories
 
-Cost categories organize your construction costs into logical groups. Every cost line on a work item must belong to a category, making it easy to see how much you're spending on each part of your project.
+Cost categories organize your construction costs into logical groups. Every cost line on a task must belong to a category, making it easy to see how much you're spending on each part of your project.
 
 :::info Moved to Project setup
 Cost categories used to be under **Budget > Categories**. That address now opens **Settings > Project setup** at the **Cost categories** section, so old links and bookmarks still work.
@@ -28,7 +28,7 @@ You can create whatever categories make sense for your project.
 
 ## Where to Find Them
 
-Cost categories are kept in **Settings > Project setup**. Purchase categories (for [household items](/guides/household-items)) and photo orientations are listed on the same page, each in its own section.
+Cost categories are kept in **Settings > Project setup**. Purchase categories (for [purchases](/guides/household-items)) and photo orientations are listed on the same page, each in its own section.
 
 ## Creating a Cost Category
 
@@ -64,4 +64,4 @@ Deleting a cost category will fail if cost lines or grants still use it. Reassig
 
 Purchase categories work the same way. They are listed in the **Purchase categories** section of **Settings > Project setup** and group your household purchases by type.
 
-![Budget categories page](/img/screenshots/budget-categories-light.png)
+![Cost categories page](/img/screenshots/budget-categories-light.png)

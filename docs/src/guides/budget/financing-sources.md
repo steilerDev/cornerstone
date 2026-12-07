@@ -8,13 +8,11 @@ title: Financing
 Financing is where the money for your project is set up and tracked. Open **Money > Financing** to see every way the project is paid for, in two groups on one page:
 
 - **Loans & own funds** -- your funding sources: a bank loan, a credit line, savings, other money, and your **Own funds**
-- **Grants** -- subsidies and grant programs that reduce the cost, covered in [Grants](subsidies)
+- **Grants** -- grant programs that reduce the cost, covered in [Grants](subsidies)
 
 Each card shows the figures for one source or grant. Select its name to open its page.
 
-:::info Screenshot needed
-A screenshot of the Financing page is not available yet.
-:::
+![Financing page](/img/screenshots/budget-sources-light.png)
 
 ## Glossary
 
@@ -89,7 +87,7 @@ Select a funding source's name to open its page.
 
 ### Summary strip
 
-The strip shows **Amount**, **Allocated**, **Paid**, **Submitted**, **Unallocated**, **Rate** (when set), and **Documents (n)**.
+The strip shows **Amount**, **Allocated**, **Paid**, **Submitted**, **Unallocated**, **Rate** (when set), and **Documents**.
 
 When the source is over-allocated, the **Unallocated** figure shows the negative amount in red, and a warning appears above the tabs: **Over-allocated by ...** with a **Move lines…** button. Select **Move lines…** to go to the **Cost** tab and pick the lines to move.
 

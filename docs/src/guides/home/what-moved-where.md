@@ -28,6 +28,54 @@ Some old cards are split across two places on purpose. A payment that needs you 
 
 The old invoice summary cards are gone too. Their counts now sit on the status chips of **Money > Invoices** (for example **To pay (12)**), and the total you still owe sits in the **Still to pay** footer under the list. The Offers summary appears when you select the **Offers** chip. Filtered totals show **Still to pay in this list**, and the **Ready to submit** amount is not shown on any page yet.
 
+## Old addresses
+
+Bookmarks and links from before the restructure still open the right page. The table lists each old address and the page it opens now. Addresses with a `?` show the query that is kept.
+
+| Old address | Opens now | Section |
+| --- | --- | --- |
+| `/project/overview` | `/` | Home |
+| `/project/household-items/:id/edit` | `/project/household-items/:id?edit=overview` | Purchases |
+| `/budget/sources` | `/budget/financing#sources` | Money |
+| `/budget/subsidies` | `/budget/financing#grants` | Money |
+| `/settings/vendors` | `/companies` | Companies |
+| `/settings/vendors/:id` | `/companies/:id` | Companies |
+| `/project` | `/` | Home |
+| `/budget` | `/budget/overview` | Money |
+| `/budget/categories` | `/settings/manage#cost-categories` | Settings |
+| `/schedule` | `/schedule/gantt` | Tasks |
+| `/settings` | `/settings/manage` | Settings |
+| `/work-items` | `/project/work-items` | Tasks |
+| `/work-items/new` | `/project/work-items/new` | Tasks |
+| `/work-items/:id` | `/project/work-items/:id` | Tasks |
+| `/household-items` | `/project/household-items` | Purchases |
+| `/household-items/new` | `/project/household-items/new` | Purchases |
+| `/household-items/:id` | `/project/household-items/:id` | Purchases |
+| `/household-items/:id/edit` | `/project/household-items/:id?edit=overview` | Purchases |
+| `/invoices` | `/budget/invoices` | Money |
+| `/invoices/:id` | `/budget/invoices/:id` | Money |
+| `/timeline` | `/schedule/gantt` | Tasks |
+| `/manage` | `/settings/manage` | Settings |
+| `/tags` | `/areas` | Areas |
+| `/profile` | `/settings/profile` | Settings |
+| `/admin/users` | `/settings/users` | Settings |
+| `/budget/vendors` | `/companies` | Companies |
+| `/budget/vendors/:id` | `/companies/:id` | Companies |
+| `/schedule/milestones` | `/project/milestones` | Tasks |
+| `/schedule/milestones/:id` | `/project/milestones/:id` | Tasks |
+| `/budget/financing/sources` | `/budget/financing#sources` | Money |
+| `/budget/financing/grants` | `/budget/financing#grants` | Money |
+| `/diary?filterMode=automatic` | `/history` | History |
+| `/diary?filterMode=all` | `/history?include=diary` | History |
+| `/budget/invoices?openOnly=true` | `/budget/invoices?status=pending` | Money |
+| `/settings/manage?tab=areas` | `/areas` | Areas |
+| `/settings/manage?tab=household` | `/settings/manage#house` | Settings |
+| `/settings/manage?tab=trades` | `/settings/manage#trades` | Settings |
+| `/settings/manage?tab=orientations` | `/settings/manage#orientations` | Settings |
+| `/settings/manage?tab=hi-categories` | `/settings/manage#purchase-categories` | Settings |
+| `/settings/manage?tab=budget-categories` | `/settings/manage#cost-categories` | Settings |
+| `/schedule?view=calendar` | `/schedule/calendar` | Tasks |
+
 ## Who
 
 **Who** on a task is one picker with two groups: companies and household members. Type to search, and pick either a company or a household member. **Household member** is a person with their own sign-in to this project, and a task can be given to them. Picking one replaces the other, so a task never has both.
@@ -49,9 +97,9 @@ The rows in **Needs attention** and **Tidy up** each carry a label. The label te
 | **Follow up** | Something is waiting for a decision or a reply, such as an offer or a grant deadline. | Offer due 9 April 2027 (in 18 days). |
 | **Tidy up** | A small clean-up job that is not urgent. | Shown under its own heading, not under Needs attention. |
 
-## Renamed budget words
+## Renamed words
 
-Some words in the budget pages changed. The screens do the same job as before.
+Some words changed. The screens do the same job as before. The [Glossary](/guides/glossary) lists every current word. Older names for other screens: **Work items** are now **Tasks**, **Household items** are **Purchases**, **Vendors** are **Companies**, **Gantt** is **Schedule**, **Subsidies** are **Grants**, **Quotation** is **Offer**, **Budget** is **Money**, and **Diary** on its own is **Site diary**.
 
 | Earlier word | Now | Where you see it |
 |--------------|-----|------------------|
