@@ -8,7 +8,7 @@
  *
  * Scenarios:
  *  W1  The project's own viewport (tablet and phone): Home, History, Project setup, Account,
- *      Integrations, Backups and Users keep their column
+ *      Integrations, Backups, Users and the Site diary keep their column
  *  W2  Explicit widths (390, 768, 900, 1440, 1920) for Home, History, the three card pages,
  *      Backups and Users
  *  W3  Home has the same left and right edge as the Tasks list at 1440 and 1920
@@ -21,6 +21,10 @@
  *      short window
  *  W9  Sheets and dialogs are not trapped in a page container (900px status sheet, 390px full
  *      screen dialogs)
+ *  W10 Site diary list width from 390 to 1920 px (#2399): 900px frame below 1024px, PageLayout's
+ *      frame from 1024px
+ *  W11 Site diary at 1920 px: search field and Unfinished actions keep a reading width, a long
+ *      preview line is wider than 640px and stays inside its row
  *
  * Widths are set explicitly, so every width test runs in the desktop project only; W1 runs in the
  * tablet and phone projects. Home and History data are mocked; the settings pages use the real
@@ -30,6 +34,7 @@
 import type { Locator, Page } from '@playwright/test';
 import { test, expect } from '../../fixtures/auth.js';
 import { BackupsPage } from '../../pages/BackupsPage.js';
+import { DiaryPage } from '../../pages/DiaryPage.js';
 import { HistoryPage } from '../../pages/HistoryPage.js';
 import { HomePage } from '../../pages/HomePage.js';
 import { INTEGRATION_ANCHORS, IntegrationsPage } from '../../pages/IntegrationsPage.js';
@@ -106,6 +111,88 @@ function historyLayoutAt(width: number): number {
   return width < 1024 ? Math.min(wrapper, 768) : wrapper;
 }
 
+/** Site diary list: 900px frame with 24px padding below 1024px, PageLayout's frame from 1024px. */
+function diaryListAt(width: number): number {
+  if (width < 768) return width - PAGE_GUTTER_PHONE;
+  if (width < 1024) return Math.min(width - 112, 852);
+  return wrapperAt(width);
+}
+
+const LONG_PREVIEW = `${'Preview text of a long first line. '.repeat(9)}`.slice(0, 300);
+
+function diaryEntry(id: string, title: string, body: string, status = 'saved') {
+  const date = '2026-03-12';
+  return {
+    id,
+    entryType: 'general_note',
+    entryDate: date,
+    title,
+    body,
+    metadata: null,
+    status,
+    isAutomatic: false,
+    isSigned: false,
+    photoCount: 0,
+    thumbnails: [],
+    photoAreas: [],
+    createdBy: { id: 'u1', displayName: 'E2E Admin' },
+    createdAt: `${date}T10:00:00.000Z`,
+    updatedAt: `${date}T10:00:00.000Z`,
+  };
+}
+
+/** Open the Site diary with a mocked list and mocked drafts (`Unfinished` card when any). */
+async function openDiary(
+  page: Page,
+  options: {
+    entries?: Array<Record<string, unknown>>;
+    drafts?: Array<Record<string, unknown>>;
+  } = {},
+): Promise<DiaryPage> {
+  const entries = options.entries ?? [diaryEntry('pw-e1', 'Mock entry one', 'Short preview.')];
+  const drafts = options.drafts ?? [];
+  await page.route(
+    (url) => url.pathname === '/api/diary-entries',
+    async (route) => {
+      if (route.request().method() !== 'GET') {
+        await route.fallback();
+        return;
+      }
+      const isDraft = new URL(route.request().url()).searchParams.get('status') === 'draft';
+      const items = isDraft ? drafts : entries;
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          items,
+          pagination: {
+            page: 1,
+            pageSize: isDraft ? 3 : 25,
+            totalItems: items.length,
+            totalPages: items.length > 0 ? 1 : 0,
+          },
+        }),
+      });
+    },
+  );
+  const diary = new DiaryPage(page);
+  await diary.goto();
+  await diary.waitForLoaded();
+  await expect(diary.entryCards()).toHaveCount(entries.length);
+  if (drafts.length > 0) await expect(diary.unfinished).toBeVisible();
+  return diary;
+}
+
+const MOCK_DRAFTS = [
+  diaryEntry('pw-draft-short', 'Short draft', '', 'draft'),
+  diaryEntry(
+    'pw-draft-long',
+    `Long draft title ${'with many words '.repeat(10)}`.trim(),
+    '',
+    'draft',
+  ),
+];
+
 /** The `.content` block of a `PageLayout` page (the last child of its container under `main`). */
 function pageContent(page: Page): Locator {
   return page.locator('main > :first-child > :last-child');
@@ -117,10 +204,16 @@ function gridOf(card: Locator): Locator {
 }
 
 async function expectNoSidewaysScroll(page: Page): Promise<void> {
-  const overflow = await page.evaluate(
-    () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
-  );
-  expect(overflow, 'no sideways page scroll').toBeLessThanOrEqual(0);
+  // Polled: right after a resize the document width settles a frame later
+  await expect
+    .poll(
+      () =>
+        page.evaluate(
+          () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        ),
+      { message: 'no sideways page scroll' },
+    )
+    .toBeLessThanOrEqual(0);
 }
 
 function isDesktop(testInfo: { project: { name: string } }): boolean {
@@ -281,6 +374,14 @@ test.describe('Page width on tablet and phone (W1)', { tag: '@responsive' }, () 
     await users.goto();
     await expect(users.heading).toBeVisible();
     await expectNear(async () => (await box(pageContent(page))).width, wrapper, 'Users content');
+
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
+    const diary = await openDiary(page);
+    await expectNear(
+      async () => (await box(diary.timeline)).width,
+      diaryListAt(width),
+      'Site diary',
+    );
     await expectNoSidewaysScroll(page);
   });
 });
@@ -443,6 +544,114 @@ test.describe('Page width at explicit widths (W2)', { tag: '@responsive' }, () =
       }
       await page.unrouteAll({ behavior: 'ignoreErrors' });
     }
+  });
+
+  test('W3: the Site diary list, heading and Unfinished card start at the Tasks list edge', async ({
+    page,
+    context,
+  }) => {
+    test.slow();
+    for (const width of [1440, 1920]) {
+      await resize(page, width);
+      const diary = await openDiary(page, { drafts: MOCK_DRAFTS });
+      const tasksPage = await context.newPage();
+      try {
+        await tasksPage.setViewportSize({ width, height: 900 });
+        const tasks = new WorkItemsPage(tasksPage);
+        await tasks.goto();
+        await expect(tasks.list).toBeVisible();
+        const listBox = await box(tasks.list);
+        const timeline = await box(diary.timeline);
+        expect(Math.abs(timeline.x - listBox.x), `list left at ${width}px`).toBeLessThanOrEqual(
+          TOLERANCE,
+        );
+        expect(
+          Math.abs(timeline.x + timeline.width - (listBox.x + listBox.width)),
+          `list right at ${width}px`,
+        ).toBeLessThanOrEqual(TOLERANCE);
+        expect(
+          Math.abs((await box(diary.heading)).x - listBox.x),
+          `heading left at ${width}px`,
+        ).toBeLessThanOrEqual(TOLERANCE);
+        expect(
+          Math.abs((await box(diary.unfinished)).x - listBox.x),
+          `Unfinished card left at ${width}px`,
+        ).toBeLessThanOrEqual(TOLERANCE);
+      } finally {
+        await tasksPage.close();
+      }
+      await page.unrouteAll({ behavior: 'ignoreErrors' });
+    }
+  });
+
+  // ── W10 ───────────────────────────────────────────────────────────────────
+
+  test('W10: the Site diary list is 358 / 656 / 788 / 852 / 656 / 1072 / 1336 wide', async ({
+    page,
+  }) => {
+    await resize(page, 1440);
+    const diary = await openDiary(page);
+    for (const width of [390, 768, 900, 1023, 1024, 1440, 1920]) {
+      await resize(page, width);
+      await expectNear(
+        async () => (await box(diary.timeline)).width,
+        diaryListAt(width),
+        `Site diary list at ${width}px`,
+      );
+      await expectNoSidewaysScroll(page);
+    }
+    await resize(page, 320);
+    await expectNoSidewaysScroll(page);
+  });
+
+  // ── W11 ───────────────────────────────────────────────────────────────────
+
+  test('W11: at 1920px the search field and Unfinished actions keep a reading width, the preview fills its row', async ({
+    page,
+  }) => {
+    await resize(page, 1920, 900);
+    const diary = await openDiary(page, {
+      entries: [diaryEntry('pw-long', 'Mock long entry', LONG_PREVIEW)],
+      drafts: MOCK_DRAFTS,
+    });
+
+    const preview = diary.entryCard('pw-long').locator('p', { hasText: 'Preview text' });
+    // The preview line has no reading measure of its own: it uses the row's text column
+    const previewBox = await box(preview);
+    const rowBox = await box(diary.entryCard('pw-long'));
+    expect(previewBox.width, 'preview line is wider than 640px').toBeGreaterThan(640);
+    expect(previewBox.x + previewBox.width, 'preview stays inside its row').toBeLessThanOrEqual(
+      rowBox.x + rowBox.width + TOLERANCE,
+    );
+    const search = await box(diary.searchInput);
+    expect(search.width, 'search field').toBeLessThanOrEqual(640 + TOLERANCE);
+    // Filters follows the search field after one 12px gap
+    await expectNear(
+      async () => (await box(diary.filtersButton)).x - (search.x + search.width),
+      12,
+      'gap between search field and Filters',
+    );
+
+    // Both Continue links share a left edge, close to the text column
+    const shortRow = diary.unfinishedRow('pw-draft-short').locator(':scope > :first-child');
+    const shortContinue = await box(diary.continueLink('pw-draft-short'));
+    const longContinue = await box(diary.continueLink('pw-draft-long'));
+    const titleLeft = (await box(shortRow)).x;
+    expect(Math.abs(shortContinue.x - longContinue.x), 'Continue left edges').toBeLessThanOrEqual(
+      TOLERANCE,
+    );
+    expect(
+      shortContinue.x - titleLeft,
+      'Continue within 640px + 12px of the text',
+    ).toBeLessThanOrEqual(640 + 12 + TOLERANCE);
+
+    // The Filters panel opens inside the viewport
+    await diary.openFilters();
+    const panel = await box(diary.filtersPanel);
+    expect(panel.x, 'panel left').toBeGreaterThanOrEqual(0);
+    expect(panel.y, 'panel top').toBeGreaterThanOrEqual(0);
+    expect(panel.x + panel.width, 'panel right').toBeLessThanOrEqual(1920);
+    expect(panel.y + panel.height, 'panel bottom').toBeLessThanOrEqual(900);
   });
 
   // ── W4 ────────────────────────────────────────────────────────────────────

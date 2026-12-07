@@ -112,3 +112,17 @@
     gap: var(--spacing-3);
   }
 }
+
+/* Wide page: the actions stay near the text, in one column. */
+@media (min-width: 1024px) {
+  .item {
+    display: grid;
+    grid-template-columns: minmax(0, 40rem) auto;
+    justify-content: start;
+  }
+
+  .date {
+    flex-shrink: 0;
+    white-space: nowrap;
+  }
+}

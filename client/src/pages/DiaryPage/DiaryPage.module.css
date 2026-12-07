@@ -161,6 +161,22 @@
   }
 }
 
+/* From the desktop shell: the same frame as PageLayout, so the edges match the other lists. */
+@media (min-width: 1024px) {
+  .page {
+    max-width: 1400px;
+    padding: var(--spacing-8);
+  }
+
+  .title {
+    font-size: var(--font-size-4xl);
+  }
+
+  .search {
+    flex: 0 1 40rem;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .liveRegion {
     /* Ensure live region is present for screen readers even with reduced motion */
