@@ -12,8 +12,8 @@
   "dependencies": {
     "@cornerstone/shared": "*",
     "@floating-ui/react": "0.27.20",
-    "i18next": "27.2.10",
-    "konva": "10.11.0",
+    "i18next": "27.2.11",
+    "konva": "10.13.0",
     "nanoid": "6.0.2",
     "pdf-lib": "1.17.1",
     "pdfmake": "0.3.15",
