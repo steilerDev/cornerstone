@@ -22,7 +22,8 @@ import {
   RestoreFailedError,
   BackupFailedError,
 } from '../errors/AppError.js';
-import { listMigrationFiles } from '../db/migrate.js';
+import { listMigrationFiles, runMigrations } from '../db/migrate.js';
+import { registerSqlFunctions } from '../db/sqlFunctions.js';
 import {
   BACKUP_MANIFEST_FILE,
   BACKUP_SNAPSHOT_PATTERN,
@@ -379,6 +380,7 @@ async function preflightArchive(backupPath: string, dataDir: string): Promise<vo
     // Only count inside the callback; node-tar resumes the entry afterwards.
     await tar.list({
       file: backupPath,
+      strict: true,
       onReadEntry: (entry) => {
         count += 1;
         bytes += entry.size ?? 0;
@@ -406,6 +408,11 @@ async function extractToStaging(backupPath: string, staging: string): Promise<vo
     file: backupPath,
     cwd: staging,
     strip: 1,
+    // A failed write must fail the restore: the originals are replaced afterwards.
+    strict: true,
+    preserveOwner: false,
+    // Nothing needs the times; a failing utimes (CIFS, NFS) would abort a good restore.
+    noMtime: true,
     // In extract, filter receives the pre-strip path (e.g. "data/x")
     filter: (p, entry) => {
       // Only a trailing slash (directory entries) is dropped; '.', '..' and empty segments are
@@ -427,6 +434,10 @@ async function extractToStaging(backupPath: string, staging: string): Promise<vo
         if (type !== 'Directory') layoutError = true;
         return false;
       }
+      // Permission bits only (no setuid), and the owner always keeps access: a read-only
+      // directory must not block strict extraction.
+      const e = entry as { mode?: number };
+      e.mode = ((e.mode ?? 0) & 0o777) | (type === 'Directory' ? 0o700 : 0o600);
       return true;
     },
   });
@@ -515,6 +526,13 @@ function validateStagedDatabase(stagedDb: string): void {
     if (maxApplied !== null && (maxBundled === null || maxApplied > maxBundled)) {
       throw new StageError('Backup is from a newer version of Cornerstone');
     }
+    // Upgrade the staged copy now, so a failing migration leaves the original data untouched.
+    try {
+      registerSqlFunctions(v);
+      runMigrations(v);
+    } catch (e) {
+      throw new StageError('Backup database could not be upgraded', e);
+    }
   } catch (e) {
     throw e instanceof StageError
       ? e
@@ -570,7 +588,9 @@ export async function executeRestore(
       await resolveStagedDatabase(staging, dbName, archiveStem);
       validateStagedDatabase(path.join(staging, dbName));
     } catch (error) {
-      await fs.rm(staging, { recursive: true, force: true }).catch(() => {});
+      await fs
+        .rm(staging, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 })
+        .catch(() => {});
       if (error instanceof StageError) {
         throw new RestoreFailedError(error.userMessage, error.cause ?? error);
       }
