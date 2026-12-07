@@ -34,7 +34,7 @@ const sidebars = {
     },
     {
       type: 'category',
-      label: 'Budget',
+      label: 'Money',
       link: { type: 'doc', id: 'guides/budget/index' },
       items: [
         'guides/budget/categories',
@@ -81,7 +81,7 @@ const sidebars = {
     },
     {
       type: 'category',
-      label: 'Diary',
+      label: 'Site diary',
       link: { type: 'doc', id: 'guides/diary/index' },
       items: [
         'guides/diary/manual-entries',
@@ -109,6 +109,7 @@ const sidebars = {
       link: { type: 'doc', id: 'guides/home/index' },
       items: ['guides/home/what-moved-where'],
     },
+    'guides/glossary',
     'guides/backup/index',
     'guides/appearance/dark-mode',
   ],

@@ -58,6 +58,6 @@ Each task page shows its links on the **Timing** tab, in two lists:
 
 The summary strip at the top of the page gives the same information at a glance, with **Waits for** and **Holds up** counts. Select either fact to open the **Timing** tab.
 
-## Dependencies on the Timeline
+## Dependencies on the schedule
 
 Dependencies are also visualized on the [schedule chart](/guides/timeline/gantt-chart) as arrows connecting task bars. The arrow direction and attachment points reflect the dependency type. Hover over a bar to highlight all its connected arrows. The [scheduling engine](/guides/timeline/gantt-chart#auto-schedule) uses dependencies to calculate optimal dates automatically.

@@ -14,7 +14,7 @@ A deposit is a partial payment recorded against an invoice. Each deposit has its
 The math is:
 
 - `final payment = max(0, invoice total − deposits − refunds already received)`
-- When net deposits exceed the invoice total, the final payment displays as 0. If the company will pay back the excess, record a refund entry -- pending refunds then show under the **Refunds due** filter on the Invoices page.
+- When net deposits exceed the invoice total, the final payment displays as 0. If the company will pay back the excess, record a refund entry -- refunds still due then show under the **Refunds due** filter on the Invoices page.
 
 Each deposit is one of three statuses, mirroring the parent invoice status model:
 
@@ -62,17 +62,17 @@ To mark a deposit Paid or Submitted, select its status chip, then choose **Mark 
 
 To correct a mistake, select the status chip and choose **Back to “To pay”** or **Back to “Paid”**. This applies at once too, with the same **Undo** message.
 
-## How Deposits Affect Budget Rollups
+## How Deposits Affect Totals
 
 Deposits change the **timing** of cost recognition, not the total. Cornerstone splits each invoice across its deposits proportionally for every cost line the invoice is linked to:
 
-- **`actualCost`** (total) -- the full itemized amount counts toward the cost line regardless of deposit status. Even a Pending deposit contributes to actualCost, because the invoice as a whole is a committed cost.
-- **`actualCostPaid`** -- only the portion of the itemized amount covered by **Paid** or **Claimed** deposits, plus the residual final payment if the parent invoice is itself Paid or Claimed.
-- **`actualCostClaimed`** -- only the portion covered by **Claimed** deposits, plus the residual final payment if the parent invoice is Claimed.
+- **`actualCost`** (total) -- the full itemized amount counts toward the cost line regardless of deposit status. Even a deposit that is To pay contributes to actualCost, because the invoice as a whole is a committed cost.
+- **`actualCostPaid`** -- only the portion of the itemized amount covered by **Paid** or **Submitted** deposits, plus the residual final payment if the parent invoice is itself Paid or Submitted.
+- **`actualCostClaimed`** -- only the portion covered by **Submitted** deposits, plus the residual final payment if the parent invoice is Submitted.
 
-In practice: if you have a €10,000 invoice linked to a cost line at its full €10,000, and you record a €3,000 Paid deposit while the invoice itself is still Pending, the cost line shows €10,000 actual cost but only €3,000 paid. The remaining €7,000 stays as a pending obligation until either the parent invoice transitions to Paid or you add more Paid deposits to cover it.
+In practice: if you have a €10,000 invoice linked to a cost line at its full €10,000, and you record a €3,000 Paid deposit while the invoice itself is still To pay, the cost line shows €10,000 actual cost but only €3,000 paid. The remaining €7,000 stays as an amount still to pay until either the parent invoice transitions to Paid or you add more Paid deposits to cover it.
 
-The **Still to pay** footer on the Invoices list and the per-source budget overview both use this deposit-aware math, so paid and claimed amounts always reflect real cash flow rather than waiting for the entire invoice to settle.
+The **Still to pay** footer on the Invoices list and the per-source budget overview both use this deposit-aware math, so paid and submitted amounts always reflect real cash flow rather than waiting for the entire invoice to settle.
 
 ## Offers and Deposits
 

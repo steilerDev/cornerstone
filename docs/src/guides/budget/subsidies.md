@@ -7,9 +7,7 @@ title: Grants
 
 A **grant** is a subsidy or grant program that pays back part of the cost of specific work. Grants appear under **Grants** on the **Money > Financing** page, next to your [funding sources](financing-sources). Each grant has a rate, an optional cap, and a list of the tasks and purchases it covers.
 
-:::info Screenshot needed
-A screenshot of the grant page is not available yet.
-:::
+![Grant page](/img/screenshots/budget-subsidies-light.png)
 
 ## Adding a Grant
 
@@ -158,4 +156,4 @@ If Paperless-ngx is not connected and the grant has no linked documents, the but
 
 - [Financing](financing-sources) -- funding sources and the Financing page
 - [Money Overview](budget-overview) -- the expected grants in the overall budget
-- [Household Items](/guides/household-items) -- purchases that a grant can cover
+- [Purchases](/guides/household-items) -- purchases that a grant can cover

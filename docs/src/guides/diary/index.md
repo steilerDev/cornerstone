@@ -1,11 +1,11 @@
 ---
 sidebar_position: 8
-title: Diary
+title: Site diary
 ---
 
-# Construction Diary
+# Site diary
 
-The construction diary (Bautagebuch) is where you keep a chronological record of your building project in your own words. The **Site diary** lists the entries you write. Changes that Cornerstone records by itself, such as a task being finished or an invoice being paid, are listed on the [History](automatic-events) page.
+The site diary (Bautagebuch) is where you keep a chronological record of your building project in your own words. The **Site diary** lists the entries you write. Changes that Cornerstone records by itself, such as a task being finished or an invoice being paid, are listed on the [History](automatic-events) page.
 
 ## Overview
 

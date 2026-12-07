@@ -20,3 +20,11 @@ Running specs locally without testcontainers (worked 2026-12-06):
 - Specs using `isolatedUser` also need `APP_BASE_URL=<server>` in the environment (the fixture reads it directly).
 - `expect.poll(...)`: never compute the expected value eagerly in the call arguments after a `setViewportSize`; pass a function, or it reads the pre-resize layout.
 - Mutation check: run the new specs against an `origin/beta` build; they must fail there.
+
+Docs screenshot spec (`e2e/tests/screenshots/capture-docs-screenshots.spec.ts`, 2026-12-07):
+
+- `release.yml` has no `continue-on-error` on the `docs-screenshots` step and `docs-deploy` needs that job, so one failing shot blocks the docs deployment. Every shot goes through `shot()` (try/catch + deadline, annotation `screenshot-not-captured`); keep new shots on it. On the release-docs branch `docs/static/img/screenshots` holds NO committed images, so a skipped shot is a missing image on the published docs, not a kept one: check the warnings after a run. A `test.skip` inside a shot must be rethrown (message starts "Test is skipped").
+- The describe is serial: `beforeAll` seeds once, and it uses the FIRST test's storage state. Keep the unauthenticated Login test last, or the seeds run without a session (all POSTs 401).
+- `DOCS_SCREENSHOTS_DIR` redirects the output for local runs; default is `docs/static/img/screenshots`.
+- Seed dates relative to today (`isoOffset`), or the pages show "Late 269 d" badges. Paperless library mock titles end in a random token: strip it, and answer the thumbnail route with a neutral PNG (the mock's own thumbnail is neon green).
+- Seeds drifted from the API before (ids are UUID strings and answers are wrapped: `{ budgetCategory }`, `{ budgetSource }`, `{ vendor }`, `{ invoice }`, `{ subsidyProgram }`; grants take `reductionType`/`reductionValue`/`categoryIds`/`items`). When a shot skips with "No ... available", check the seed's response shape first.

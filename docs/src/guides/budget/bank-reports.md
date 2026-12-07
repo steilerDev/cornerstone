@@ -11,7 +11,7 @@ Most construction loans and grant programs require you to prove how money was sp
 
 | Term | Meaning |
 |------|---------|
-| **Draw-down request** | A request to the lender to pay out money against invoices that are pending or paid and not yet submitted to the bank. Formerly called "Claim" |
+| **Draw-down request** | A request to the lender to pay out money against invoices that are To pay or Paid and not yet submitted to the bank. Formerly called "Claim" |
 | **Submitted** | An invoice or progress payment that has been sent to the bank in a bank report. Recording a submission moves it out of the Draw-down request list |
 | **To pay** | An invoice that is not paid yet, including progress payments still to pay |
 | **Paid** | An invoice that has been paid in full |
@@ -40,8 +40,8 @@ The wizard supports three report types, chosen in step 1. The order below is the
 
 | Report Type | Purpose | Invoices Included |
 |---|---|---|
-| **Draw-down request** | Document invoices that are not yet submitted to the bank, for a request to your bank or a grant program | Pending or paid invoices, and their progress payments, that have not been submitted |
-| **Budget overview** | A summary of all invoices and their allocations for a source, for your own records | Offers, pending, paid, and submitted invoices of the selected source |
+| **Draw-down request** | Document invoices that are not yet submitted to the bank, for a request to your bank or a grant program | To pay or Paid invoices, and their progress payments, that have not been submitted |
+| **Budget overview** | A summary of all invoices and their allocations for a source, for your own records | Offers, To pay, Paid, and Submitted invoices of the selected source |
 | **Proof of funds** | Show only submitted invoices, as evidence that the funds were actually spent | Submitted invoices only |
 
 Each report is generated for a single **funding source** at a time (a specific loan, credit line, or savings account) -- see [Financing](financing-sources).
@@ -75,8 +75,8 @@ Selection covers the whole report, not only the invoices on screen. The select-a
 From the list you can:
 
 - Deselect individual invoices, or use **Select all** / **Reset selection**
-- Expand an invoice to see its individual budget lines and deposits or refunds, and exclude specific line items from the report without excluding the whole invoice
-- See a **partial** badge on invoices whose funding is split across more than one funding source -- both invoices split across budget lines and invoices with a source-tagged deposit are flagged, and the PDF's footnotes distinguish which kind of split applies to each row
+- Expand an invoice to see its individual cost lines and deposits or refunds, and exclude specific line items from the report without excluding the whole invoice
+- See a **partial** badge on invoices whose funding is split across more than one funding source -- both invoices split across cost lines and invoices with a source-tagged deposit are flagged, and the PDF's footnotes distinguish which kind of split applies to each row
 - See invoices that are not split to this funding source, grouped separately under **Not split to this source (n)** below the company groups
 
 Excluding a line item narrows the amount shown in the report but does not change the invoice's status -- see [After You Send It](#after-you-send-it) below.
@@ -84,7 +84,7 @@ Excluding a line item narrows the amount shown in the report but does not change
 ### 4. Settings
 
 - **Report language** -- choose the language the exported PDF is written in, independent of your own UI language. This only affects the report content (table captions, cover letter, footnotes); the wizard's own controls stay in your UI language.
-- **Attach invoice PDFs** -- append each selected invoice's source document as a PDF appendix. Which document types qualify depends on the report type (quotations qualify for a Budget overview, but not for a Draw-down request or Proof of funds report -- so a document that would undercut the report's evidentiary value is never silently attached).
+- **Attach invoice PDFs** -- append each selected invoice's source document as a PDF appendix. Which document types qualify depends on the report type (offers qualify for a Budget overview, but not for a Draw-down request or Proof of funds report -- so a document that would undercut the report's evidentiary value is never silently attached).
 - **Max file size (optional)** -- set a maximum file size in MB. If the final report exceeds this size, it will be automatically split into multiple PDF files, each with its own continuation cover letter. The first file notes that the report spans multiple attachments; continuation files reference the report without repeating the full table. If unset, the report is generated as a single file regardless of size.
 - **Include cover letter** -- adds a formal letter ahead of the report table, addressed using the source's contact details. Disabled if the source has no contact address or reference number configured.
 
@@ -98,8 +98,8 @@ The step shows an editable HTML preview of the report -- this is what generates 
 
 - **Cover letter fields** -- sender, recipient, reference, subject, body, and signature are editable text, each with a maximum length shown as you type. The date, opening salutation, and closing are generated in the report language and shown read-only. For Draw-down request reports, the default subject is "Draw-down request" and the default body asks for a draw-down for the total of the selected invoices. Editing a field marks it as edited; use the reset button next to a field to discard your edit and fall back to the generated text.
 - **Sender** -- the sender is taken from **Project setup › House**. The helper under the field links there. The link opens in a new tab, so your edits in the wizard are kept. Changes to the sender apply to this report only; to change the default sender, edit **Project setup › House**.
-- **Show/hide columns** -- toggle which table columns appear in the exported PDF (Vendor, Invoice No., Date, Status, Invoice Amount, Allocated Amount, Usage). The Allocated Amount column is always required and cannot be hidden. If you hide the Usage column while **Attach invoice PDFs** is enabled, a warning explains that readers lose the text linking each row to its attached document.
-- **Draft with AI** -- if your instance has an LLM provider configured (see [Auto-itemize Invoices](auto-itemize)), a button generates usage descriptions and a full cover letter draft in one batched call, in the report language you selected. Regenerating -- or changing report type, source, or invoice selection while a generation is in progress -- asks for confirmation before discarding your edits or cancelling the in-flight request.
+- **Show/hide columns** -- toggle which table columns appear in the exported PDF (Company, Invoice No., Date, Status, Invoice Amount, Allocated Amount, Usage). The Allocated Amount column is always required and cannot be hidden. If you hide the Usage column while **Attach invoice PDFs** is enabled, a warning explains that readers lose the text linking each row to its attached document.
+- **Draft with AI** -- if your instance has an LLM provider configured (see [Split with AI](auto-itemize)), a button generates usage descriptions and a full cover letter draft in one batched call, in the report language you selected. Regenerating -- or changing report type, source, or invoice selection while a generation is in progress -- asks for confirmation before discarding your edits or cancelling the in-flight request.
 - **Preview PDF** opens the exact rendered PDF in a modal before you commit to downloading it.
 
 From here you can:

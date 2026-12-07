@@ -46,7 +46,7 @@ Press `g`, then one of the letters below, within about 1.5 seconds. Pressing any
 |------------|-------|
 | `h` | Home |
 | `t` | Tasks |
-| `s` | Schedule (the Gantt chart) |
+| `s` | Schedule |
 | `p` | Purchases |
 | `d` | Site diary |
 | `f` | Photos |

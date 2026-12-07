@@ -13,7 +13,7 @@ This guide walks through configuring the backup directory, scheduling automatic 
 
 A backup is a `tar.gz` archive of the **entire app data directory** -- the same directory that contains your SQLite database file (`cornerstone.db` by default). That means a single archive captures:
 
-- A consistent snapshot of the SQLite database (work items, budgets, users, companies, diary entries, etc.)
+- A consistent snapshot of the SQLite database (tasks, money records, users, companies, diary entries, etc.)
 - Diary photo attachments stored under the data directory
 - Any other state Cornerstone keeps next to the database
 
@@ -165,7 +165,7 @@ The retention sweep only inspects files matching the `cornerstone-backup-*.tar.g
 
 ## Restoring from a Backup
 
-Restoring replaces the **entire app data directory** with the contents of the selected archive. Any work items, budgets, photos, or other data added since that backup was taken will be lost.
+Restoring replaces the **entire app data directory** with the contents of the selected archive. Any tasks, money records, photos, or other data added since that backup was taken will be lost.
 
 To restore:
 
@@ -181,7 +181,7 @@ A restore can bring back an API token that was revoked after the backup was take
 :::
 
 :::caution Restoring is destructive
-A restore replaces all current data with the archive contents. This is a **full replacement** -- work items, budgets, photos, and other files added since the backup was taken will be permanently deleted. There is no automatic "undo." Before restoring, take a fresh manual backup of your current data so you can roll forward again if you change your mind. The previous data is removed immediately after the restore succeeds; there is no timestamped copy kept for recovery.
+A restore replaces all current data with the archive contents. This is a **full replacement** -- tasks, money records, photos, and other files added since the backup was taken will be permanently deleted. There is no automatic "undo." Before restoring, take a fresh manual backup of your current data so you can roll forward again if you change your mind. The previous data is removed immediately after the restore succeeds; there is no timestamped copy kept for recovery.
 :::
 
 :::note Restart policy required

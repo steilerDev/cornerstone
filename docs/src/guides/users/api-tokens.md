@@ -17,9 +17,7 @@ An API token lets a script or an AI agent work in Cornerstone as you, without a 
 
 Cornerstone shows the token once. Copy it before you leave the panel. You cannot see the full token again. The list shows only its last four characters.
 
-:::info Screenshot needed
-This page does not have a screenshot yet.
-:::
+![API access in Settings > Account](/img/screenshots/profile-api-access-light.png)
 
 ## Use the token
 

@@ -29,7 +29,7 @@ Each task is displayed as a colored bar whose horizontal position and width repr
 |--------|-------|
 | Not Started | Blue |
 | In Progress | Blue (primary) |
-| Completed | Green |
+| Done | Green |
 | Blocked | Red/Warning |
 
 ### Today Marker

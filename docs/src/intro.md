@@ -21,7 +21,7 @@ import ThemedImage from '@theme/ThemedImage';
 
 **Your whole build, in one place.**
 
-Building a home means juggling contractors, loans, subsidies, invoices, delivery dates, and a hundred decisions -- usually scattered across spreadsheets, chat threads, and paper folders. Cornerstone brings it all together: the schedule, the money, the site diary, and the paperwork, connected to each other and to the rooms of your house. It runs self-hosted in a single Docker container, so your data stays at home.
+Building a home means juggling contractors, loans, grants, invoices, delivery dates, and a hundred decisions -- usually scattered across spreadsheets, chat threads, and paper folders. Cornerstone brings it all together: the schedule, the money, the site diary, and the paperwork, connected to each other and to the rooms of your house. It runs self-hosted in a single Docker container, so your data stays at home.
 
 ## Who is Cornerstone for?
 
@@ -39,11 +39,11 @@ Break the project into [tasks](guides/work-items) organized by [area and trade](
 
 ### Know where every euro goes
 
-Spread costs across [loans, grants, and your own funds](guides/budget/financing-sources). Track quotes, [invoices](guides/budget/vendors-and-invoices), and [staged payments](guides/budget/invoice-deposits) against every budget line, and see at a glance what is spent, what is committed, and what is left in the [budget overview](guides/budget/budget-overview). When the bank asks for proof, generate a ready-to-send [bank report](guides/budget/bank-reports) in a few clicks.
+Spread costs across [loans, grants, and your own funds](guides/budget/financing-sources). Track offers, [invoices](guides/budget/vendors-and-invoices), and [progress payments](guides/budget/invoice-deposits) against every cost line, and see at a glance what is spent, what is expected, and what is left to spend in the [money overview](guides/budget/budget-overview). When the bank asks for proof, generate a ready-to-send [bank report](guides/budget/bank-reports) in a few clicks.
 
 ### Let AI handle the paperwork
 
-Connect [Paperless-ngx](guides/documents) and link scanned documents to tasks, purchases, and invoices. Optionally plug in any LLM provider (OpenAI, Anthropic, Gemini, Ollama) to [auto-itemize invoices](guides/budget/auto-itemize) -- reading line items straight off the PDF and booking them to the right budget lines.
+Connect [Paperless-ngx](guides/documents) and link scanned documents to tasks, purchases, and invoices. Optionally plug in any LLM provider (OpenAI, Anthropic, Gemini, Ollama) to [split invoices with AI](guides/budget/auto-itemize) -- reading line items straight off the PDF and booking them to the right cost lines.
 
 ### Document the site
 
@@ -51,7 +51,7 @@ Keep a [construction diary](guides/diary) with daily logs, site visits, and deli
 
 ### Furnish the home
 
-Track [furniture, appliances, and fixtures](guides/household-items) alongside the build, with delivery dates tied to the schedule and costs tied to the budget.
+Track [furniture, appliances, and fixtures](guides/household-items) alongside the build, with delivery dates tied to the schedule and costs tied to Money.
 
 ### See it all at a glance
 
@@ -69,11 +69,13 @@ Status changes, unlinks and payment row removals happen at once. An **Undo** mes
 
 - [Getting Started](getting-started) -- Deploy Cornerstone with Docker in minutes
 - [Tasks Guide](guides/work-items) -- Learn how to manage your project tasks
-- [Budget Guide](guides/budget) -- Track costs, invoices, financing, and grants
+- [Money Guide](guides/budget) -- Track costs, invoices, financing, and grants
 - [Schedule Guide](guides/timeline) -- schedule chart, calendar, and milestones
-- [Household Items Guide](guides/household-items) -- Manage furniture, appliances, and fixture purchases
-- [Diary Guide](guides/diary) -- Construction diary with manual entries and system events
+- [Purchases Guide](guides/household-items) -- Manage furniture, appliances, and fixture purchases
+- [Site diary Guide](guides/diary) -- Site diary entries, photos, and signatures
 - [Home Guide](guides/home) -- What needs you, this week, and how to customize Home
+- [Glossary](guides/glossary) -- What each word on screen means
+- [What moved where](guides/home/what-moved-where) -- Where older pages and names went
 - [Documents Guide](guides/documents) -- Paperless-ngx integration for document linking
 - [Backups](guides/backup) -- Manual and scheduled backups, restore
 - [OIDC Setup](guides/users/oidc-setup) -- Connect your identity provider

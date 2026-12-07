@@ -9,6 +9,8 @@ The History page is the automatic record of what changed in your project. Corner
 
 Open it from the **History ›** link at the top of the Site diary, or from **History** in the sidebar (on phones, use **More** and then **History**).
 
+![History page](/img/screenshots/history-light.png)
+
 ## What It Lists
 
 Each row has a small type badge, such as **Task status**, **Invoice status** or **Submission**, followed by one sentence that describes the change. Typical rows read like this (all names are invented):
