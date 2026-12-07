@@ -2,14 +2,13 @@
  * E2E tests for the Companies list on the object-list template (#2246, EPIC-21 P5.2).
  *
  * Scenarios covered:
- * O1  Flat A-Z by default (no groups)
- * O2  Group by Trade shows trade headers and hides the Trade column
- * O3  Trade chips are the four trades with the most companies; More trades selects a fifth,
- *     which then shows as a selected chip (D8; the trades answer is rewritten so the counts are
- *     ours alone)
+ * O1  Always grouped by trade (#2393): trades A-Z, "No trade" last, group counts; no chips,
+ *     More trades, Group by, Filters or Trade column
+ * O2  Sort changes the order inside a group, never the group order
+ * O3  A collapsed group opens while searching; clearing the search restores the collapse
  * O4  One primary "New company"; the page ⋯ menu holds Trades (AC5: Escape returns focus to ⋯)
  * O5  Call is present on the row and on the card
- * O6  A legacy ?page=2&pageSize=10 URL is ignored
+ * O6  Legacy URLs: ?page=2&pageSize=10, and the retired tradeId / group params, are dropped
  *
  * All names are synthetic; the database is shared by parallel workers, so every assertion is
  * scoped by the per-worker `testPrefix`.
@@ -19,8 +18,6 @@ import type { Page } from '@playwright/test';
 import { test, expect } from '../../fixtures/auth.js';
 import { API } from '../../fixtures/testData.js';
 import { VendorsPage } from '../../pages/VendorsPage.js';
-
-const isTradesList = (url: URL): boolean => url.pathname === API.trades;
 
 async function createCompany(
   page: Page,
@@ -43,36 +40,13 @@ async function deleteAll(page: Page, companyIds: string[], tradeIds: string[]): 
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// O1 / O2 - flat A-Z, Group by Trade
+// O1 / O2 / O3 - always grouped by trade
 // ─────────────────────────────────────────────────────────────────────────────
 
-test.describe('Companies list - order and grouping', { tag: '@responsive' }, () => {
-  test.describe.configure({ timeout: 60_000 });
+test.describe('Companies list - grouping by trade', { tag: '@responsive' }, () => {
+  test.describe.configure({ timeout: 90_000 });
 
-  test('O1: the list is flat and A-Z by default', async ({ page, testPrefix }) => {
-    const list = new VendorsPage(page);
-    const names = [
-      `${testPrefix} Order Charlie`,
-      `${testPrefix} Order Alpha`,
-      `${testPrefix} Order Bravo`,
-    ];
-    const ids: string[] = [];
-    try {
-      for (const name of names) ids.push(await createCompany(page, { name }));
-
-      await list.open({ q: `${testPrefix} Order` });
-
-      await expect
-        .poll(() => list.getVendorNames())
-        .toEqual([...names].sort((a, b) => a.localeCompare(b)));
-      // Flat: no group headers
-      await expect(list.olist.groupToggles()).toHaveCount(0);
-    } finally {
-      await deleteAll(page, ids, []);
-    }
-  });
-
-  test('O2: Group by Trade shows a header per trade and hides the Trade column', async ({
+  test('O1: companies are grouped by trade A-Z with "No trade" last; no chips, Group by or Filters', async ({
     page,
     testPrefix,
   }) => {
@@ -86,99 +60,107 @@ test.describe('Companies list - order and grouping', { tag: '@responsive' }, () 
         await createCompany(page, { name: `${testPrefix} Group One`, tradeId: tradeIds[0] }),
         await createCompany(page, { name: `${testPrefix} Group Two`, tradeId: tradeIds[1] }),
         await createCompany(page, { name: `${testPrefix} Group Three` }),
+        await createCompany(page, { name: `${testPrefix} Group Four`, tradeId: tradeIds[1] }),
       );
 
-      // Narrowed to our rows: grouping needs the whole list (100 or fewer rows)
+      // Grouped on load, no Group by choice needed
       await list.open({ q: `${testPrefix} Group` });
-      if (await list.isTableSurface()) {
-        await expect(list.columnHeader('Trade')).toBeVisible();
-      }
-
-      await list.setGroupBy('trade');
 
       await expect(list.groupToggle(tradeIds[0]!)).toContainText(tradeNames[0]!);
+      await expect(list.groupToggle(tradeIds[0]!)).toContainText('(1)');
       await expect(list.groupToggle(tradeIds[1]!)).toContainText(tradeNames[1]!);
-      // Companies without a trade form their own, last group
+      await expect(list.groupToggle(tradeIds[1]!)).toContainText('(2)');
       await expect(list.groupToggle('__none__')).toContainText('No trade');
-      expect((await list.groupKeys()).at(-1)).toBe('__none__');
-      await expect(page).toHaveURL((url) => url.searchParams.get('group') === 'trade');
-      // The Trade column would repeat the header, so it is hidden while grouped
+      await expect(list.groupToggle('__none__')).toContainText('(1)');
+      // Our own groups appear in this order: Aaa, Bbb, then No trade as the very last group
+      const keys = await list.groupKeys();
+      expect(keys.filter((key) => key === tradeIds[0] || key === tradeIds[1])).toEqual(tradeIds);
+      expect(keys.at(-1)).toBe('__none__');
+
+      // The controls of the old design are gone; the toolbar keeps search and Sort
+      await expect(list.olist.groupMenuButton).toHaveCount(0);
+      await expect(list.olist.filtersButton).toHaveCount(0);
+      await expect(list.olist.sortMenuButton).toBeVisible();
+      await expect(list.searchInput).toBeVisible();
+      await expect(page.locator('[data-testid^="companies-chip-"]')).toHaveCount(0);
+      await expect(page.getByRole('group', { name: 'Trade', exact: true })).toHaveCount(0);
       if (await list.isTableSurface()) {
         await expect(list.columnHeader('Trade')).toHaveCount(0);
       }
-
-      await list.setGroupBy('none');
-      await expect(list.olist.groupToggles()).toHaveCount(0);
+      // No group param is ever written
+      await expect(page).toHaveURL((url) => !url.searchParams.has('group'));
     } finally {
       await deleteAll(page, companyIds, tradeIds);
     }
   });
-});
 
-// ─────────────────────────────────────────────────────────────────────────────
-// O3 - trade chips and More trades
-// ─────────────────────────────────────────────────────────────────────────────
-
-test.describe('Companies list - trade chips', { tag: '@responsive' }, () => {
-  test.describe.configure({ timeout: 90_000 });
-
-  test('O3: the chips are the top four trades; More trades selects a fifth, shown as a selected chip', async ({
+  test('O2: Sort reorders the rows inside a group, not the groups', async ({
     page,
     testPrefix,
   }) => {
     const list = new VendorsPage(page);
-    const names = [1, 2, 3, 4, 5].map((n) => `${testPrefix} Chip Trade ${n}`);
-    // Distinct counts, the fifth trade is the least used
-    const counts = [50, 40, 30, 20, 10];
+    const tradeNames = [`${testPrefix} Sort Trade Aaa`, `${testPrefix} Sort Trade Bbb`];
     const tradeIds: string[] = [];
     const companyIds: string[] = [];
+    const inGroupA = [`${testPrefix} Sort Alpha`, `${testPrefix} Sort Bravo`];
     try {
-      for (const name of names) tradeIds.push(await createTrade(page, name));
+      for (const name of tradeNames) tradeIds.push(await createTrade(page, name));
       companyIds.push(
-        await createCompany(page, { name: `${testPrefix} Chip Co`, tradeId: tradeIds[4] }),
+        await createCompany(page, { name: inGroupA[0]!, tradeId: tradeIds[0] }),
+        await createCompany(page, { name: inGroupA[1]!, tradeId: tradeIds[0] }),
+        await createCompany(page, { name: `${testPrefix} Sort Charlie`, tradeId: tradeIds[1] }),
       );
 
-      // The trades are shared with every worker: rewrite the answer so the counts are ours alone
-      const ours = new Map(tradeIds.map((id, index) => [id, counts[index]!]));
-      await page.route(isTradesList, async (route) => {
-        if (route.request().method() !== 'GET') {
-          await route.continue();
-          return;
-        }
-        const response = await route.fetch();
-        const body = (await response.json()) as {
-          trades: Array<{ id: string; vendorCount: number }>;
-        };
-        body.trades = body.trades.map((trade) => ({
-          ...trade,
-          vendorCount: ours.get(trade.id) ?? 0,
-        }));
-        await route.fulfill({ response, json: body });
-      });
+      await list.open({ q: `${testPrefix} Sort` });
+      const ownGroups = async (): Promise<string[]> =>
+        (await list.groupKeys()).filter((key) => tradeIds.includes(key));
+      await expect.poll(ownGroups).toEqual(tradeIds);
+      await expect
+        .poll(() => list.getVendorNames())
+        .toEqual([inGroupA[0], inGroupA[1], `${testPrefix} Sort Charlie`]);
 
-      await list.open();
-
-      // The four most used trades have a chip, the fifth does not
-      for (const id of tradeIds.slice(0, 4)) await expect(list.chip(id)).toBeVisible();
-      await expect(list.chip(tradeIds[4]!)).toHaveCount(0);
-      await expect(list.chip('all')).toHaveAttribute('aria-pressed', 'true');
-      await expect(list.chipMoreButton).toBeVisible();
-
-      // More trades lists every trade in use; picking the fifth selects it
-      await list.chooseMoreTrade(tradeIds[4]!);
-      await expect(page).toHaveURL((url) => url.searchParams.get('tradeId') === tradeIds[4]);
-      await expect(list.chip(tradeIds[4]!)).toBeVisible();
-      await expect(list.chip(tradeIds[4]!)).toHaveAttribute('aria-pressed', 'true');
-      await expect(list.chip(tradeIds[4]!)).toContainText(names[4]!);
-      await expect(list.chip('all')).toHaveAttribute('aria-pressed', 'false');
-      await expect(list.row(`${testPrefix} Chip Co`)).toBeVisible();
-
-      // Selecting another chip lets the fifth fall back out of the row of chips
-      await list.selectChip(tradeIds[0]!);
-      await expect(list.chip(tradeIds[4]!)).toHaveCount(0);
+      await list.setSort('name', 'desc');
+      await expect
+        .poll(() => list.getVendorNames())
+        .toEqual([inGroupA[1], inGroupA[0], `${testPrefix} Sort Charlie`]);
+      expect(await ownGroups()).toEqual(tradeIds);
     } finally {
-      await page.unroute(isTradesList);
       await deleteAll(page, companyIds, tradeIds);
+    }
+  });
+
+  test('O3: a collapsed group opens while searching; clearing the search restores it', async ({
+    page,
+    testPrefix,
+  }) => {
+    const list = new VendorsPage(page);
+    const tradeName = `${testPrefix} Collapse Trade`;
+    const companyName = `${testPrefix} Collapse Co`;
+    let tradeId = '';
+    let companyId = '';
+    try {
+      tradeId = await createTrade(page, tradeName);
+      companyId = await createCompany(page, { name: companyName, tradeId });
+
+      // The whole list (every group loads at once), then collapse our group
+      await list.open();
+      const toggle = list.groupToggle(tradeId);
+      await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+      await toggle.click();
+      await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+      await expect(list.row(companyName)).toHaveCount(0);
+
+      // Searching opens every group
+      await list.search(companyName);
+      await expect(list.groupToggle(tradeId)).toHaveAttribute('aria-expanded', 'true');
+      await expect(list.row(companyName)).toBeVisible();
+
+      // Clearing the search brings the stored collapse back
+      await list.clearSearch();
+      await expect(list.groupToggle(tradeId)).toHaveAttribute('aria-expanded', 'false');
+      await expect(list.row(companyName)).toHaveCount(0);
+    } finally {
+      await deleteAll(page, companyId ? [companyId] : [], tradeId ? [tradeId] : []);
     }
   });
 });
@@ -254,5 +236,26 @@ test.describe('Companies list - legacy URL', { tag: '@responsive' }, () => {
     );
     await expect(list.heading).toBeVisible();
     await expect(list.olist.retryButton).toHaveCount(0);
+  });
+
+  test('O6b: the retired tradeId and group params are dropped, q and the sheet stay (#2393)', async ({
+    page,
+    testPrefix,
+  }) => {
+    const list = new VendorsPage(page);
+    await list.goto({ tradeId: 'trade-tiling', group: 'trade', q: testPrefix, trades: 1 });
+
+    await page.waitForURL(
+      (url) =>
+        !url.searchParams.has('tradeId') &&
+        !url.searchParams.has('group') &&
+        url.searchParams.get('q') === testPrefix &&
+        url.searchParams.get('trades') === '1',
+    );
+    await list.tradesSheet.waitForOpen();
+    await list.tradesSheet.doneButton.click();
+    await list.tradesSheet.waitForClosed();
+    await list.olist.waitForLoaded();
+    await expect(page.locator('[data-testid^="companies-chip-"]')).toHaveCount(0);
   });
 });

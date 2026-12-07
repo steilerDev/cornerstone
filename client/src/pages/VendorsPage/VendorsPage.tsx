@@ -5,7 +5,6 @@ import { routeUrl } from '@cornerstone/shared';
 import type { VendorListItem } from '@cornerstone/shared';
 import { DeleteConfirmDialog } from '../../components/ConfirmDialog/DeleteConfirmDialog.js';
 import { FormError } from '../../components/FormError/FormError.js';
-import { ALL_CHIP } from '../../components/ObjectList/objectListUrl.js';
 import { ObjectList } from '../../components/ObjectList/ObjectList.js';
 import { PageLayout } from '../../components/PageLayout/PageLayout.js';
 import { Skeleton } from '../../components/Skeleton/Skeleton.js';
@@ -43,19 +42,10 @@ function CompaniesList({ trades, tradesError, displayName, refetchTrades }: Comp
 
   const { list, config, labels, scopeTotal } = useCompaniesList({
     trades,
-    tradesFailed: tradesError !== null,
     displayName,
   });
   const { refresh } = list;
   useOnObjectCreated('company', refresh);
-
-  // A trade merged or deleted in the open Trades sheet: the filter falls back to All (the URL is
-  // only normalised when it changes, and the trades refetch does not change it).
-  const { explicitChip, setChip } = list;
-  useEffect(() => {
-    if (tradesError !== null || explicitChip === null || explicitChip === ALL_CHIP) return;
-    if (!trades.some((trade) => trade.id === explicitChip)) setChip(ALL_CHIP);
-  }, [tradesError, explicitChip, trades, setChip]);
 
   // Trades sheet: ?trades=1. Opening pushes; closing pops when this page pushed it.
   const tradesOpen = searchParams.get('trades') === '1';
@@ -108,7 +98,7 @@ function CompaniesList({ trades, tradesError, displayName, refetchTrades }: Comp
     onDeleted: refresh,
     blockedMessage: t('companies.list.deleteBlocked'),
   });
-  const rows = useCompanyRows({ displayName, onDelete: request });
+  const rows = useCompanyRows({ onDelete: request });
 
   return (
     <ObjectList<VendorListItem, CompanyListMeta>
@@ -132,7 +122,6 @@ function CompaniesList({ trades, tradesError, displayName, refetchTrades }: Comp
       {...rows}
       headingCount="always"
       scopeTotal={scopeTotal}
-      hiddenColumnKeys={list.group === 'trade' ? ['trade'] : undefined}
       aboveList={tradesError ? <FormError message={tradesError} /> : undefined}
       headingRef={headingRef}
       menuTriggerRef={menuTriggerRef}
@@ -163,8 +152,9 @@ function CompaniesList({ trades, tradesError, displayName, refetchTrades }: Comp
 }
 
 /**
- * Companies: the list on the object template. The list mounts once the trades have answered
- * (their names make the chips, and a deep-linked trade chip is dropped while the options are empty).
+ * Companies: the list on the object template, always grouped by trade. The list mounts once the
+ * trades have answered: the first fetch of a `?q=` link needs the trade names to match translated
+ * trades.
  */
 export function VendorsPage() {
   const { t: tCommon } = useTranslation('common');

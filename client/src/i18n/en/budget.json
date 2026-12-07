@@ -788,13 +788,11 @@
     "list": {
       "newCompany": "New company",
       "trades": "Trades",
-      "tradeFilterLabel": "Trade",
       "emptyTitle": "No companies yet",
       "emptyDescription": "Add the businesses you work with, then call them in two taps.",
       "loadError": "Companies could not be loaded. Try again.",
       "deleteBlocked": "This company can't be deleted while invoices or cost lines use it. Remove those first.",
       "columns": {
-        "trade": "Trade",
         "phone": "Phone",
         "contactPersons": "Contact persons",
         "lastOnSite": "Last on site",
@@ -813,14 +811,9 @@
       "resultCount_other": "{{count}} companies",
       "titleHeader": "Company",
       "noMatch": "No companies match.",
-      "moreTrades": "More trades",
       "noTrade": "No trade",
-      "groupBy": {
-        "trade": "Trade"
-      },
       "sort": {
         "name": "Name",
-        "trade": "Trade",
         "stillToPay": "Still to pay",
         "lastOnSite": "Last on site",
         "createdAt": "Date added",

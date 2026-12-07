@@ -203,7 +203,7 @@ export function listVendors(
   const totalItems = countResult!.count;
   const totalPages = Math.ceil(totalItems / pageSize);
 
-  // The heading's "of m": companies matching only the trade chip, ignoring the search
+  // The heading's "of m": companies matching the `tradeId` filter (the API's own; the Companies page sends none), ignoring the search
   const scopeTotal = db
     .select({ count: sql<number>`COUNT(*)` })
     .from(vendors)

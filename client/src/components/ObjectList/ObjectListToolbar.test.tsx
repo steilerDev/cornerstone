@@ -177,11 +177,6 @@ describe('ObjectListToolbar', () => {
     }
   });
 
-  it('chips: custom aria-label, and no chip group without chips config', () => {
-    setup({ config: { ...config, chips: { ...config.chips!, ariaLabel: 'Filter by trade' } } });
-    expect(screen.getByRole('group', { name: 'Filter by trade' })).toBeInTheDocument();
-  });
-
   it('no chip group, Group by or Filters without their config', () => {
     setup({ config: { listKey: 'x', testIdPrefix: 'x', sort: config.sort } });
     expect(screen.queryByRole('group', { name: 'Filter by status' })).not.toBeInTheDocument();
@@ -195,60 +190,28 @@ describe('ObjectListToolbar', () => {
     expect(screen.getByTestId('tasks-chip-open')).toBeInTheDocument();
   });
 
-  describe('chip overflow menu (#2246)', () => {
-    const withOverflow: ObjectListConfig<Task> = {
-      ...config,
-      chips: {
-        ...config.chips!,
-        overflow: {
-          label: 'More trades',
-          options: [
-            { value: 'roofing', label: 'Roofing' },
-            { value: 'tiling', label: 'Tiling' },
-          ],
-        },
-      },
+  it('renders no "More" menu next to the chips', () => {
+    setup();
+
+    expect(screen.queryByTestId('tasks-chip-more')).not.toBeInTheDocument();
+  });
+
+  describe('a fixed grouping with only search and Sort (#2393)', () => {
+    const fixedConfig: ObjectListConfig<Task> = {
+      listKey: 'companies',
+      testIdPrefix: 'companies',
+      fixedGroup: { value: 'trade', groupOf: () => ({ key: 'k', label: 'K' }) },
+      sort: config.sort,
     };
 
-    it('renders a More menu after the chips that lists the extra values', () => {
-      setup({ config: withOverflow });
+    it('shows search and Sort, and no chips, Filters or Group by control', () => {
+      setup({ config: fixedConfig });
 
-      const trigger = screen.getByTestId('tasks-chip-more');
-      expect(trigger).toHaveTextContent('More trades');
-      expect(trigger).toHaveAccessibleName('More trades');
-      fireEvent.click(trigger);
-      expect(screen.getByTestId('tasks-chip-more-roofing')).toHaveTextContent('Roofing');
-      expect(screen.getByTestId('tasks-chip-more-tiling')).toHaveTextContent('Tiling');
-    });
-
-    it('picking an entry sets the same chip value as a chip', () => {
-      const list = makeList();
-      setup({ config: withOverflow, list });
-
-      fireEvent.click(screen.getByTestId('tasks-chip-more'));
-      fireEvent.click(screen.getByTestId('tasks-chip-more-tiling'));
-
-      expect(list.setChip).toHaveBeenCalledWith('tiling');
-    });
-
-    it('checks the entry that is the current chip value', () => {
-      setup({ config: withOverflow }, { explicitChip: 'roofing' });
-
-      fireEvent.click(screen.getByTestId('tasks-chip-more'));
-
-      expect(screen.getByTestId('tasks-chip-more-roofing')).toHaveAttribute('aria-checked', 'true');
-      expect(screen.getByTestId('tasks-chip-more-tiling')).toHaveAttribute('aria-checked', 'false');
-    });
-
-    it('is absent when there are no extra values or no overflow config', () => {
-      const empty = { ...config.chips!, overflow: { label: 'More trades', options: [] } };
-      setup({ config: { ...config, chips: empty } });
-      expect(screen.queryByTestId('tasks-chip-more')).not.toBeInTheDocument();
-    });
-
-    it('is absent without an overflow config', () => {
-      setup();
-      expect(screen.queryByTestId('tasks-chip-more')).not.toBeInTheDocument();
+      expect(screen.getByTestId('companies-sort-menu')).toBeInTheDocument();
+      expect(screen.queryByTestId('companies-group-menu')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('companies-filters-button')).not.toBeInTheDocument();
+      expect(screen.queryByRole('group', { name: 'Filter by status' })).not.toBeInTheDocument();
+      expect(screen.queryByTestId('companies-chip-all')).not.toBeInTheDocument();
     });
   });
 

@@ -15,6 +15,8 @@ const GET_URLS = [
   '/api/paperless/status',
   '/api/paperless/documents',
   '/api/paperless/documents?excludeLinked=true',
+  '/api/paperless/documents?onlyLinked=true',
+  '/api/paperless/documents?excludeLinked=true&onlyLinked=true',
   '/api/paperless/documents/1',
   '/api/paperless/documents/1/thumb',
   '/api/paperless/documents/1/preview',

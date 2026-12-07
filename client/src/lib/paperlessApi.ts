@@ -32,6 +32,7 @@ export function listPaperlessDocuments(
   if (query?.pageSize !== undefined) params.set('pageSize', String(query.pageSize));
   if (query?.sortBy) params.set('sortBy', query.sortBy);
   if (query?.sortOrder) params.set('sortOrder', query.sortOrder);
+  if (query?.onlyLinked) params.set('onlyLinked', 'true');
   if (query?.excludeLinked) params.set('excludeLinked', 'true');
   const qs = params.toString();
   return get<PaperlessDocumentListResponse>(`/paperless/documents${qs ? `?${qs}` : ''}`);

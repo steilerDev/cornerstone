@@ -2,7 +2,7 @@ import { describe, it, expect } from '@jest/globals';
 import {
   ALL_CHIP,
   NO_GROUP,
-  chipParamOf,
+  CHIP_PARAM,
   effectiveQuery,
   normaliseListParams,
   queryKey,
@@ -44,10 +44,8 @@ function makeConfig(over: Partial<ObjectListConfig<unknown>> = {}): ObjectListCo
 const p = (s: string) => new URLSearchParams(s);
 
 describe('objectListUrl', () => {
-  it('chipParamOf defaults to status and honours a custom param', () => {
-    expect(chipParamOf(makeConfig())).toBe('status');
-    expect(chipParamOf(makeConfig({ chips: { param: 'tradeId', options: [] } }))).toBe('tradeId');
-    expect(chipParamOf(makeConfig({ chips: undefined }))).toBe('status');
+  it('CHIP_PARAM is status, the one chip URL parameter', () => {
+    expect(CHIP_PARAM).toBe('status');
   });
 
   describe('readListState', () => {
@@ -138,20 +136,11 @@ describe('objectListUrl', () => {
       expect(normaliseListParams(p(''), makeConfig())).toBeNull();
     });
 
-    it('keeps a chip value that is only in the overflow menu, and drops other unknown values', () => {
-      const cfg = makeConfig({
-        chips: {
-          options: [{ value: 'open', label: 'Open' }],
-          overflow: { label: 'More', options: [{ value: 'tiling', label: 'Tiling' }] },
-        },
-      });
+    it('drops a chip value that is not a configured option', () => {
+      const cfg = makeConfig({ chips: { options: [{ value: 'open', label: 'Open' }] } });
 
-      expect(normaliseListParams(p('status=tiling'), cfg)).toBeNull();
-      expect(normaliseListParams(p('status=gone'), cfg)?.toString()).toBe('');
-    });
-
-    it('drops an overflow value when the config has no overflow', () => {
-      expect(normaliseListParams(p('status=tiling'), makeConfig())?.toString()).toBe('');
+      expect(normaliseListParams(p('status=open'), cfg)).toBeNull();
+      expect(normaliseListParams(p('status=tiling'), cfg)?.toString()).toBe('');
     });
 
     it('works without chips or group config', () => {
@@ -257,6 +246,101 @@ describe('objectListUrl', () => {
       expect(queryKey(effectiveQuery({ ...s, q: 'x' }, cfg, null))).not.toBe(
         queryKey(effectiveQuery({ ...s, q: 'x', explicitChip: 'all' }, cfg, null)),
       );
+    });
+  });
+});
+
+describe('objectListUrl: fixed grouping, retired params and filter values (#2393)', () => {
+  const fixed = { value: 'trade', groupOf: () => ({ key: 'a', label: 'A' }) };
+  const linkedFilter = {
+    param: 'linked',
+    label: 'Linked',
+    values: ['yes', 'no'],
+    render: () => null,
+  };
+
+  function fixedConfig(over: Partial<ObjectListConfig<unknown>> = {}) {
+    return makeConfig({
+      chips: undefined,
+      groupBy: undefined,
+      fixedGroup: fixed,
+      retiredParams: ['tradeId'],
+      filters: [linkedFilter],
+      ...over,
+    });
+  }
+
+  describe('readListState', () => {
+    it('reports the fixed group value whatever the URL says', () => {
+      expect(readListState(p(''), fixedConfig()).group).toBe('trade');
+      expect(readListState(p('group=none'), fixedConfig()).group).toBe('trade');
+      expect(readListState(p('group=area'), fixedConfig()).group).toBe('trade');
+    });
+
+    it('reads a filter value that is in its allowed values', () => {
+      expect(readListState(p('linked=yes'), fixedConfig()).filters).toEqual({ linked: 'yes' });
+      expect(readListState(p('linked=no'), fixedConfig()).filters).toEqual({ linked: 'no' });
+    });
+
+    it('does not read a filter value outside its allowed values', () => {
+      expect(readListState(p('linked=foo'), fixedConfig()).filters).toEqual({});
+      expect(readListState(p('linked=YES'), fixedConfig()).filters).toEqual({});
+    });
+
+    it('reads any value of a filter without allowed values', () => {
+      const cfg = fixedConfig({ filters: [{ param: 'vendorId', label: 'V', render: () => null }] });
+      expect(readListState(p('vendorId=anything'), cfg).filters).toEqual({ vendorId: 'anything' });
+    });
+  });
+
+  describe('normaliseListParams', () => {
+    it('removes tradeId, group (also group=none) while q, sortBy and trades stay', () => {
+      const next = normaliseListParams(
+        p('tradeId=t-1&group=trade&group=none&q=tile&sortBy=title&sortOrder=desc&trades=1'),
+        fixedConfig(),
+      );
+      expect(next?.toString()).toBe('q=tile&sortBy=title&sortOrder=desc&trades=1');
+    });
+
+    it('removes group=none on its own', () => {
+      expect(normaliseListParams(p('group=none'), fixedConfig())?.toString()).toBe('');
+    });
+
+    it('removes a group param for any config without a groupBy', () => {
+      expect(
+        normaliseListParams(p('group=area'), makeConfig({ groupBy: undefined }))?.toString(),
+      ).toBe('');
+    });
+
+    it('keeps group=none and a known option for a config with groupBy', () => {
+      expect(normaliseListParams(p('group=none'), makeConfig())).toBeNull();
+      expect(normaliseListParams(p('group=area'), makeConfig())).toBeNull();
+    });
+
+    it('removes a filter value outside its allowed values and keeps an allowed one', () => {
+      expect(normaliseListParams(p('linked=foo'), fixedConfig())?.toString()).toBe('');
+      expect(normaliseListParams(p('linked=yes'), fixedConfig())).toBeNull();
+      expect(normaliseListParams(p('linked=no&q=x'), fixedConfig())).toBeNull();
+    });
+
+    it('does not treat an empty filter value as invalid', () => {
+      expect(normaliseListParams(p('linked='), fixedConfig())).toBeNull();
+    });
+
+    it('does not alias a retired param to a new value', () => {
+      const cfg = fixedConfig({ retiredParams: ['tradeId', 'unlinked'] });
+      const next = normaliseListParams(p('unlinked=1&tradeId=x&linked=yes'), cfg);
+      expect(next?.toString()).toBe('linked=yes');
+    });
+
+    it('returns null for a clean URL and cleans everything in one copy', () => {
+      expect(normaliseListParams(p('q=tile&trades=1'), fixedConfig())).toBeNull();
+      expect(normaliseListParams(p(''), fixedConfig())).toBeNull();
+      const next = normaliseListParams(
+        p('tradeId=x&group=trade&linked=foo&page=2&pageSize=50&sortBy=zzz&create=1'),
+        fixedConfig(),
+      );
+      expect(next?.toString()).toBe('create=1');
     });
   });
 });

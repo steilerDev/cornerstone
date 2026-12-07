@@ -4,9 +4,7 @@ import type {
   PaperlessDocumentListQuery,
   PaperlessDocumentSearchResult,
   PaperlessDocumentType,
-  PaperlessTag,
 } from '@cornerstone/shared';
-import { ObjectListCheckboxFilter } from '../../components/ObjectList/ObjectListCheckboxFilter.js';
 import { ObjectListSelectFilter } from '../../components/ObjectList/ObjectListSelectFilter.js';
 import { useObjectList } from '../../components/ObjectList/useObjectList.js';
 import type { ObjectListController } from '../../components/ObjectList/useObjectList.js';
@@ -18,11 +16,7 @@ import type {
 } from '../../components/ObjectList/types.js';
 import { toFetchFailure } from '../../lib/fetchFailure.js';
 import type { FetchFailure } from '../../lib/fetchFailure.js';
-import {
-  listPaperlessDocuments,
-  listPaperlessDocumentTypes,
-  listPaperlessTags,
-} from '../../lib/paperlessApi.js';
+import { listPaperlessDocuments, listPaperlessDocumentTypes } from '../../lib/paperlessApi.js';
 
 type Document = PaperlessDocumentSearchResult;
 type SortBy = NonNullable<PaperlessDocumentListQuery['sortBy']>;
@@ -51,9 +45,9 @@ export function documentsApiQuery(
   const sortBy = SORT_VALUES.find((value) => value === query.sortBy);
   return {
     query: query.q || undefined,
-    tags: query.filters.tags || undefined,
     documentType: positiveInt(query.filters.type),
-    excludeLinked: query.filters.unlinked === '1' || undefined,
+    onlyLinked: query.filters.linked === 'yes' || undefined,
+    excludeLinked: query.filters.linked === 'no' || undefined,
     page,
     pageSize,
     sortBy,
@@ -69,14 +63,13 @@ export interface UseDocumentsListResult {
 
 /**
  * The Documents list: URL state and batch-loaded rows (`useObjectList`), the ObjectList config
- * (Type, Tags and Hide-already-linked filters, sort) and the labels. The Type and Tags options
+ * (Type and Linked filters, sort) and the labels. The Type options
  * load once on mount; a failure shows under the select and never blocks the list.
  */
 export function useDocumentsList(): UseDocumentsListResult {
   const { t } = useTranslation('documents');
   const { t: tCommon } = useTranslation('common');
   const [types, setTypes] = useState<readonly PaperlessDocumentType[]>([]);
-  const [tags, setTags] = useState<readonly PaperlessTag[]>([]);
   const [typesFailure, setTypesFailure] = useState<FetchFailure | null>(null);
 
   useEffect(() => {
@@ -88,13 +81,6 @@ export function useDocumentsList(): UseDocumentsListResult {
       .catch((err: unknown) => {
         if (!cancelled) setTypesFailure(toFetchFailure(err));
       });
-    listPaperlessTags()
-      .then((response) => {
-        if (!cancelled) setTags(response.tags);
-      })
-      .catch(() => {
-        // The Tags filter simply stays empty; the list works without it.
-      });
     return () => {
       cancelled = true;
     };
@@ -105,12 +91,10 @@ export function useDocumentsList(): UseDocumentsListResult {
     const typeOptions = [...types]
       .sort(byName)
       .map((type) => ({ value: String(type.id), label: type.name }));
-    const tagOptions = [...tags]
-      .sort(byName)
-      .map((tag) => ({ value: String(tag.id), label: tag.name }));
     return {
       listKey: 'documents',
       testIdPrefix: 'documents-library',
+      retiredParams: ['tags', 'unlinked'],
       sort: {
         options: [
           { value: 'added', label: t('page.sort.added') },
@@ -139,32 +123,27 @@ export function useDocumentsList(): UseDocumentsListResult {
           ),
         },
         {
-          param: 'tags',
-          label: t('page.filters.tags'),
-          render: (ctx) => (
-            <ObjectListCheckboxFilter
-              ctx={ctx}
-              mode="multi"
-              options={tagOptions}
-              testIdPrefix="documents-library-filter-tag"
-            />
-          ),
-        },
-        {
-          param: 'unlinked',
+          param: 'linked',
           label: t('page.filters.linkedLegend'),
+          values: ['yes', 'no'],
           render: (ctx) => (
-            <ObjectListCheckboxFilter
+            <ObjectListSelectFilter
               ctx={ctx}
-              mode="single"
-              options={[{ value: '1', label: t('page.filters.hideLinked') }]}
-              testIdPrefix="documents-library-filter-unlinked"
+              label={t('page.filters.linkedLegend')}
+              emptyLabel={t('page.filters.linkedAll')}
+              options={[
+                { value: 'yes', label: t('page.filters.alreadyLinked') },
+                { value: 'no', label: t('page.filters.notYetLinked') },
+              ]}
+              failure={null}
+              failureFallback=""
+              testId="documents-library-filter-linked"
             />
           ),
         },
       ],
     };
-  }, [t, types, tags, typesFailure]);
+  }, [t, types, typesFailure]);
 
   // Full-text pages are not stable between requests, so a later batch drops rows already shown.
   const seenRef = useRef<Set<number>>(new Set());

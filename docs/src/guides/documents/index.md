@@ -15,7 +15,7 @@ The document integration provides:
 - **Document Linking** -- Attach Paperless-ngx documents to tasks, purchases, invoices, funding sources, and grants from their **Documents** panel, so related documents are always one click away
 - **Thumbnail Previews** -- Document thumbnails are displayed inline so you can identify documents at a glance
 - **Details Panel** -- View document metadata (title, document date, correspondent, document type, tags, content preview) without leaving Cornerstone
-- **Filters** -- Narrow the Documents page by type, by tags, or to documents not yet linked to anything
+- **Filters** -- Narrow the Documents page by type, or by whether a document is already linked or not yet linked to anything
 - **Graceful Degradation** -- If Paperless-ngx is not configured, the Documents page and every document control are hidden. If it is unreachable, the Documents page says so and offers a retry
 
 ## How It Works

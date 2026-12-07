@@ -416,6 +416,154 @@ describe('ObjectList grouping', () => {
   });
 });
 
+describe('ObjectList with a fixed grouping (#2393)', () => {
+  const FIXED: ObjectListConfig<Task> = {
+    listKey: 'tasks',
+    testIdPrefix: 'tasks',
+    fixedGroup: {
+      value: 'trade',
+      order: ['late', 'todo', 'done'],
+      groupOf: (t) => ({ key: t.state, label: t.state }),
+    },
+    sort: CONFIG.sort,
+  };
+  const toggle = (key: string) => screen.getByTestId(`tasks-group-toggle-${key}`);
+  const setQ = async (q: string) => {
+    await act(async () => controller?.setSearch(q));
+    await waitFor(() => expect(controller?.status).not.toBe('loading'));
+  };
+
+  beforeEach(() => {
+    activeConfig = FIXED;
+    data = [...makeTasks(2, 'todo', 1), ...makeTasks(2, 'done', 3), ...makeTasks(1, 'late', 5)];
+  });
+
+  it('groups on load with the counts of the groups, and no Group by, Filters or chips', async () => {
+    renderList();
+    await loaded('Tasks (5)');
+
+    expect(within(toggle('todo')).getByText('(2)')).toBeInTheDocument();
+    expect(within(toggle('late')).getByText('(1)')).toBeInTheDocument();
+    expect(screen.queryByTestId('tasks-group-menu')).toBeNull();
+    expect(screen.queryByTestId('tasks-filters-button')).toBeNull();
+    expect(screen.queryByTestId('tasks-chip-all')).toBeNull();
+  });
+
+  it('loads and groups more than 100 rows completely, with no footer and no unavailable note', async () => {
+    data = [...makeTasks(130, 'todo', 1), ...makeTasks(100, 'done', 200)];
+    renderList();
+    await loaded('Tasks (230)');
+
+    expect(fetchPage).toHaveBeenCalledTimes(3);
+    expect(within(toggle('todo')).getByText('(130)')).toBeInTheDocument();
+    expect(within(toggle('done')).getByText('(100)')).toBeInTheDocument();
+    expect(screen.queryByTestId('tasks-footer-sentinel')).toBeNull();
+    expect(screen.queryByTestId('tasks-footer-load-more-button')).toBeNull();
+    expect(screen.queryByText(/Showing/)).toBeNull();
+    expect(screen.queryByText(/Grouping needs all rows/)).toBeNull();
+    // the last row of the last batch is rendered
+    expect(screen.getByTestId('tasks-row-t299')).toBeInTheDocument();
+  });
+
+  it('ignores a group param in the URL and removes it', async () => {
+    renderList({}, '/tasks?group=none');
+    await loaded('Tasks (5)');
+
+    expect(toggle('todo')).toBeInTheDocument();
+    await waitFor(() => expect(locationSearch).toBe(''));
+  });
+
+  it('keeps a collapse in session storage under the fixed group key', async () => {
+    renderList();
+    await loaded();
+
+    await userEvent.click(toggle('late'));
+
+    expect(toggle('late')).toHaveAttribute('aria-expanded', 'false');
+    expect(window.sessionStorage.getItem('objectList:tasks:trade')).toContain('"late":false');
+  });
+
+  it('opens every group while searching, then restores the stored collapse on clear', async () => {
+    renderList();
+    await loaded();
+    await userEvent.click(toggle('late'));
+    expect(toggle('late')).toHaveAttribute('aria-expanded', 'false');
+
+    await setQ('Tile');
+
+    expect(toggle('late')).toHaveAttribute('aria-expanded', 'true');
+    expect(toggle('todo')).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByTestId('tasks-title-t005')).toBeInTheDocument();
+
+    await setQ('');
+
+    expect(toggle('late')).toHaveAttribute('aria-expanded', 'false');
+    expect(toggle('todo')).toHaveAttribute('aria-expanded', 'true');
+  });
+
+  it('lets a group be collapsed during a search without touching the stored state', async () => {
+    renderList();
+    await loaded();
+    await userEvent.click(toggle('late'));
+    const stored = window.sessionStorage.getItem('objectList:tasks:trade');
+
+    await setQ('Tile');
+    await userEvent.click(toggle('todo'));
+
+    expect(toggle('todo')).toHaveAttribute('aria-expanded', 'false');
+    expect(window.sessionStorage.getItem('objectList:tasks:trade')).toBe(stored);
+    expect(window.sessionStorage.getItem('objectList:tasks:search:Tile')).toBeNull();
+  });
+
+  it('opens the groups again for each new search text', async () => {
+    renderList();
+    await loaded();
+    await setQ('Tile');
+    await userEvent.click(toggle('todo'));
+    expect(toggle('todo')).toHaveAttribute('aria-expanded', 'false');
+
+    await setQ('Tile the');
+
+    expect(toggle('todo')).toHaveAttribute('aria-expanded', 'true');
+  });
+
+  it('a list with groupBy keeps its collapsed groups while searching', async () => {
+    activeConfig = CONFIG;
+    renderList({}, '/tasks?group=state&status=all');
+    await loaded();
+    await userEvent.click(toggle('late'));
+    expect(toggle('late')).toHaveAttribute('aria-expanded', 'false');
+
+    await setQ('Tile');
+
+    expect(toggle('late')).toHaveAttribute('aria-expanded', 'false');
+    expect(window.sessionStorage.getItem('objectList:tasks:state')).toContain('"late":false');
+  });
+
+  it('a list with groupBy still shows the unavailable note above 100 rows', async () => {
+    activeConfig = CONFIG;
+    data = makeTasks(130);
+    renderList({}, '/tasks?group=state');
+    await loaded('Tasks (130)');
+
+    expect(screen.getByText(/Grouping needs all rows/)).toBeInTheDocument();
+  });
+
+  it('shows a card with two facts when the host returns two', async () => {
+    renderList({
+      facts: (t) => [
+        { key: 'a', content: t.state, keep: true },
+        { key: 'b', content: 'two' },
+      ],
+    });
+    await loaded();
+
+    const card = screen.getByTestId('tasks-row-mobile-t001');
+    expect(card.querySelectorAll('[aria-hidden="true"]')).toHaveLength(1);
+    expect(within(card).getByText('two')).toBeInTheDocument();
+  });
+});
+
 describe('ObjectList selection', () => {
   it('L11 renders no checkboxes without bulkActions', async () => {
     renderList();

@@ -129,6 +129,8 @@ export interface PaperlessDocumentListQuery {
   sortOrder?: 'asc' | 'desc';
   /** Hide documents linked to any record (system-wide, as GET /document-links/linked-ids). Paging and totalItems stay exact. */
   excludeLinked?: boolean;
+  /** Return only documents linked to at least one record. Not together with excludeLinked. Paging and totalItems are exact. */
+  onlyLinked?: boolean;
 }
 
 /**

@@ -227,13 +227,18 @@ function CompanyLoaded({ id, vendor, state, h1Text, originState }: CompanyLoaded
 
   const facts: SummaryFact[] = [];
   if (vendor.trade) {
+    const tradeName = getCategoryDisplayName(
+      tSettings,
+      vendor.trade.name,
+      vendor.trade.translationKey,
+    );
     facts.push({
       id: 'trade',
       kind: 'link',
-      to: routeUrl('companies', undefined, { tradeId: vendor.trade.id }),
+      to: routeUrl('companies', undefined, { q: tradeName }),
       state: originState,
       label: t('companyPage.strip.trade'),
-      value: getCategoryDisplayName(tSettings, vendor.trade.name, vendor.trade.translationKey),
+      value: tradeName,
     });
   } else {
     facts.push({

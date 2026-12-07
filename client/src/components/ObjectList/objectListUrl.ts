@@ -1,10 +1,11 @@
-import type { ObjectListConfig, ObjectListQuery, SortOrder } from './types.js';
+import type { ObjectListConfig, ObjectListFilterDef, ObjectListQuery, SortOrder } from './types.js';
 
 /** Rows per batch: the API maximum on every list endpoint. */
 export const OBJECT_LIST_PAGE_SIZE = 100;
 export const ALL_CHIP = 'all';
 export const NO_GROUP = 'none';
-const DEFAULT_CHIP_PARAM = 'status';
+/** The URL parameter of the status chips. */
+export const CHIP_PARAM = 'status';
 
 export interface ListState {
   readonly q: string;
@@ -29,8 +30,8 @@ export interface ListPatch {
   readonly filters?: Readonly<Record<string, string | null>>;
 }
 
-export function chipParamOf<T>(config: ObjectListConfig<T>): string {
-  return config.chips?.param ?? DEFAULT_CHIP_PARAM;
+function filterValueAllowed(def: ObjectListFilterDef, value: string): boolean {
+  return def.values === undefined || def.values.includes(value);
 }
 
 function isSortOrder(value: string | null): value is SortOrder {
@@ -38,7 +39,7 @@ function isSortOrder(value: string | null): value is SortOrder {
 }
 
 export function readListState<T>(params: URLSearchParams, config: ObjectListConfig<T>): ListState {
-  const chipRaw = config.chips ? params.get(chipParamOf(config)) : null;
+  const chipRaw = config.chips ? params.get(CHIP_PARAM) : null;
   const sortByRaw = params.get('sortBy');
   const sortOrderRaw = params.get('sortOrder');
   const sortBy = sortByRaw ?? config.sort.defaultValue;
@@ -50,12 +51,13 @@ export function readListState<T>(params: URLSearchParams, config: ObjectListConf
   const filters: Record<string, string> = {};
   for (const def of config.filters ?? []) {
     const value = params.get(def.param);
-    if (value) filters[def.param] = value;
+    if (value && filterValueAllowed(def, value)) filters[def.param] = value;
   }
   return {
     q: params.get('q') ?? '',
     explicitChip: chipRaw ? chipRaw : null,
-    group: params.get('group') ?? config.groupBy?.defaultValue ?? NO_GROUP,
+    group:
+      config.fixedGroup?.value ?? params.get('group') ?? config.groupBy?.defaultValue ?? NO_GROUP,
     sortBy,
     sortOrder,
     isDefaultSort: sortBy === config.sort.defaultValue && sortOrder === config.sort.defaultOrder,
@@ -64,7 +66,7 @@ export function readListState<T>(params: URLSearchParams, config: ObjectListConf
 }
 
 /**
- * A copy with unknown values removed (chip, group, sortBy, sortOrder) and `page`/`pageSize`
+ * A copy with unknown values removed (chip, group, sortBy, sortOrder, filter values), retired params and `page`/`pageSize`
  * removed, or null when nothing changed. Unknown params (create, trades, payment …) are kept.
  */
 export function normaliseListParams<T>(
@@ -81,13 +83,12 @@ export function normaliseListParams<T>(
   };
 
   if (config.chips) {
-    const name = chipParamOf(config);
+    const name = CHIP_PARAM;
     const value = next.get(name);
     if (
       value !== null &&
       value !== ALL_CHIP &&
-      !config.chips.options.some((o) => o.value === value) &&
-      !(config.chips.overflow?.options.some((o) => o.value === value) ?? false)
+      !config.chips.options.some((o) => o.value === value)
     ) {
       drop(name);
     }
@@ -96,8 +97,15 @@ export function normaliseListParams<T>(
   const group = next.get('group');
   if (group !== null) {
     const known =
-      group === NO_GROUP || (config.groupBy?.options.some((o) => o.value === group) ?? false);
+      config.groupBy !== undefined &&
+      (group === NO_GROUP || config.groupBy.options.some((o) => o.value === group));
     if (!known) drop('group');
+  }
+
+  for (const name of config.retiredParams ?? []) drop(name);
+  for (const def of config.filters ?? []) {
+    const value = next.get(def.param);
+    if (value !== null && value !== '' && !filterValueAllowed(def, value)) drop(def.param);
   }
 
   const sortBy = next.get('sortBy');
@@ -127,7 +135,7 @@ export function writeListParams<T>(
   }
 
   if (patch.chip !== undefined && config.chips) {
-    const name = chipParamOf(config);
+    const name = CHIP_PARAM;
     if (patch.chip === null) next.delete(name);
     else next.set(name, patch.chip);
   }

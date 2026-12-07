@@ -788,13 +788,11 @@
     "list": {
       "newCompany": "Neue Firma",
       "trades": "Gewerke",
-      "tradeFilterLabel": "Gewerk",
       "emptyTitle": "Noch keine Firmen",
       "emptyDescription": "Füge Firmen hinzu, mit denen du arbeitest. Danach kannst du sie mit zwei Tipps anrufen.",
       "loadError": "Firmen konnten nicht geladen werden. Versuche es erneut.",
       "deleteBlocked": "Diese Firma kann nicht gelöscht werden, solange Rechnungen oder Kostenpositionen sie verwenden. Entferne diese zuerst.",
       "columns": {
-        "trade": "Gewerk",
         "phone": "Telefon",
         "contactPersons": "Ansprechpartner",
         "lastOnSite": "Zuletzt vor Ort",
@@ -813,14 +811,9 @@
       "resultCount_other": "{{count}} Firmen",
       "titleHeader": "Firma",
       "noMatch": "Keine Firmen passen dazu.",
-      "moreTrades": "Weitere Gewerke",
       "noTrade": "Kein Gewerk",
-      "groupBy": {
-        "trade": "Gewerk"
-      },
       "sort": {
         "name": "Name",
-        "trade": "Gewerk",
         "stillToPay": "Noch zu zahlen",
         "lastOnSite": "Zuletzt vor Ort",
         "createdAt": "Hinzugefügt am",

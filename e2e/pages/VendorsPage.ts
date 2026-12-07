@@ -10,10 +10,9 @@
  *   The page ⋯ menu (`companies-page-menu`) holds Trades (`companies-menu-trades`), Columns… and
  *   Print.
  * - The list mounts only after the trades have answered (h1 + Skeleton first, D11).
- * - Trade chips `companies-chip-<tradeId|all>`: the four trades with the most companies, a
- *   selected fifth, and a "More trades" menu (`companies-chip-more`, options
- *   `companies-chip-more-<tradeId>`) once more than four trades have companies. No Filters panel.
- * - Group by Trade (`companies-group-trade`; Trade column hidden while grouped) and Sort.
+ * - Always grouped by trade (#2393): groups A-Z with "No trade" last (`companies-group-toggle-<tradeId|__none__>`),
+ *   every company loaded at once. No trade chips, More trades menu, Group by, Filters or Trade
+ *   column; the toolbar holds search and Sort. A search opens every group.
  * - Row parts (both surfaces): `row`, `title`, `row-menu`, `company-open`, `company-delete`,
  *   `company-call`, `company-still-to-pay` (`data-figure="still-to-pay"`); table only: columns.
  * - The delete ConfirmDialog (prefix `company-list-delete`), the New company ObjectForm dialog at
@@ -52,8 +51,6 @@ export class VendorsPage {
 
   // Search / chips
   readonly searchInput: Locator;
-  readonly tradeChips: Locator;
-  readonly chipMoreButton: Locator;
 
   // Error banner (outside dialogs)
   readonly errorBanner: Locator;
@@ -87,8 +84,6 @@ export class VendorsPage {
     this.tradesMenuItem = page.getByTestId('companies-menu-trades');
 
     this.searchInput = this.olist.searchInput;
-    this.tradeChips = page.getByRole('group', { name: 'Trade', exact: true });
-    this.chipMoreButton = this.olist.chipMoreButton;
 
     this.errorBanner = page.locator('[role="alert"]').first();
 
@@ -124,36 +119,8 @@ export class VendorsPage {
   }
 
   // ───────────────────────────────────────────────────────────────────────────
-  // Chips, group by, sort
+  // Sort, groups
   // ───────────────────────────────────────────────────────────────────────────
-
-  /** The chip of a trade by id (`companies-chip-<id>`) or `all`. */
-  chip(tradeIdOrAll: string): Locator {
-    return this.olist.chip(tradeIdOrAll);
-  }
-
-  /** The Trade chip with the given visible label (a toggle button with aria-pressed). */
-  tradeChip(label: string): Locator {
-    return this.tradeChips.getByRole('button', { name: label, exact: true });
-  }
-
-  /** Every trade chip of the group, in order (`all` last). */
-  get allChips(): Locator {
-    return this.tradeChips.getByRole('button');
-  }
-
-  selectChip(tradeIdOrAll: string): Promise<void> {
-    return this.olist.selectChip(tradeIdOrAll);
-  }
-
-  /** Pick a trade from the "More trades" menu by id. */
-  chooseMoreTrade(tradeId: string): Promise<void> {
-    return this.olist.chooseChipMore(tradeId);
-  }
-
-  setGroupBy(value: 'none' | 'trade'): Promise<void> {
-    return this.olist.setGroupBy(value);
-  }
 
   setSort(value: string, direction?: 'asc' | 'desc'): Promise<void> {
     return this.olist.setSort(value, direction);
@@ -234,20 +201,6 @@ export class VendorsPage {
   /** All header cells of the table surface, in order (the last is the visually hidden Actions). */
   get tableHeaders(): Locator {
     return this.olist.tableSurface.locator('thead th');
-  }
-
-  /**
-   * Press the chip of a trade (by id). A trade outside the four most-used has no chip until it is
-   * selected, so it is reached through the "More trades" menu then.
-   */
-  async selectTrade(tradeId: string): Promise<void> {
-    const chip = this.chip(tradeId);
-    if (await chip.isVisible()) {
-      await this.olist.selectChip(tradeId);
-      return;
-    }
-    await this.olist.chooseChipMore(tradeId);
-    await expect(chip).toHaveAttribute('aria-pressed', 'true');
   }
 
   /** A column header of the table surface (a string matches the start of the name). */

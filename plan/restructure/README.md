@@ -39,6 +39,8 @@ the build and commit the result.
 - A capability may be moved, merged or tucked away, but never removed. Every inventory id needs a
   placement in `capmap.json`: a non-empty `to` and a `change` of `same`, `demoted`, `promoted`,
   `consolidated-entry-points`, `merged` or `moved`. A missing entry or `removed` fails the check.
+  Only the owner may decide an exception for a control; it is recorded in the capability's note with
+  its date and source, and the id stays (#2393).
 - `gate` is one of `none`, `paperless`, `paperless+ai`, `ai`, `oidc`.
 - A demoted capability must carry `clicks` (an integer, at most 2) and a `clickPath`. The click path
   marks each step with its number, for example `Page > Menu (1) > Item (2)`. Alternatives are separated

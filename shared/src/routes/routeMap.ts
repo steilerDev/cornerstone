@@ -545,7 +545,7 @@ export const ROUTE_MAP = [
     guard: 'member',
     gate: 'none',
     permanent: false,
-    carries: ['q', 'tradeId', 'group', 'sortBy', 'sortOrder', 'create', 'trades'],
+    carries: ['q', 'sortBy', 'sortOrder', 'create', 'trades'],
     stage: 'done',
   },
   {
@@ -626,7 +626,7 @@ export const ROUTE_MAP = [
     guard: 'member',
     gate: 'paperless',
     permanent: false,
-    carries: ['q', 'type', 'tags', 'unlinked', 'sortBy', 'sortOrder', 'doc'],
+    carries: ['q', 'type', 'linked', 'sortBy', 'sortOrder', 'doc'],
     stage: 'done',
   },
   {

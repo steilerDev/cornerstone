@@ -61,7 +61,7 @@ describe('splitTags', () => {
 describe('documentRowUrl', () => {
   it('opens the panel on the document and keeps every other param', () => {
     const url = Rows.documentRowUrl(
-      new URLSearchParams('q=roof&type=3&tags=1,2&unlinked=1&sortBy=title&sortOrder=asc'),
+      new URLSearchParams('q=roof&type=3&linked=no&sortBy=title&sortOrder=asc'),
       42,
     );
     const parsed = new URL(url, 'http://localhost');
@@ -69,8 +69,7 @@ describe('documentRowUrl', () => {
     expect(Object.fromEntries(parsed.searchParams)).toEqual({
       q: 'roof',
       type: '3',
-      tags: '1,2',
-      unlinked: '1',
+      linked: 'no',
       sortBy: 'title',
       sortOrder: 'asc',
       doc: '42',

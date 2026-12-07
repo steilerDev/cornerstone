@@ -214,7 +214,7 @@ describe('Vendor Routes', () => {
       expect(body.pagination).toBeDefined();
     });
 
-    it('returns scopeTotal for the trade chip, ignoring the search', async () => {
+    it('returns scopeTotal for the tradeId filter, ignoring the search', async () => {
       const { cookie } = await createUserWithSession('user@test.com', 'User', 'password');
       const trade = createTestTrade('Plumbing');
       createTestVendor('Acme Plumbing', { tradeId: trade.id });

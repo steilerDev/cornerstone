@@ -7,9 +7,7 @@
  * - A table surface and a card surface are BOTH mounted and switched by the list's own width
  *   (768 px container query), so every row locator is `.visible()`-filtered. Table ids are
  *   `<prefix>-<part>-<id>`, card ids `<prefix>-<part>-mobile-<id>` (`dataTableTestId`).
- * - Toolbar: `<prefix>-search`, chips `<prefix>-chip-<value|all>`, optional overflow menu
- *   `<prefix>-chip-more` (options `<prefix>-chip-more-<value>`), Filters
- *   (`<prefix>-filters-button`; anchored panel `<prefix>-filters-panel` from 768 px, Sheet
+ * - Toolbar: `<prefix>-search`, chips `<prefix>-chip-<value|all>`, Filters (`<prefix>-filters-button`; anchored panel `<prefix>-filters-panel` from 768 px, Sheet
  *   `<prefix>-filters-sheet` below), Group by (`<prefix>-group-menu`, options
  *   `<prefix>-group-<value|none>`), Sort (`<prefix>-sort-menu`, options `<prefix>-sort-<value>`).
  * - Choosing a radio item in the Group by / Sort menus does NOT close the menu.
@@ -50,7 +48,6 @@ export class ObjectListControl {
   readonly filtersDoneButton: Locator;
   readonly groupMenuButton: Locator;
   readonly sortMenuButton: Locator;
-  readonly chipMoreButton: Locator;
 
   /** Whether the list's data request carries the search as `q` (Milestones filter on the client). */
   private readonly queryInApi: boolean;
@@ -89,7 +86,6 @@ export class ObjectListControl {
     this.filtersDoneButton = page.getByTestId(`${prefix}-filters-done`);
     this.groupMenuButton = page.getByTestId(`${prefix}-group-menu`);
     this.sortMenuButton = page.getByTestId(`${prefix}-sort-menu`);
-    this.chipMoreButton = page.getByTestId(`${prefix}-chip-more`);
   }
 
   // ───────────────────────────────────────────────────────────────────────────
@@ -245,22 +241,6 @@ export class ObjectListControl {
     const text = (await this.chip(value).innerText()).replace(/\s+/g, ' ');
     const match = /\((\d+)\)/.exec(text);
     return match ? Number(match[1]) : null;
-  }
-
-  /** The option of the "More" chip menu (opens the menu when it is closed). */
-  async chipMoreOption(value: string): Promise<Locator> {
-    const option = this.page.getByTestId(`${this.prefix}-chip-more-${value}`);
-    if (!(await option.isVisible())) await this.chipMoreButton.click();
-    await option.waitFor({ state: 'visible' });
-    return option;
-  }
-
-  /** Pick an entry of the "More" chip menu and close the menu. */
-  async chooseChipMore(value: string): Promise<void> {
-    const option = await this.chipMoreOption(value);
-    await option.click();
-    await this.page.keyboard.press('Escape');
-    await expect(option).toBeHidden();
   }
 
   /**

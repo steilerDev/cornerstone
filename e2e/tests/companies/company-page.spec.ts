@@ -408,11 +408,8 @@ test.describe('Company page - summary strip (AC2)', { tag: '@responsive' }, () =
     await expect(company.summary.fact('onSite')).toContainText('2 days');
     await expect(company.summary.fact('onSite')).toContainText('last');
 
-    // Trade opens the Companies list filtered by that trade
-    await expect(company.summary.fact('trade')).toHaveAttribute(
-      'href',
-      /\/companies\?.*tradeId=trade-tiling/,
-    );
+    // Trade opens the Companies list searched by the trade's name (#2393)
+    await expect(company.summary.fact('trade')).toHaveAttribute('href', /\/companies\?q=Tiling$/);
 
     // Every other fact selects its tab (replace navigation: `?tab=`)
     const targets: Array<[string, 'payments' | 'work' | 'diary']> = [
@@ -429,7 +426,10 @@ test.describe('Company page - summary strip (AC2)', { tag: '@responsive' }, () =
     }
   });
 
-  test('C4b: Trade link opens the filtered list', async ({ page, testPrefix }) => {
+  test('C4b: Trade link opens the list searched by the trade name, on the trade group', async ({
+    page,
+    testPrefix,
+  }) => {
     const name = `${testPrefix} Example Painting Ltd`;
     const id = await createCompany(page, { name, tradeId: 'trade-tiling' });
     const company = new VendorDetailPage(page);
@@ -440,9 +440,14 @@ test.describe('Company page - summary strip (AC2)', { tag: '@responsive' }, () =
     await expect(page).toHaveURL(
       (url) =>
         url.pathname === routeUrl('companies') &&
-        url.searchParams.get('tradeId') === 'trade-tiling',
+        url.searchParams.get('q') === 'Tiling' &&
+        !url.searchParams.has('tradeId'),
     );
     await expect(list.heading).toBeVisible();
+    await list.waitForVendorsLoaded();
+    await expect(list.groupToggle('trade-tiling')).toContainText('Tiling');
+    await expect(list.searchInput).toHaveValue('Tiling');
+    await expect(list.row(name)).toBeVisible();
   });
 
   test('C4c: a company with nothing recorded shows dashes and "None" instead of numbers', async ({
@@ -986,14 +991,13 @@ test.describe('Companies list - Still to pay and Offers (AC6)', { tag: '@respons
     await expect(list.row(withMoney)).toBeVisible();
     await expect(list.stillToPay(moneyId)).toContainText(amount('600.00'));
     await expect(list.stillToPay(moneyId)).toHaveAttribute('data-figure', 'still-to-pay');
-    // Offers is a table column; the phone card shows Trade, Still to pay and Call
+    // Offers is a table column; the phone card shows Still to pay and Call
     if (await list.isTableSurface()) {
       await expect(list.row(withMoney)).toContainText(amount('1,200.00'));
       await expect(list.row(withMoney)).toContainText('paid');
       await expect(list.row(bare)).toContainText('No offers');
       await expect(list.tableHeaders).toHaveText([
         /^Company/,
-        /^Trade/,
         /^Phone/,
         /^Still to pay/,
         /^Offers/,

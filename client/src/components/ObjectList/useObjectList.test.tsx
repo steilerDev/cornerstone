@@ -461,3 +461,182 @@ describe('useObjectList', () => {
     expect(h.search()).toBe('');
   });
 });
+
+describe('useObjectList with a fixed grouping (#2393)', () => {
+  const fixedConfig: ObjectListConfig<Row> = {
+    listKey: 'companies',
+    testIdPrefix: 'companies',
+    fixedGroup: { value: 'trade', groupOf: () => ({ key: 'k', label: 'K' }), last: ['__none__'] },
+    retiredParams: ['tradeId'],
+    sort: config.sort,
+  };
+
+  /** A server of `total` rows served in batches of the requested size. */
+  const serve = (total: number) =>
+    jest.fn<FetchPage>((_q, page, size) =>
+      ok(rows(Math.max(0, Math.min(size, total - (page - 1) * size)), (page - 1) * size), total),
+    );
+
+  it('loads every batch (230 rows: three fetches) and reports the complete list', async () => {
+    const fetchPage = serve(230);
+    const h = setup(fetchPage, '/tasks', fixedConfig);
+
+    await waitFor(() => expect(h.get().items).toHaveLength(230));
+
+    expect(fetchPage).toHaveBeenCalledTimes(3);
+    expect(fetchPage.mock.calls.map((c) => c[1])).toEqual([1, 2, 3]);
+    expect(h.get().totalItems).toBe(230);
+    expect(h.get().hasMore).toBe(false);
+    expect(h.get().status).toBe('done');
+    expect(h.get().group).toBe('trade');
+  });
+
+  it('does exactly one fetch for 100 rows or fewer', async () => {
+    const fetchPage = serve(100);
+    const h = setup(fetchPage, '/tasks', fixedConfig);
+
+    await waitFor(() => expect(h.get().items).toHaveLength(100));
+    expect(fetchPage).toHaveBeenCalledTimes(1);
+
+    const small = serve(7);
+    const h2 = setup(small, '/tasks', fixedConfig);
+    await waitFor(() => expect(h2.get().totalItems).toBe(7));
+    expect(small).toHaveBeenCalledTimes(1);
+  });
+
+  it('does a single fetch of an empty list', async () => {
+    const fetchPage = jest.fn<FetchPage>(() => ok([], 0));
+    const h = setup(fetchPage, '/tasks', fixedConfig);
+
+    await waitFor(() => expect(h.get().totalItems).toBe(0));
+    expect(fetchPage).toHaveBeenCalledTimes(1);
+    expect(h.get().items).toEqual([]);
+  });
+
+  it('lists a row that appears in two batches once and counts distinct rows', async () => {
+    const fetchPage = jest.fn<FetchPage>((_q, page) =>
+      ok(page === 1 ? rows(100) : [...rows(1, 99), ...rows(20, 100)], 120),
+    );
+    const h = setup(fetchPage, '/tasks', fixedConfig);
+
+    await waitFor(() => expect(h.get().totalItems).toBe(120));
+
+    expect(h.get().items).toHaveLength(120);
+    expect(new Set(h.get().items.map((r) => r.id)).size).toBe(120);
+  });
+
+  it('ends the loop on an empty later batch', async () => {
+    const fetchPage = jest.fn<FetchPage>((_q, page) => ok(page === 1 ? rows(100) : [], 250));
+    const h = setup(fetchPage, '/tasks', fixedConfig);
+
+    await waitFor(() => expect(h.get().status).toBe('done'));
+
+    expect(fetchPage).toHaveBeenCalledTimes(2);
+    expect(h.get().items).toHaveLength(100);
+    expect(h.get().totalItems).toBe(100);
+  });
+
+  it('shows the error when batch 2 fails and Retry loads everything', async () => {
+    const calls: number[] = [];
+    let failSecond = true;
+    const fetchPage = jest.fn<FetchPage>(async (_q, page) => {
+      calls.push(page);
+      if (page === 2 && failSecond) {
+        failSecond = false;
+        throw new Error('boom');
+      }
+      return { items: rows(page === 1 ? 100 : 50, (page - 1) * 100), totalItems: 150 };
+    });
+    const h = setup(fetchPage, '/tasks', fixedConfig);
+
+    await waitFor(() => expect(h.get().status).toBe('error'));
+    expect(h.get().items).toEqual([]);
+
+    act(() => h.get().retry());
+    await waitFor(() => expect(h.get().items).toHaveLength(150));
+    expect(h.get().status).toBe('done');
+  });
+
+  it('lets the search typed during a load win over the superseded load', async () => {
+    const pending: Array<(p: ObjectListPage<Row>) => void> = [];
+    const fetchPage = jest.fn<FetchPage>(
+      () => new Promise<ObjectListPage<Row>>((resolve) => pending.push(resolve)),
+    );
+    const h = setup(fetchPage, '/tasks', fixedConfig);
+    await waitFor(() => expect(fetchPage).toHaveBeenCalledTimes(1));
+
+    await act(async () => {
+      h.get().setSearch('tile');
+    });
+    await waitFor(() => expect(fetchPage).toHaveBeenCalledTimes(2));
+    expect(fetchPage.mock.calls[1]![0]).toMatchObject({ q: 'tile' });
+
+    await act(async () => {
+      pending[1]!({ items: rows(2), totalItems: 2 });
+    });
+    await waitFor(() => expect(h.get().totalItems).toBe(2));
+    await act(async () => {
+      pending[0]!({ items: rows(100), totalItems: 100 });
+    });
+
+    expect(h.get().totalItems).toBe(2);
+    expect(h.get().items).toHaveLength(2);
+  });
+
+  it('keeps one query for all batches of a load', async () => {
+    const seen: Array<[string, number]> = [];
+    const resolvers: Array<() => void> = [];
+    const fetchPage = jest.fn<FetchPage>((q, page) => {
+      seen.push([q.q, page]);
+      return new Promise<ObjectListPage<Row>>((resolve) =>
+        resolvers.push(() => resolve({ items: rows(100, (page - 1) * 100), totalItems: 200 })),
+      );
+    });
+    const h = setup(fetchPage, '/tasks?q=roof', fixedConfig);
+    await waitFor(() => expect(seen).toEqual([['roof', 1]]));
+
+    // The search changes while batch 1 of the first load is still in flight.
+    await act(async () => {
+      h.get().setSearch('tile');
+    });
+    await waitFor(() => expect(seen).toContainEqual(['tile', 1]));
+    await act(async () => resolvers[0]!());
+    await waitFor(() => expect(seen).toContainEqual(['roof', 2]));
+
+    // The first load never mixes the new search into its later batches.
+    expect(seen).not.toContainEqual(['tile', 2]);
+  });
+
+  it('removes a deleted row locally without a refetch', async () => {
+    const fetchPage = serve(130);
+    const h = setup(fetchPage, '/tasks', fixedConfig);
+    await waitFor(() => expect(h.get().items).toHaveLength(130));
+    const calls = fetchPage.mock.calls.length;
+
+    act(() => h.get().removeItem('r5'));
+
+    expect(h.get().items).toHaveLength(129);
+    expect(h.get().totalItems).toBe(129);
+    expect(fetchPage).toHaveBeenCalledTimes(calls);
+  });
+
+  it('drops the group param and the retired tradeId with one replace', async () => {
+    const fetchPage = serve(3);
+    const h = setup(fetchPage, '/tasks?tradeId=t-1&group=trade&q=tile&trades=1', fixedConfig);
+
+    await waitFor(() => expect(h.search()).toBe('?q=tile&trades=1'));
+
+    expect(h.nav.type).toBe('REPLACE');
+    expect(h.get().group).toBe('trade');
+  });
+
+  it('a list with groupBy and no fixedGroup keeps loading page by page', async () => {
+    const fetchPage = jest.fn<FetchPage>(() => ok(rows(100), 240));
+    const h = setup(fetchPage);
+
+    await waitFor(() => expect(h.get().totalItems).toBe(240));
+
+    expect(fetchPage).toHaveBeenCalledTimes(1);
+    expect(h.get().hasMore).toBe(true);
+  });
+});

@@ -482,6 +482,60 @@ describe('listDocuments() with excludeIds (hide linked)', () => {
       });
     });
 
+    it('counts with at most 4 chunk requests in flight for more than 400 linked ids', async () => {
+      installFakePaperless({ docs: corpus(700), all: mode });
+      const inner = mockFetch.getMockImplementation()!;
+      let inFlight = 0;
+      let peak = 0;
+      mockFetch.mockImplementation(async (input, init) => {
+        const u = new URL(String(input));
+        const isChunk = u.searchParams.get('id__in') && u.searchParams.get('page_size') === '1';
+        if (!isChunk) return inner(input, init);
+        inFlight += 1;
+        peak = Math.max(peak, inFlight);
+        await new Promise((r) => setTimeout(r, 5));
+        inFlight -= 1;
+        return inner(input, init);
+      });
+      const linked = Array.from({ length: 650 }, (_, i) => i + 1);
+
+      const result = await paperlessService.listDocuments(
+        BASE_URL,
+        TOKEN,
+        { page: 1, pageSize: 50 },
+        null,
+        linked,
+      );
+
+      expect(peak).toBeGreaterThan(1);
+      expect(peak).toBeLessThanOrEqual(4);
+      expect(result.pagination.totalItems).toBe(50);
+    });
+
+    it('fails the count when a chunk fails and starts no further chunk', async () => {
+      installFakePaperless({ docs: corpus(1000), all: mode });
+      const inner = mockFetch.getMockImplementation()!;
+      let chunksStarted = 0;
+      mockFetch.mockImplementation(async (input, init) => {
+        const u = new URL(String(input));
+        const isChunk = u.searchParams.get('id__in') && u.searchParams.get('page_size') === '1';
+        if (!isChunk) return inner(input, init);
+        const index = chunksStarted++;
+        await new Promise((r) => setTimeout(r, 5));
+        if (index === 0) return jsonResponse({ detail: 'boom' }, 500);
+        return inner(input, init);
+      });
+      const linked = Array.from({ length: 1000 }, (_, i) => i + 1);
+
+      await expect(
+        paperlessService.listDocuments(BASE_URL, TOKEN, { page: 1, pageSize: 50 }, null, linked),
+      ).rejects.toBeDefined();
+      await new Promise((r) => setTimeout(r, 30));
+
+      // 10 chunks exist; only the first 4 workers ever started one
+      expect(chunksStarted).toBe(4);
+    });
+
     it('falls back to the over-fetch window for the page and returns the unlinked documents', async () => {
       installFakePaperless({ docs: corpus(250), all: mode });
       const linked = Array.from({ length: 150 }, (_, i) => i + 1);

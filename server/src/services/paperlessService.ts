@@ -73,7 +73,7 @@ interface RawPaperlessDocument {
 
 interface RawPaperlessListResponse {
   count: number;
-  /** Ids of the whole filtered result (Paperless-ngx `all`), present on list responses. */
+  /** Ids of the whole filtered result (Paperless-ngx `all`). Omitted by API version 10. */
   all?: number[];
   results: RawPaperlessDocument[];
 }
@@ -585,8 +585,131 @@ async function enrichRawDocuments(
   });
 }
 
-/** Max ids per `id__in` request when counting linked documents inside a result. */
+/** Max ids per `id__in` request (counting excluded documents, fetching linked documents). */
 const ID_IN_CHUNK_SIZE = 100;
+
+/** Max simultaneous upstream requests of one per-chunk fan-out. */
+const CHUNK_REQUEST_CONCURRENCY = 4;
+
+/**
+ * Map `items` through `fn` with at most `limit` calls in flight. The result keeps the input order.
+ * The first rejection rejects the call and no further item is started.
+ */
+async function mapWithConcurrency<T, R>(
+  items: readonly T[],
+  limit: number,
+  fn: (item: T) => Promise<R>,
+): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  let next = 0;
+  let failed = false;
+  const worker = async (): Promise<void> => {
+    while (!failed && next < items.length) {
+      const index = next++;
+      try {
+        results[index] = await fn(items[index] as T);
+      } catch (err) {
+        failed = true;
+        throw err;
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+  return results;
+}
+
+/** Split ids into `id__in` request chunks. */
+function chunkIds(ids: readonly number[]): number[][] {
+  const chunks: number[][] = [];
+  for (let i = 0; i < ids.length; i += ID_IN_CHUNK_SIZE) {
+    chunks.push(ids.slice(i, i + ID_IN_CHUNK_SIZE));
+  }
+  return chunks;
+}
+
+const TITLE_COLLATOR = new Intl.Collator('en', { sensitivity: 'base' });
+
+/** Comparable value of a raw document for a sort field, or null when missing. */
+function sortValue(doc: RawPaperlessDocument, field: string): string | number | null {
+  switch (field) {
+    case 'added':
+    case 'modified': {
+      const t = Date.parse(doc[field] ?? '');
+      return Number.isNaN(t) ? null : t;
+    }
+    case 'archive_serial_number':
+      return doc.archive_serial_number ?? null;
+    case 'title':
+      return doc.title ? doc.title : null;
+    default:
+      return doc.created ? doc.created.slice(0, 10) : null;
+  }
+}
+
+function compareSortValues(field: string, a: string | number, b: string | number): number {
+  if (field === 'title') return TITLE_COLLATOR.compare(String(a), String(b));
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+/**
+ * Only the documents whose id is in `linkedIds`, with exact paging (#2393, ADR-015 §8).
+ * Every chunk of ids is fetched, sorted here (key, then id) and sliced to the requested page.
+ */
+export async function listLinkedDocuments(
+  baseUrl: string,
+  token: string,
+  query: PaperlessDocumentListQuery,
+  filterTagName: string | null | undefined,
+  linkedIds: readonly number[],
+): Promise<PaperlessDocumentListResponse> {
+  const page = Math.max(1, query.page ?? 1);
+  const pageSize = Math.min(100, Math.max(1, query.pageSize ?? 25));
+  // Resolved first, so an unresolvable filter tag is a 502 even with no linked ids.
+  const filterParams = await buildListParams(baseUrl, token, query, filterTagName);
+
+  if (linkedIds.length === 0) {
+    return { documents: [], pagination: { page, pageSize, totalItems: 0, totalPages: 0 } };
+  }
+
+  const chunks = await mapWithConcurrency(
+    chunkIds(linkedIds),
+    CHUNK_REQUEST_CONCURRENCY,
+    async (chunk) => {
+      const p = new URLSearchParams(filterParams);
+      p.set('id__in', chunk.join(','));
+      p.set('page', '1');
+      p.set('page_size', String(ID_IN_CHUNK_SIZE));
+      p.set('truncate_content', 'true');
+      const res = await fetchPaperless<RawPaperlessListResponse>(
+        baseUrl,
+        token,
+        `/api/documents/?${p.toString()}`,
+      );
+      return res.results;
+    },
+  );
+  const rows = chunks.flat();
+
+  const field = query.sortBy ?? 'created';
+  const dir = query.sortOrder === 'asc' ? 1 : -1;
+  rows.sort((a, b) => {
+    const va = sortValue(a, field);
+    const vb = sortValue(b, field);
+    if (va !== null && vb !== null) {
+      const c = compareSortValues(field, va, vb);
+      if (c !== 0) return c * dir;
+    } else if (va !== vb) {
+      return va === null ? 1 : -1; // missing last in both directions
+    }
+    return (a.id - b.id) * dir;
+  });
+
+  const totalItems = rows.length;
+  const pagination = { page, pageSize, totalItems, totalPages: Math.ceil(totalItems / pageSize) };
+  const slice = rows.slice((page - 1) * pageSize, page * pageSize);
+  if (slice.length === 0) return { documents: [], pagination };
+  return { documents: await enrichRawDocuments(baseUrl, token, slice), pagination };
+}
 
 /**
  * List or search documents in Paperless-ngx with pagination, filtering, and sorting.
@@ -663,7 +786,7 @@ async function listDocumentsExcluding(
     return `/api/documents/?${p.toString()}`;
   };
 
-  // 1. Probe: count and (usually) the ids of the whole filtered result.
+  // 1. Probe: count and, when Paperless sends `all` (omitted by API version 10), the ids of the whole filtered result.
   const probe = await fetchPaperless<RawPaperlessListResponse>(
     baseUrl,
     token,
@@ -677,19 +800,18 @@ async function listDocumentsExcluding(
   if (all) {
     totalItems = all.filter((id) => !excluded.has(id)).length;
   } else {
-    const chunks: number[][] = [];
-    for (let i = 0; i < excludeIds.length; i += ID_IN_CHUNK_SIZE) {
-      chunks.push(excludeIds.slice(i, i + ID_IN_CHUNK_SIZE));
-    }
-    const linkedCounts = await Promise.all(
-      chunks.map(async (chunk) => {
+    const chunks = chunkIds(excludeIds);
+    const linkedCounts = await mapWithConcurrency(
+      chunks,
+      CHUNK_REQUEST_CONCURRENCY,
+      async (chunk) => {
         const res = await fetchPaperless<RawPaperlessListResponse>(
           baseUrl,
           token,
           withParams({ id__in: chunk.join(','), page: '1', page_size: '1' }),
         );
         return res.count;
-      }),
+      },
     );
     totalItems = count - linkedCounts.reduce((sum, n) => sum + n, 0);
   }
