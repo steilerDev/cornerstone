@@ -434,7 +434,7 @@ test.describe('Site diary feed (#2225)', { tag: '@responsive' }, () => {
     await page.setViewportSize({ width: 1440, height: 900 });
     const { diary, rows } = await openMockedList(page);
 
-    for (const width of [1440, 1023, 768]) {
+    for (const width of [1920, 1440, 1023, 768]) {
       await page.setViewportSize({ width, height: 900 });
       const first = rows[0]!;
       await expectSameTitleEdge(
