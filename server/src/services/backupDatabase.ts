@@ -21,6 +21,7 @@ import { listMigrationFiles, runMigrations } from '../db/migrate.js';
 import { registerSqlFunctions } from '../db/sqlFunctions.js';
 import { ArchiveRejection, isDiskFullError, type ArchiveRejectionReason } from './backupArchive.js';
 import { ALLOWED_MIME_TYPES, PHOTO_ID_PATTERN } from './photoConstants.js';
+import { isUsablePasswordHash } from './scryptHash.js';
 
 /** A rejection or a full disk stays as it is (callers tell the user); anything else is wrapped. */
 function wrap(e: unknown, reason: ArchiveRejectionReason, message: string): unknown {
@@ -105,11 +106,17 @@ function buildReference(only?: ReadonlySet<string>): SchemaRow[] {
  * column, a CHECK).
  */
 function assertSchemaMatches(db: Database.Database, expected: SchemaRow[]): void {
-  const have = readSchema(db).filter(
+  const rows = readSchema(db).filter(
     (r) => !(r.type === 'table' && SQLITE_STAT_TABLES.has(r.name)),
   );
+  // Distinct keys in both directions: a duplicated row must not hide a missing one
+  const have = new Set(rows.map(schemaRowKey));
   const want = new Set(expected.map(schemaRowKey));
-  if (have.length !== expected.length || have.some((row) => !want.has(schemaRowKey(row)))) {
+  if (
+    rows.length !== expected.length ||
+    have.size !== want.size ||
+    [...want].some((key) => !have.has(key))
+  ) {
     throw new ArchiveRejection('invalid', INTEGRITY);
   }
 }
@@ -210,6 +217,27 @@ function checkPhotoRows(db: Database.Database): void {
   }
 }
 
+/**
+ * An active admin who can sign in: a local one needs a password hash that login accepts (the
+ * format and parameters our own code writes); an OIDC one always counts, whether or not OIDC is
+ * configured on this server, because the owner may set that up after moving hosts.
+ */
+function hasUsableAdmin(db: Database.Database): boolean {
+  const admins = db
+    .prepare(
+      `SELECT auth_provider AS provider, password_hash AS hash, oidc_subject AS subject
+       FROM users WHERE role = 'admin' AND deactivated_at IS NULL`,
+    )
+    .iterate() as Iterable<{ provider: unknown; hash: unknown; subject: unknown }>;
+  for (const admin of admins) {
+    if (admin.provider === 'oidc' || (typeof admin.subject === 'string' && admin.subject !== '')) {
+      return true;
+    }
+    if (admin.provider === 'local' && isUsablePasswordHash(admin.hash)) return true;
+  }
+  return false;
+}
+
 /** The untrusted flow, in the order of the file comment. */
 function prepareUntrusted(db: Database.Database): void {
   const full = buildReference();
@@ -245,14 +273,9 @@ function prepareUntrusted(db: Database.Database): void {
     assertSchemaMatches(db, full);
     // 7-8. Data the app trusts, credentials, counts
     checkPhotoRows(db);
-    // Without an active administrator the set-up page would be open to the first visitor
-    // after the restore
-    if (
-      countRows(
-        db,
-        `SELECT count(*) AS n FROM users WHERE role = 'admin' AND deactivated_at IS NULL`,
-      ) < 1
-    ) {
+    // Without an administrator who can sign in, the set-up page would be open to the first
+    // visitor after the restore
+    if (!hasUsableAdmin(db)) {
       throw new ArchiveRejection('invalid', INTEGRITY);
     }
     removeCredentials(db, true);

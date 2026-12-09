@@ -20,16 +20,22 @@
  *   - Auth is tested: all endpoints require a valid session
  */
 
-import { jest, describe, it, expect, beforeEach, afterEach } from '@jest/globals';
+import {
+  jest,
+  describe,
+  it,
+  expect,
+  beforeAll,
+  afterAll,
+  beforeEach,
+  afterEach,
+} from '@jest/globals';
 import { mkdtempSync, rmSync, mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import Fastify from 'fastify';
 import type { FastifyInstance } from 'fastify';
 import type { Photo, ApiErrorResponse, DeletePhotoResponse } from '@cornerstone/shared';
-import type * as AppModule from '../app.js';
-import type * as UserServiceModule from '../services/userService.js';
-import type * as SessionServiceModule from '../services/sessionService.js';
 import { diaryEntries } from '../db/schema.js';
 import { NotFoundError } from '../errors/AppError.js';
 import { undoStore } from '../services/undoService.js';
@@ -105,11 +111,12 @@ function photoServiceMockExports() {
   };
 }
 
-// ─── Dynamic imports (after mocks) ───────────────────────────────────────────
+// ─── Imports (after the mocks are registered) ────────────────────────────────
+// At the top level, so that the first test's beforeEach does not pay for loading the app
 
-let buildApp: typeof AppModule.buildApp;
-let userService: typeof UserServiceModule;
-let sessionService: typeof SessionServiceModule;
+const { buildApp } = await import('../app.js');
+const userService = await import('../services/userService.js');
+const sessionService = await import('../services/sessionService.js');
 
 // ─── Test fixtures ────────────────────────────────────────────────────────────
 
@@ -211,13 +218,6 @@ describe('Photo Routes', () => {
     process.env.SECURE_COOKIES = 'false';
     process.env.PHOTO_STORAGE_PATH = photoStoragePath;
     process.env.PHOTO_MAX_FILE_SIZE_MB = '20';
-
-    // Import modules after mocks are set up
-    if (!buildApp) {
-      buildApp = (await import('../app.js')).buildApp;
-      userService = await import('../services/userService.js');
-      sessionService = await import('../services/sessionService.js');
-    }
 
     app = await buildApp();
     undoStore.snapshots.clear();
@@ -849,57 +849,6 @@ describe('Photo Routes', () => {
   });
 
   // ─── GET /api/photos/:id/thumbnail ────────────────────────────────────
-
-  // ─── Photo ids are lowercase UUIDs (#2405): an id names a directory on disk ──────────
-
-  describe('photo ids that are not lowercase UUIDs', () => {
-    const suffixes = ['', '/file', '/thumbnail'];
-    const bad: Array<[string, string]> = [
-      ['a word', 'photo-id-123'],
-      ['an upper-case UUID', PHOTO_UUID_1.toUpperCase()],
-      ['a UUID with trailing text', `${PHOTO_UUID_1}x`],
-      ['a UUID with a leading space', `%20${PHOTO_UUID_1}`],
-      ['an encoded traversal', '..%2F..%2Fetc%2Fpasswd'],
-      ['an encoded traversal with a UUID tail', `..%2F${PHOTO_UUID_1}`],
-      ['a UUID with the wrong separators', PHOTO_UUID_1.replace(/-/g, '_')],
-      ['a 36-character id of dots', '.'.repeat(36)],
-    ];
-
-    it.each(
-      suffixes.flatMap((suffix) => bad.map(([label, id]) => [suffix || '/:id', label, id, suffix])),
-    )(
-      'GET %s answers 400 for %s and never reaches the service',
-      async (_route, _label, id, suffix) => {
-        const { cookie } = await createUserWithSession('uuid@example.com', 'Uuid', 'password');
-
-        const response = await app.inject({
-          method: 'GET',
-          url: `/api/photos/${id}${suffix}`,
-          headers: { cookie },
-        });
-
-        expect(response.statusCode).toBe(400);
-        expect(response.json().error.code).toBe('VALIDATION_ERROR');
-        expect(mockGetPhoto).not.toHaveBeenCalled();
-        expect(mockGetPhotoFilePath).not.toHaveBeenCalled();
-      },
-    );
-
-    it.each(suffixes)('GET /api/photos/:id%s still serves a lowercase UUID', async (suffix) => {
-      const { cookie } = await createUserWithSession('uuid-ok@example.com', 'UuidOk', 'password');
-      mockGetPhoto.mockReturnValue(null);
-
-      const response = await app.inject({
-        method: 'GET',
-        url: `/api/photos/${PHOTO_UUID_1}${suffix}`,
-        headers: { cookie },
-      });
-
-      // Past the schema: the service answered "no such photo"
-      expect(response.statusCode).toBe(404);
-      expect(mockGetPhoto).toHaveBeenCalled();
-    });
-  });
 
   describe('GET /api/photos/:id/thumbnail', () => {
     it('returns 401 without authentication', async () => {
@@ -2782,5 +2731,88 @@ describe('Photo Routes', () => {
         }
       },
     );
+  });
+});
+
+// ─── Photo ids are lowercase UUIDs (#2405): an id names a directory on disk ───────────────
+// A pure id check does not need a fresh app and database per case: one is shared by all.
+
+describe('Photo Routes: ids that are not lowercase UUIDs (one app for all cases)', () => {
+  let app: FastifyInstance;
+  let tempDir: string;
+  let originalEnv: NodeJS.ProcessEnv;
+  let cookie: string;
+
+  beforeAll(async () => {
+    originalEnv = { ...process.env };
+    tempDir = mkdtempSync(join(tmpdir(), 'cornerstone-photo-ids-test-'));
+    process.env.DATABASE_URL = join(tempDir, 'test.db');
+    process.env.SECURE_COOKIES = 'false';
+    process.env.PHOTO_STORAGE_PATH = join(tempDir, 'photos');
+    app = await buildApp();
+    const user = await userService.createLocalUser(
+      app.db,
+      'uuid@example.com',
+      'Uuid',
+      'password',
+      'member',
+    );
+    cookie = `cornerstone_session=${sessionService.createSession(app.db, user.id, 3600)}`;
+  });
+
+  afterAll(async () => {
+    await app.close();
+    process.env = originalEnv;
+    rmSync(tempDir, { recursive: true, force: true });
+  });
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockGetPhoto.mockReturnValue(null);
+    mockGetPhotoFilePath.mockResolvedValue(null);
+  });
+
+  const suffixes = ['', '/file', '/thumbnail'];
+  const bad: Array<[string, string]> = [
+    ['a word', 'photo-id-123'],
+    ['an upper-case UUID', PHOTO_UUID_1.toUpperCase()],
+    ['a UUID with trailing text', `${PHOTO_UUID_1}x`],
+    ['a UUID with a leading space', `%20${PHOTO_UUID_1}`],
+    ['an encoded traversal', '..%2F..%2Fetc%2Fpasswd'],
+    ['an encoded traversal with a UUID tail', `..%2F${PHOTO_UUID_1}`],
+    ['a UUID with the wrong separators', PHOTO_UUID_1.replace(/-/g, '_')],
+    ['a 36-character id of dots', '.'.repeat(36)],
+  ];
+
+  it.each(
+    suffixes.flatMap((suffix) => bad.map(([label, id]) => [suffix || '/:id', label, id, suffix])),
+  )(
+    'GET %s answers 400 for %s and never reaches the service',
+    async (_route, _label, id, suffix) => {
+      const response = await app.inject({
+        method: 'GET',
+        url: `/api/photos/${id}${suffix}`,
+        headers: { cookie },
+      });
+
+      expect(response.statusCode).toBe(400);
+      expect(response.json().error.code).toBe('VALIDATION_ERROR');
+      expect(mockGetPhoto).not.toHaveBeenCalled();
+      expect(mockGetPhotoFilePath).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(suffixes)('GET /api/photos/:id%s still serves a lowercase UUID', async (suffix) => {
+    mockGetPhoto.mockReturnValue(null);
+
+    const response = await app.inject({
+      method: 'GET',
+      url: `/api/photos/${PHOTO_UUID_1}${suffix}`,
+      headers: { cookie },
+    });
+
+    // Past the schema: the service answered "no such photo"
+    expect(response.statusCode).toBe(404);
+    expect(mockGetPhoto).toHaveBeenCalled();
   });
 });

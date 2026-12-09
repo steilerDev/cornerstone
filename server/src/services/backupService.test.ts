@@ -20,6 +20,7 @@ import fs, {
 } from 'node:fs';
 import { join, basename, dirname, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
+import { execFileSync } from 'node:child_process';
 import * as tar from 'tar';
 import { gzipSync, gunzipSync } from 'node:zlib';
 import { randomBytes } from 'node:crypto';
@@ -2687,6 +2688,198 @@ describe('executeRestore() in place', () => {
       expect(swapped).toBe(true);
     });
 
+    describe('the watchdog of the extraction (T2)', () => {
+      const STALL_MS = 300;
+      let writerFd: number | undefined;
+      let feeder: NodeJS.Timeout | undefined;
+      const defaultStall = restoreLimits.stallTimeoutMs;
+
+      afterEach(() => {
+        restoreLimits.stallTimeoutMs = defaultStall;
+        if (feeder) clearInterval(feeder);
+        feeder = undefined;
+        if (writerFd !== undefined) {
+          try {
+            fs.closeSync(writerFd);
+          } catch {
+            // already closed
+          }
+          writerFd = undefined;
+        }
+      });
+
+      /**
+       * Right after preflight (the last step of which is statfs) the archive's name becomes a
+       * FIFO. The extraction opens it (a writer exists, so the open does not block) and then
+       * gets exactly what the test delivers: `chunks` of the original bytes, `everyMs` apart,
+       * and then either an end of file or silence.
+       */
+      function swapForFifo(
+        original: Buffer,
+        deliver: { chunks: number; everyMs: number; thenEnd: boolean },
+      ): { swapped: () => boolean } {
+        let done = false;
+        const real = fs.promises.statfs.bind(fs.promises);
+        jest.spyOn(fs.promises, 'statfs').mockImplementation((async (...args: unknown[]) => {
+          const result = await (real as (...a: unknown[]) => Promise<unknown>)(...args);
+          if (!done) {
+            done = true;
+            const archivePath = join(env.backupDir, V1_ARCHIVE);
+            fs.unlinkSync(archivePath);
+            execFileSync('mkfifo', [archivePath]);
+            // Read-write: opening does not wait for a reader, and nothing arrives unless written
+            writerFd = fs.openSync(archivePath, fs.constants.O_RDWR);
+            const size = Math.ceil(original.length / Math.max(1, deliver.chunks));
+            let at = 0;
+            const fd = writerFd;
+            feeder = setInterval(() => {
+              if (at >= original.length) {
+                clearInterval(feeder);
+                if (deliver.thenEnd) {
+                  fs.closeSync(fd);
+                  writerFd = undefined;
+                }
+                return;
+              }
+              fs.writeSync(fd, original.subarray(at, at + size));
+              at += size;
+            }, deliver.everyMs);
+          }
+          return result;
+        }) as never);
+        return { swapped: () => done };
+      }
+
+      it('fails a restore whose extraction stops receiving data, keeps the data, removes staging and frees the lock', async () => {
+        restoreLimits.stallTimeoutMs = STALL_MS;
+        let state: { swapped: () => boolean } | undefined;
+        const started = Date.now();
+        await expectPhaseAFailure(async () => {
+          await buildArchive(env, V1_ARCHIVE, (root) => validDb(root));
+          const original = readFileSync(join(env.backupDir, V1_ARCHIVE));
+          // Half of the archive arrives, then nothing, and the stream never ends
+          state = swapForFifo(original.subarray(0, Math.floor(original.length / 2)), {
+            chunks: 4,
+            everyMs: 20,
+            thenEnd: false,
+          });
+        }, 'Backup archive could not be extracted');
+        // Non-vacuous: extraction really read the FIFO, and the watchdog (not a timeout of the
+        // test, not an end of file) ended it
+        expect(state!.swapped()).toBe(true);
+        expect(Date.now() - started).toBeGreaterThanOrEqual(STALL_MS);
+        expect(Date.now() - started).toBeLessThan(10_000);
+        // No staging folder is left, also not later
+        await new Promise((resolve) => setTimeout(resolve, 200));
+        expect(readdirSync(env.dataDir).filter((n) => n.startsWith('.restore-staging-'))).toEqual(
+          [],
+        );
+      });
+
+      it('fails when not a single byte arrives at all', async () => {
+        restoreLimits.stallTimeoutMs = STALL_MS;
+        let state: { swapped: () => boolean } | undefined;
+        await expectPhaseAFailure(async () => {
+          await buildArchive(env, V1_ARCHIVE, (root) => validDb(root));
+          state = swapForFifo(Buffer.alloc(0), { chunks: 1, everyMs: 20, thenEnd: false });
+        }, 'Backup archive could not be extracted');
+        expect(state!.swapped()).toBe(true);
+      });
+
+      it('does not cut off slow but steady progress, however long the whole takes', async () => {
+        restoreLimits.stallTimeoutMs = STALL_MS;
+        const rawDb = seedLive(env, ['live']);
+        using _db = rawDb;
+        put(env.dataDir, 'photos/live.jpg', 'live photo');
+        await buildArchive(env, V1_ARCHIVE, (root) => {
+          validDb(root, ['restored']);
+          put(root, 'data/photos/a.jpg', 'a photo');
+        });
+        const original = readFileSync(join(env.backupDir, V1_ARCHIVE));
+        // 40 pieces, 25 ms apart: about a second in total, over three stall limits, with a
+        // gap between pieces of a twelfth of the limit
+        const state = swapForFifo(original, { chunks: 40, everyMs: 25, thenEnd: true });
+        const started = Date.now();
+
+        await restore(drizzle(rawDb), V1_ARCHIVE);
+
+        expect(state.swapped()).toBe(true);
+        expect(Date.now() - started).toBeGreaterThan(STALL_MS);
+        expect(exitSpy).toHaveBeenCalledWith(0);
+        expect(readItems(env.dbPath)).toEqual(['restored']);
+        expect(readFileSync(join(env.dataDir, 'photos/a.jpg'), 'utf-8')).toBe('a photo');
+      });
+
+      it('leaves a normal restore alone with the default limit', async () => {
+        const rawDb = seedLive(env, ['live']);
+        using _db = rawDb;
+        await buildArchive(env, V1_ARCHIVE, (root) => validDb(root, ['normal']));
+        await restore(drizzle(rawDb), V1_ARCHIVE);
+        expect(exitSpy).toHaveBeenCalledWith(0);
+        expect(readItems(env.dbPath)).toEqual(['normal']);
+      });
+    });
+
+    describe('a link target and control characters (T1)', () => {
+      const dbBytes = (): Buffer => readFileSync(templateDbFile());
+      const bad: Array<[string, Record<string, unknown>]> = [
+        [
+          'a file with a PAX link target',
+          { name: 'data/photos/a.jpg', data: 'x', pax: { linkpath: 'data/x' } },
+        ],
+        [
+          'a file with a link target in its header',
+          { name: 'data/photos/a.jpg', data: 'x', linkname: 'data/x' },
+        ],
+        ['a path with a newline', { name: 'data/photos/a\nb.jpg', data: 'x' }],
+        ['a path with an escape character', { name: 'data/photos/a\x1bb.jpg', data: 'x' }],
+        [
+          'a PAX path with an escape character',
+          { name: 'data/photos/ok.jpg', data: 'x', pax: { path: 'data/photos/a\x1bb.jpg' } },
+        ],
+        ['a directory with a link target', { name: 'data/photos/', type: '5', linkname: 'data/x' }],
+      ];
+      const archiveWith = (entry: Record<string, unknown>): Buffer =>
+        gzipSync(
+          tarBytes([
+            { name: 'data/', type: '5' },
+            { name: `data/${DB_NAME}`, data: dbBytes() },
+            entry as never,
+          ]),
+        );
+      const place = (bytes: Buffer): void => {
+        mkdirSync(env.backupDir, { recursive: true });
+        writeFileSync(join(env.backupDir, V1_ARCHIVE), bytes);
+      };
+
+      it.each(bad)('refuses %s in preflight', async (_label, entry) => {
+        await expectPhaseAFailure(
+          () => place(archiveWith(entry)),
+          'Backup archive could not be extracted',
+        );
+      });
+
+      it.each(bad)(
+        'refuses %s in extraction, when preflight saw a valid archive',
+        async (_label, entry) => {
+          let state: { swapped: () => boolean } | undefined;
+          await expectPhaseAFailure(() => {
+            place(
+              gzipSync(
+                tarBytes([
+                  { name: 'data/', type: '5' },
+                  { name: `data/${DB_NAME}`, data: dbBytes() },
+                ]),
+              ),
+            );
+            state = swapAfterPreflight(archiveWith(entry));
+          }, 'Backup archive could not be extracted');
+          // Non-vacuous: extraction really read the swapped archive
+          expect(state!.swapped()).toBe(true);
+        },
+      );
+    });
+
     it('fails with RESTORE_FAILED and no uncaught exception when the archive has many invalid headers', async () => {
       const uncaught: unknown[] = [];
       const record = (e: unknown): void => void uncaught.push(e);
@@ -2903,6 +3096,39 @@ describe('executeRestore() in place', () => {
 
       expect(exitSpy).toHaveBeenCalledWith(0);
       expect(readItems(env.dbPath)).toEqual(['A']);
+    });
+  });
+
+  describe('genuine archives with unusual but ordinary paths (T1)', () => {
+    it('restores a file with a long path from a PAX header, spaces and unicode', async () => {
+      const rawDb = seedLive(env, ['live']);
+      using _db = rawDb;
+      const long = `${'a'.repeat(40)}/${'b'.repeat(40)}/${'c'.repeat(60)}.jpg`;
+      mkdirSync(env.backupDir, { recursive: true });
+      writeFileSync(
+        join(env.backupDir, V1_ARCHIVE),
+        gzipSync(
+          tarBytes([
+            { name: 'data/', type: '5' },
+            { name: `data/${DB_NAME}`, data: readFileSync(templateDbFile()) },
+            { name: 'data/photos/', type: '5' },
+            {
+              name: 'data/photos/short.jpg',
+              data: 'long one',
+              pax: { path: `data/photos/${long}` },
+            },
+            { name: 'data/photos/Küche final (1).jpg', data: 'unicode' },
+          ]),
+        ),
+      );
+
+      await restore(drizzle(rawDb), V1_ARCHIVE);
+
+      expect(exitSpy).toHaveBeenCalledWith(0);
+      expect(readFileSync(join(env.dataDir, 'photos', long), 'utf-8')).toBe('long one');
+      expect(readFileSync(join(env.dataDir, 'photos', 'Küche final (1).jpg'), 'utf-8')).toBe(
+        'unicode',
+      );
     });
   });
 

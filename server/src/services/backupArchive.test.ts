@@ -129,6 +129,67 @@ describe('createEntryChecker', () => {
     }
   });
 
+  describe('a link target and control characters (T1)', () => {
+    it.each(['File', 'OldFile', 'ContiguousFile', 'Directory'])(
+      'refuses a %s entry that carries a link target',
+      (type) => {
+        const check = createEntryChecker();
+        check('data/', 'Directory');
+        expect(() => check('data/x', type, 'somewhere/else')).toThrow(ArchiveRejection);
+      },
+    );
+
+    it.each([
+      ['undefined', undefined],
+      ['an empty string', ''],
+    ])('accepts a file entry whose link target is %s', (_label, linkpath) => {
+      const check = createEntryChecker();
+      check('data/', 'Directory');
+      expect(check('data/x', 'File', linkpath).depth).toBe(2);
+    });
+
+    it('refuses a link target that is only a space or a dot (anything non-empty)', () => {
+      const check = createEntryChecker();
+      check('data/', 'Directory');
+      expect(() => check('data/x', 'File', ' ')).toThrow(ArchiveRejection);
+      expect(() => check('data/x', 'File', '.')).toThrow(ArchiveRejection);
+    });
+
+    it.each([
+      ['a newline', 'data/a\nb'],
+      ['a carriage return', 'data/a\rb'],
+      ['a tab', 'data/a\tb'],
+      ['an escape character', 'data/a\x1bb'],
+      ['a DEL', 'data/a\x7fb'],
+      ['a bell', 'data/a\x07b'],
+      ['a newline in a directory name', 'data/a\nb/'],
+      ['a newline in the root', 'da\nta/x'],
+      ['a trailing newline', 'data/x\n'],
+    ])('refuses a path with %s', (_label, entryPath) => {
+      const check = createEntryChecker();
+      expect(() => check(entryPath, entryPath.endsWith('/') ? 'Directory' : 'File')).toThrow(
+        ArchiveRejection,
+      );
+    });
+
+    it('accepts spaces, unicode and punctuation that are no control characters', () => {
+      const check = createEntryChecker();
+      check('data/', 'Directory');
+      expect(check('data/Foto Küche (1) – final.jpg', 'File').depth).toBe(2);
+      expect(check('data/photos/日本語.jpg', 'File').depth).toBe(3);
+    });
+
+    it('does not repeat the path in the message', () => {
+      const check = createEntryChecker();
+      try {
+        check('data/SECRET\nNAME', 'File');
+      } catch (e) {
+        expect((e as Error).message).not.toContain('SECRET');
+      }
+      expect.assertions(1);
+    });
+  });
+
   it('refuses a second top-level root', () => {
     const check = createEntryChecker();
     check('data/', 'Directory');

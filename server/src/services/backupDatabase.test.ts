@@ -26,7 +26,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import BetterSqlite3 from 'better-sqlite3';
 import { disposableTempDir } from '../test-helpers/disposables.js';
-import { forgedIndexDatabase } from '../test-helpers/backupArchives.js';
+import { forgedIndexDatabase, VALID_SCRYPT_HASH } from '../test-helpers/backupArchives.js';
 import type { DisposableTempDir } from '../test-helpers/disposables.js';
 import { listMigrationFiles, runMigrations } from '../db/migrate.js';
 import { registerSqlFunctions } from '../db/sqlFunctions.js';
@@ -47,8 +47,8 @@ function buildTemplate(file: string): void {
     registerSqlFunctions(db);
     runMigrations(db, undefined, { quiet: true });
     db.prepare(
-      `INSERT INTO users (id, email, display_name, role, auth_provider, created_at, updated_at, dav_token)
-       VALUES ('u1', 'admin@example.test', 'Admin', 'admin', 'local', '2026-01-01', '2026-01-01', 'dav-secret')`,
+      `INSERT INTO users (id, email, display_name, role, auth_provider, password_hash, created_at, updated_at, dav_token)
+       VALUES ('u1', 'admin@example.test', 'Admin', 'admin', 'local', '${VALID_SCRYPT_HASH}', '2026-01-01', '2026-01-01', 'dav-secret')`,
     ).run();
     db.prepare(
       `INSERT INTO sessions (id, user_id, expires_at, created_at) VALUES ('session-live-1', 'u1', '2099-01-01', '2026-01-01')`,
@@ -660,6 +660,104 @@ describe('prepareBackupDatabase: untrusted (uploaded) databases', () => {
       refused(file);
     });
 
+    describe('the right number of rows, but one duplicated and one expected object missing', () => {
+      /**
+       * Drop `name` for real (its pages are freed, so quick_check stays quiet) and put a copy of
+       * an automatic index row in its place. SQLite loads the duplicate without complaint, the
+       * number of schema rows is the genuine one, and every row is a row we expect.
+       */
+      function dropAndDuplicate(file: string, kind: 'TRIGGER' | 'INDEX', name: string): void {
+        edit(file, (db) => {
+          const copy = db
+            .prepare(
+              `SELECT type, name, tbl_name, rootpage, sql FROM sqlite_master WHERE name = 'sqlite_autoindex_users_1'`,
+            )
+            .get() as Record<string, unknown>;
+          const before = (
+            db.prepare('SELECT COUNT(*) AS n FROM sqlite_master').get() as { n: number }
+          ).n;
+          db.exec(`DROP ${kind} ${name}`);
+          db.unsafeMode(true);
+          db.pragma('writable_schema = ON');
+          db.prepare(
+            `INSERT INTO sqlite_master (type, name, tbl_name, rootpage, sql) VALUES (?, ?, ?, ?, ?)`,
+          ).run(copy.type, copy.name, copy.tbl_name, copy.rootpage, copy.sql);
+          db.pragma('writable_schema = OFF');
+          // Non-vacuous: the same number of rows as before
+          expect(
+            (db.prepare('SELECT COUNT(*) AS n FROM sqlite_master').get() as { n: number }).n,
+          ).toBe(before);
+        });
+        // The forgery is a real one: the file opens, and quick_check finds nothing wrong
+        expect(query<{ quick_check: string }>(file, 'PRAGMA quick_check')).toEqual([
+          { quick_check: 'ok' },
+        ]);
+        expect(
+          query<{ n: number }>(
+            file,
+            `SELECT COUNT(*) AS n FROM sqlite_master WHERE name = '${name}'`,
+          )[0]!.n,
+        ).toBe(0);
+        expect(
+          query<{ n: number }>(
+            file,
+            `SELECT COUNT(*) AS n FROM sqlite_master WHERE name = 'sqlite_autoindex_users_1'`,
+          )[0]!.n,
+        ).toBe(2);
+      }
+
+      const levels: Array<[string, number]> = [
+        ['the current level', listMigrationFiles().length],
+        ['an older level', listMigrationFiles().length - 10],
+      ];
+
+      function database(count: number, name: string): string {
+        const file = join(work.path, `dup-${count}-${name}.db`);
+        if (count === listMigrationFiles().length) {
+          copyFileSync(template, file);
+        } else {
+          edit(file, (db) => {
+            registerSqlFunctions(db);
+            runMigrations(db, undefined, {
+              quiet: true,
+              only: new Set(listMigrationFiles().slice(0, count)),
+            });
+            db.prepare(
+              `INSERT INTO users (id, email, display_name, role, auth_provider, password_hash, created_at, updated_at)
+               VALUES ('a1', 'admin@example.test', 'Admin', 'admin', 'local', '${VALID_SCRYPT_HASH}', '2026-01-01', '2026-01-01')`,
+            ).run();
+          });
+        }
+        return file;
+      }
+
+      it.each(levels)('refuses a database that lacks a trigger, at %s', (_label, count) => {
+        const file = database(count, 'trigger');
+        dropAndDuplicate(file, 'TRIGGER', 'trg_work_items_assignment_update');
+        refused(file);
+      });
+
+      it.each(levels)('refuses a database that lacks a unique index, at %s', (_label, count) => {
+        const file = database(count, 'unique');
+        dropAndDuplicate(file, 'INDEX', 'idx_users_oidc_lookup');
+        refused(file);
+      });
+
+      it.each(levels)('refuses a database that lacks a plain index, at %s', (_label, count) => {
+        const file = database(count, 'plain');
+        dropAndDuplicate(file, 'INDEX', 'idx_users_dav_token');
+        refused(file);
+      });
+
+      it('accepts the same databases when nothing is missing (the helper itself is sound)', () => {
+        for (const [, count] of levels) {
+          expect(() =>
+            prepareBackupDatabase(database(count, 'sound'), { untrusted: true }),
+          ).not.toThrow();
+        }
+      });
+    });
+
     it('refuses a missing table', () => {
       const file = freshCopy();
       edit(file, (db) => db.exec('DROP TABLE app_settings'));
@@ -677,8 +775,8 @@ describe('prepareBackupDatabase: untrusted (uploaded) databases', () => {
         registerSqlFunctions(db);
         runMigrations(db, older.path, { quiet: true });
         db.prepare(
-          `INSERT INTO users (id, email, display_name, role, auth_provider, created_at, updated_at)
-           VALUES ('a1', 'admin@example.test', 'Admin', 'admin', 'local', '2026-01-01', '2026-01-01')`,
+          `INSERT INTO users (id, email, display_name, role, auth_provider, password_hash, created_at, updated_at)
+           VALUES ('a1', 'admin@example.test', 'Admin', 'admin', 'local', '${VALID_SCRYPT_HASH}', '2026-01-01', '2026-01-01')`,
         ).run();
       });
       expect(
@@ -705,8 +803,8 @@ describe('prepareBackupDatabase: untrusted (uploaded) databases', () => {
         registerSqlFunctions(db);
         runMigrations(db, older.path, { quiet: true });
         db.prepare(
-          `INSERT INTO users (id, email, display_name, role, auth_provider, created_at, updated_at)
-           VALUES ('a1', 'admin@example.test', 'Admin', 'admin', 'local', '2026-01-01', '2026-01-01')`,
+          `INSERT INTO users (id, email, display_name, role, auth_provider, password_hash, created_at, updated_at)
+           VALUES ('a1', 'admin@example.test', 'Admin', 'admin', 'local', '${VALID_SCRYPT_HASH}', '2026-01-01', '2026-01-01')`,
         ).run();
         db.exec('CREATE TABLE extra_table (x TEXT)');
       });
@@ -719,77 +817,126 @@ describe('prepareBackupDatabase: untrusted (uploaded) databases', () => {
   });
 
   describe('a hostile definition is refused without being evaluated', () => {
-    /** How long one evaluation of the heavy expression takes here (the yardstick). */
-    function evaluationMs(): number {
-      const db = new BetterSqlite3(':memory:');
-      try {
-        const started = Date.now();
-        db.prepare('SELECT length(hex(zeroblob(100000000)))').get();
-        return Date.now() - started;
-      } finally {
-        db.close();
-      }
+    /**
+     * No clock: the definitions below RAISE an error as soon as SQLite evaluates them for the
+     * user whose name is TRIGGER. An evaluation would reach the caller as a wrapped SQLite
+     * error (an ArchiveRejection with a `cause`). A refusal by the schema comparison is a bare
+     * ArchiveRejection without a cause, so `cause === undefined` shows that the file was
+     * refused from its schema text alone, before anything ran.
+     */
+    const BOMB = `CASE WHEN display_name = 'TRIGGER' THEN abs(-9223372036854775808) ELSE 1 END`;
+
+    function armUser(file: string): void {
+      edit(file, (db) =>
+        db.prepare(`UPDATE users SET display_name = 'TRIGGER' WHERE id = 'u1'`).run(),
+      );
     }
-    const HEAVY = 'length(hex(zeroblob(100000000))) > 0';
 
-    it('a CHECK constraint that is expensive to evaluate', () => {
-      const yardstick = evaluationMs();
-      const file = freshCopy();
-      // Stored in the schema only: nothing evaluates it while the file is made
+    /** Rewrite the stored SQL of the users table, as a hostile file would. */
+    function forgeUsersSql(file: string, from: string, to: string): void {
       edit(file, (db) => {
         db.unsafeMode(true);
         db.pragma('writable_schema = ON');
-        db.prepare(`UPDATE sqlite_master SET sql = replace(sql, ?, ?) WHERE name = 'users'`).run(
-          "CHECK(role IN ('admin', 'member'))",
-          `CHECK(role IN ('admin', 'member') AND ${HEAVY})`,
-        );
+        const changed = db
+          .prepare(`UPDATE sqlite_master SET sql = replace(sql, ?, ?) WHERE name = 'users'`)
+          .run(from, to).changes;
         db.pragma('writable_schema = OFF');
+        expect(changed).toBe(1);
       });
+    }
 
-      const started = Date.now();
+    const refusedFromSchemaText = (file: string): void => {
       const r = rejection(() => prepareBackupDatabase(file, { untrusted: true }));
-      const elapsed = Date.now() - started;
-
       expect(r.reason).toBe('invalid');
-      // An evaluation (a CHECK runs for every row an UPDATE touches) would cost at least the
-      // yardstick; the refusal comes from comparing text, long before
-      expect(yardstick).toBeGreaterThan(50);
-      expect(elapsed).toBeLessThan(yardstick / 2);
+      expect(r.message).toBe('Backup database failed the integrity check');
+      // Guards: an evaluation that failed (or any other exception) being turned into a refusal
+      expect(r.cause).toBeUndefined();
+    };
+
+    it('a CHECK constraint (the bomb goes off on an UPDATE of the user)', () => {
+      const file = freshCopy();
+      armUser(file);
+      forgeUsersSql(
+        file,
+        "CHECK(role IN ('admin', 'member'))",
+        `CHECK(role IN ('admin', 'member') AND ${BOMB})`,
+      );
+
+      // Non-vacuous: evaluated (an UPDATE of a column the CHECK reads), the definition fails
+      const probe = new BetterSqlite3(file);
+      try {
+        expect(() => probe.prepare('UPDATE users SET display_name = display_name').run()).toThrow(
+          /overflow/i,
+        );
+      } finally {
+        probe.close();
+      }
+
+      refusedFromSchemaText(file);
     });
 
-    it('an expression index that is expensive to evaluate', () => {
-      const yardstick = evaluationMs();
+    it('an expression index (the bomb goes off on REINDEX)', () => {
       const file = freshCopy();
-      // Creating it evaluates the expression once per row (one user): that is the fixture's cost
-      edit(file, (db) => db.exec(`CREATE INDEX hostile_idx ON users ((${HEAVY}))`));
-
-      const started = Date.now();
-      const r = rejection(() => prepareBackupDatabase(file, { untrusted: true }));
-      const elapsed = Date.now() - started;
-
-      expect(r.reason).toBe('invalid');
-      // REINDEX would evaluate it again for every row
-      expect(elapsed).toBeLessThan(yardstick / 2);
-    });
-
-    it('a generated column that is expensive to evaluate', () => {
-      const yardstick = evaluationMs();
-      const file = freshCopy();
+      // Created while the user is harmless, then armed behind the index's back, so that only a
+      // REINDEX (or an UPDATE of the row) would evaluate it
+      edit(file, (db) => db.exec(`CREATE INDEX hostile_idx ON users ((${BOMB}))`));
+      const row = query<Record<string, unknown>>(
+        file,
+        `SELECT type, name, tbl_name, rootpage, sql FROM sqlite_master WHERE name = 'hostile_idx'`,
+      )[0]!;
       edit(file, (db) => {
         db.unsafeMode(true);
         db.pragma('writable_schema = ON');
-        db.prepare(`UPDATE sqlite_master SET sql = replace(sql, ?, ?) WHERE name = 'users'`).run(
-          'dav_token TEXT)',
-          `dav_token TEXT, hostile INT GENERATED ALWAYS AS (${HEAVY}) VIRTUAL)`,
-        );
-        db.pragma('writable_schema = OFF');
+        db.prepare(`DELETE FROM sqlite_master WHERE name = 'hostile_idx'`).run();
+      });
+      armUser(file);
+      edit(file, (db) => {
+        db.unsafeMode(true);
+        db.pragma('writable_schema = ON');
+        db.prepare(
+          `INSERT INTO sqlite_master (type, name, tbl_name, rootpage, sql) VALUES (?, ?, ?, ?, ?)`,
+        ).run(row.type, row.name, row.tbl_name, row.rootpage, row.sql);
       });
 
-      const started = Date.now();
-      const r = rejection(() => prepareBackupDatabase(file, { untrusted: true }));
+      // Non-vacuous: a REINDEX of the forged file raises
+      const probe = new BetterSqlite3(file);
+      try {
+        expect(() => probe.exec('REINDEX')).toThrow(/overflow/i);
+      } finally {
+        probe.close();
+      }
 
-      expect(['invalid', 'damaged']).toContain(r.reason);
-      expect(Date.now() - started).toBeLessThan(yardstick / 2);
+      refusedFromSchemaText(file);
+    });
+
+    it('a generated column (the bomb goes off on any read of the row)', () => {
+      const file = freshCopy();
+      armUser(file);
+      forgeUsersSql(
+        file,
+        'dav_token TEXT)',
+        `dav_token TEXT, hostile INT GENERATED ALWAYS AS (${BOMB}) VIRTUAL)`,
+      );
+
+      const probe = new BetterSqlite3(file);
+      try {
+        expect(() => probe.prepare('SELECT * FROM users').all()).toThrow(/overflow/i);
+      } finally {
+        probe.close();
+      }
+
+      refusedFromSchemaText(file);
+    });
+
+    it('a trigger whose body would raise (not even created, let alone fired)', () => {
+      const file = freshCopy();
+      armUser(file);
+      edit(file, (db) =>
+        db.exec(
+          `CREATE TRIGGER hostile_t AFTER UPDATE ON users BEGIN SELECT ${BOMB.replace('display_name', 'NEW.display_name')}; END`,
+        ),
+      );
+      refusedFromSchemaText(file);
     });
   });
 
@@ -802,8 +949,8 @@ describe('prepareBackupDatabase: untrusted (uploaded) databases', () => {
         runMigrations(db, undefined, { quiet: true, only: new Set(all.slice(0, count)) });
         if (withAdmin) {
           db.prepare(
-            `INSERT INTO users (id, email, display_name, role, auth_provider, created_at, updated_at)
-             VALUES ('a1', 'admin@example.test', 'Admin', 'admin', 'local', '2026-01-01', '2026-01-01')`,
+            `INSERT INTO users (id, email, display_name, role, auth_provider, password_hash, created_at, updated_at)
+             VALUES ('a1', 'admin@example.test', 'Admin', 'admin', 'local', '${VALID_SCRYPT_HASH}', '2026-01-01', '2026-01-01')`,
           ).run();
         }
       });
@@ -965,12 +1112,98 @@ describe('prepareBackupDatabase: untrusted (uploaded) databases', () => {
       expect(r.message).toBe(REFUSED);
     });
 
+    describe('a local admin needs a password hash that login accepts', () => {
+      const hash = (n: string, salt = 16, key = 64): string =>
+        `$scrypt$${n}$${Buffer.alloc(salt, 1).toString('base64')}$${Buffer.alloc(key, 2).toString('base64')}`;
+
+      it.each([
+        ['no hash at all', null],
+        ['an empty hash', ''],
+        ['garbage', 'not a hash'],
+        ['another algorithm', '$argon2id$v=19$m=65536,t=3,p=4$c29tZXNhbHQ$aGFzaA'],
+        ['too few parts', '$scrypt$n=131072,r=8,p=1$AAAA'],
+        ['absurd parameters (memory bomb)', hash('n=1073741824,r=8,p=1')],
+        ['absurd parameters (cost bomb)', hash('n=131072,r=1024,p=1024')],
+        ['parameters that are not ours', hash('n=1024,r=8,p=1')],
+        ['a salt of the wrong length', hash('n=131072,r=8,p=1', 15)],
+        ['a key of the wrong length', hash('n=131072,r=8,p=1', 16, 63)],
+        ['parameters without values', hash('n=,r=,p=')],
+      ])('does not count a local admin with %s', (_label, value) => {
+        const file = freshCopy();
+        edit(file, (db) => db.prepare(`UPDATE users SET password_hash = ?`).run(value));
+        const r = rejection(() => prepareBackupDatabase(file, { untrusted: true }));
+        expect(r.reason).toBe('invalid');
+        expect(r.message).toBe(REFUSED);
+      });
+
+      it.each([
+        ["today's parameters", hash('n=131072,r=8,p=1')],
+        ['the older parameters of stored hashes', hash('n=16384,r=8,p=1')],
+      ])('counts a local admin with a well-formed hash with %s', (_label, value) => {
+        const file = freshCopy();
+        edit(file, (db) => db.prepare(`UPDATE users SET password_hash = ?`).run(value));
+        expect(() => prepareBackupDatabase(file, { untrusted: true })).not.toThrow();
+      });
+
+      it('counts the one admin with a usable hash among admins without one', () => {
+        const file = freshCopy();
+        edit(file, (db) =>
+          db.exec(
+            `INSERT INTO users (id, email, display_name, role, auth_provider, created_at, updated_at)
+             VALUES ('x1', 'nohash@example.test', 'NoHash', 'admin', 'local', '2026-01-01', '2026-01-01')`,
+          ),
+        );
+        expect(() => prepareBackupDatabase(file, { untrusted: true })).not.toThrow();
+      });
+    });
+
+    describe('an OIDC admin', () => {
+      const asOidc = (file: string, subject: string | null): void =>
+        edit(file, (db) =>
+          db
+            .prepare(
+              `UPDATE users SET auth_provider = 'oidc', password_hash = NULL, oidc_subject = ?`,
+            )
+            .run(subject),
+        );
+
+      it('counts with a subject and without a password hash', () => {
+        const file = freshCopy();
+        asOidc(file, 'subject-123');
+        expect(() => prepareBackupDatabase(file, { untrusted: true })).not.toThrow();
+      });
+
+      it('counts without a subject (the owner may link the account after moving hosts)', () => {
+        const file = freshCopy();
+        asOidc(file, null);
+        expect(() => prepareBackupDatabase(file, { untrusted: true })).not.toThrow();
+      });
+
+      it('does not count when deactivated', () => {
+        const file = freshCopy();
+        asOidc(file, 'subject-123');
+        edit(file, (db) => db.exec(`UPDATE users SET deactivated_at = '2026-02-01T00:00:00.000Z'`));
+        expect(rejection(() => prepareBackupDatabase(file, { untrusted: true })).reason).toBe(
+          'invalid',
+        );
+      });
+
+      it('does not count as an admin when it is only a member', () => {
+        const file = freshCopy();
+        asOidc(file, 'subject-123');
+        edit(file, (db) => db.exec(`UPDATE users SET role = 'member'`));
+        expect(rejection(() => prepareBackupDatabase(file, { untrusted: true })).reason).toBe(
+          'invalid',
+        );
+      });
+    });
+
     it('accepts one active admin, with members and a deactivated admin around', () => {
       const file = freshCopy();
       setUsers(
         file,
-        `INSERT INTO users (id, email, display_name, role, auth_provider, created_at, updated_at, deactivated_at)
-         VALUES ('d1', 'old@example.test', 'Old', 'admin', 'local', '2026-01-01', '2026-01-01', '2026-02-01');
+        `INSERT INTO users (id, email, display_name, role, auth_provider, password_hash, created_at, updated_at, deactivated_at)
+         VALUES ('d1', 'old@example.test', 'Old', 'admin', 'local', '${VALID_SCRYPT_HASH}', '2026-01-01', '2026-01-01', '2026-02-01');
          INSERT INTO users (id, email, display_name, role, auth_provider, created_at, updated_at)
          VALUES ('m1', 'member@example.test', 'M', 'member', 'local', '2026-01-01', '2026-01-01')`,
       );

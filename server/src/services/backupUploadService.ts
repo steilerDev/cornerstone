@@ -258,7 +258,7 @@ export async function receiveBackupUpload(
         if (entryCount > limits.maxEntries) {
           throw new ArchiveRejection('invalid', 'Backup archive has too many entries');
         }
-        const info = check(entry.path, entry.type);
+        const info = check(entry.path, entry.type, entry.linkpath);
         sawEntry = true;
         if (info.depth !== 2 || info.isDirectory) {
           entry.resume();

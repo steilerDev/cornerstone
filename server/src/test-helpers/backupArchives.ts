@@ -15,6 +15,9 @@ import BetterSqlite3 from 'better-sqlite3';
 import { runMigrations } from '../db/migrate.js';
 import { registerSqlFunctions } from '../db/sqlFunctions.js';
 
+/** A well-formed stored password hash (never verifiable): what login accepts the shape of. */
+export const VALID_SCRYPT_HASH = `$scrypt$n=131072,r=8,p=1$${Buffer.alloc(16, 1).toString('base64')}$${Buffer.alloc(64, 2).toString('base64')}`;
+
 export const PHOTO_ID = '123e4567-e89b-42d3-a456-426614174000';
 export const SNAPSHOT_NAME = 'cornerstone-backup-2026-03-22T020000Z.db';
 export const MANIFEST_NAME = 'cornerstone-backup-manifest.json';
@@ -26,6 +29,8 @@ export interface RawEntry {
   type?: string;
   data?: Buffer | string;
   linkname?: string;
+  /** Extended (PAX) header records for this entry, e.g. { path, linkpath } */
+  pax?: Record<string, string>;
 }
 
 function octal(value: number, length: number): string {
@@ -35,7 +40,23 @@ function octal(value: number, length: number): string {
 /** A ustar archive with exactly the given entries. */
 export function tarBytes(entries: RawEntry[]): Buffer {
   const blocks: Buffer[] = [];
+  const expanded: RawEntry[] = [];
   for (const entry of entries) {
+    if (entry.pax) {
+      // A PAX record is "<length> <key>=<value>\n", the length counting itself
+      const records = Object.entries(entry.pax).map(([key, value]) => {
+        const body = ` ${key}=${value}\n`;
+        let length = Buffer.byteLength(body) + 1;
+        while (String(length).length + Buffer.byteLength(body) !== length) {
+          length = String(length).length + Buffer.byteLength(body);
+        }
+        return `${length}${body}`;
+      });
+      expanded.push({ name: 'PaxHeader/x', type: 'x', data: records.join('') });
+    }
+    expanded.push(entry);
+  }
+  for (const entry of expanded) {
     const data =
       entry.data === undefined
         ? Buffer.alloc(0)
@@ -81,9 +102,9 @@ export function migratedDatabase(edit?: (db: BetterSqlite3.Database) => void): B
         registerSqlFunctions(db);
         runMigrations(db, undefined, { quiet: true });
         db.prepare(
-          `INSERT INTO users (id, email, display_name, role, auth_provider, created_at, updated_at, dav_token)
-           VALUES ('u1', 'admin@example.test', 'Admin', 'admin', 'local', '2026-01-01', '2026-01-01', 'dav-secret')`,
-        ).run();
+          `INSERT INTO users (id, email, display_name, role, auth_provider, password_hash, created_at, updated_at, dav_token)
+           VALUES ('u1', 'admin@example.test', 'Admin', 'admin', 'local', ?, '2026-01-01', '2026-01-01', 'dav-secret')`,
+        ).run(VALID_SCRYPT_HASH);
         db.prepare(
           `INSERT INTO sessions (id, user_id, expires_at, created_at)
            VALUES ('session-from-archive-1', 'u1', '2099-01-01', '2026-01-01')`,

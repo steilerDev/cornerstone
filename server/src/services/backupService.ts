@@ -469,6 +469,8 @@ export const PER_ENTRY_OVERHEAD_BYTES = 4096; // filesystem block per file/dir
 export const restoreLimits = {
   maxEntries: RESTORE_MAX_ENTRIES,
   freeSpaceMarginBytes: RESTORE_FREE_SPACE_MARGIN_BYTES,
+  /** Reading or extracting an archive that makes no progress for this long is failed */
+  stallTimeoutMs: 120_000,
 };
 
 /**
@@ -480,7 +482,35 @@ async function runTarParser(parser: tar.Parser, file: string): Promise<void> {
     // Opened without following links (checked again here: the file may change after beginRestore)
     fs.open(file, fsConstants.O_RDONLY | fsConstants.O_NOFOLLOW).then((handle) => {
       const stream = handle.createReadStream();
+      // Progress is bytes read from the archive or an entry reached: a slow disk with a large
+      // backup keeps going, while an extraction that waits for ever (nothing is read any more
+      // because the parser is stuck) is failed before anything is swapped
+      let lastProgress = Date.now();
+      const stallMs = restoreLimits.stallTimeoutMs;
+      const watchdog = setInterval(
+        () => {
+          if (Date.now() - lastProgress > stallMs) {
+            try {
+              (parser as unknown as { abort?: (e: Error) => void }).abort?.(
+                new Error('Backup archive extraction made no progress'),
+              );
+            } catch {
+              // Failing below is what matters
+            }
+            fail(new Error('Backup archive extraction made no progress'));
+          }
+        },
+        Math.max(10, Math.min(1000, Math.floor(stallMs / 4))),
+      );
+      watchdog.unref();
+      stream.on('data', () => {
+        lastProgress = Date.now();
+      });
+      parser.on('entry', () => {
+        lastProgress = Date.now();
+      });
       const fail = (e: unknown): void => {
+        clearInterval(watchdog);
         stream.destroy();
         reject(e);
       };
@@ -488,7 +518,10 @@ async function runTarParser(parser: tar.Parser, file: string): Promise<void> {
       // would end the process
       parser.on('error', fail);
       stream.on('error', fail);
-      parser.once(parser instanceof tar.Unpack ? 'close' : 'end', () => resolve());
+      parser.once(parser instanceof tar.Unpack ? 'close' : 'end', () => {
+        clearInterval(watchdog);
+        resolve();
+      });
       stream.pipe(parser as unknown as NodeJS.WritableStream);
     }, reject);
   });
@@ -509,7 +542,7 @@ async function preflightArchive(backupPath: string, dataDir: string): Promise<vo
       count += 1;
       bytes += entry.size ?? 0;
       try {
-        check(entry.path, entry.type);
+        check(entry.path, entry.type, entry.linkpath);
       } catch (e) {
         rejected ??= e;
       }
@@ -572,7 +605,7 @@ async function extractToStaging(backupPath: string, staging: string): Promise<vo
       const type = (entry as { type?: string }).type;
       let info;
       try {
-        info = check(p, type);
+        info = check(p, type, (entry as { linkpath?: string }).linkpath);
       } catch {
         layoutError = true;
         skipped.add(entry);

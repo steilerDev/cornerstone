@@ -122,15 +122,21 @@ export interface CheckedEntry {
 export function createEntryChecker(): (
   entryPath: string,
   type: string | undefined,
+  linkpath?: string,
 ) => CheckedEntry {
   let root: string | undefined;
-  return (entryPath, type) => {
+  return (entryPath, type, linkpath) => {
     if (
       type === undefined ||
       !ALLOWED_ENTRY_TYPES.has(type) ||
+      // A file or directory with a link target is no genuine entry (node-tar may wait for the
+      // link's target for ever); the values are the ones after extended headers were applied
+      (linkpath !== undefined && linkpath !== '') ||
       entryPath.startsWith('/') ||
       entryPath.includes('\\') ||
-      entryPath.includes('\0')
+      // Control characters (newline, NUL, escape, DEL) have no place in a path of ours
+      // eslint-disable-next-line no-control-regex
+      /[\x00-\x1f\x7f]/.test(entryPath)
     ) {
       throw new ArchiveRejection('invalid', 'Backup archive entry is not allowed');
     }

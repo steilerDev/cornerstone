@@ -103,7 +103,7 @@ const dirListing = (): string[] => readdirSync(backupDir).sort();
 /** Refusal with the exact code and status; nothing left behind; the next upload works at once. */
 async function expectRefusal(
   body: Buffer,
-  code: string,
+  code: string | string[],
   status = 400,
   options: Partial<Parameters<typeof send>[1]> = {},
 ): Promise<Awaited<ReturnType<typeof send>>> {
@@ -111,7 +111,8 @@ async function expectRefusal(
   const result = await send(server.port, { body, ...options });
   expect(result.error).toBeUndefined();
   expect(result.status).toBe(status);
-  expect(result.body?.code).toBe(code);
+  if (Array.isArray(code)) expect(code).toContain(result.body?.code);
+  else expect(result.body?.code).toBe(code);
   await waitFor(() => !isUploadInProgress());
   // Guards: a leftover temporary directory, a published file, or a leaked lock
   expect(dirListing()).toEqual(before);
@@ -356,6 +357,61 @@ describe('refusals that are not a Cornerstone backup (BACKUP_INVALID)', () => {
   ])('%s (refused, never skipped)', async (_label, entry) => {
     const body = gzip(tarBytes(backupEntries({ extra: [entry] })));
     await expectRefusal(body, 'BACKUP_INVALID');
+  });
+
+  describe('a link target and control characters in the scan (T1)', () => {
+    const entry = (e: Record<string, unknown>) =>
+      gzip(tarBytes(backupEntries({ extra: [e as never] })));
+
+    it.each([
+      // Strict tar refuses this by itself ("linkpath forbidden"), after the first valid entries
+      [
+        'a file with a link target in its header',
+        { name: 'data/photos/a.jpg', data: 'x', linkname: 'data/elsewhere' },
+      ],
+      [
+        'a file with a link target from a PAX header',
+        { name: 'data/photos/a.jpg', data: 'x', pax: { linkpath: 'data/elsewhere' } },
+      ],
+      ['a path with a newline', { name: 'data/photos/a\nb.jpg', data: 'x' }],
+      ['a path with an escape character', { name: 'data/photos/a\x1bb.jpg', data: 'x' }],
+      ['a path with a carriage return', { name: 'data/photos/a\rb.jpg', data: 'x' }],
+      [
+        'a path with an escape character from a PAX header',
+        { name: 'data/photos/ok.jpg', data: 'x', pax: { path: 'data/photos/a\x1bb.jpg' } },
+      ],
+      [
+        'a directory with a link target',
+        { name: 'data/photos/', type: '5', linkname: 'data/elsewhere' },
+      ],
+    ])('refuses %s', async (_label, e) => {
+      // BACKUP_DAMAGED when strict tar stops the stream itself; never accepted
+      await expectRefusal(entry(e), ['BACKUP_INVALID', 'BACKUP_DAMAGED']);
+    });
+
+    it('refuses a PAX link target and a PAX path with a control character as invalid, by our own check', async () => {
+      await expectRefusal(
+        entry({ name: 'data/photos/a.jpg', data: 'x', pax: { linkpath: 'data/elsewhere' } }),
+        'BACKUP_INVALID',
+      );
+      await expectRefusal(
+        entry({ name: 'data/photos/ok.jpg', data: 'x', pax: { path: 'data/photos/a\x1bb.jpg' } }),
+        'BACKUP_INVALID',
+      );
+    });
+
+    it('still accepts a genuine archive with a long path from a PAX header', async () => {
+      const longName = `data/photos/${'a'.repeat(150)}.jpg`;
+      const body = entry({ name: 'data/photos/short.jpg', data: 'x', pax: { path: longName } });
+      const result = await send(server.port, { body });
+      expect(result.status).toBe(201);
+    });
+
+    it('still accepts a genuine archive with spaces and unicode in a name', async () => {
+      const body = entry({ name: 'data/photos/Küche final (1).jpg', data: 'x' });
+      const result = await send(server.port, { body });
+      expect(result.status).toBe(201);
+    });
   });
 
   it('a manifest that is not JSON', async () => {
