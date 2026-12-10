@@ -31,6 +31,8 @@ export interface RawEntry {
   linkname?: string;
   /** Extended (PAX) header records for this entry, e.g. { path, linkpath } */
   pax?: Record<string, string>;
+  /** Global extended header records, written before this entry and valid for all after it */
+  globalPax?: Record<string, string>;
 }
 
 function octal(value: number, length: number): string {
@@ -41,18 +43,24 @@ function octal(value: number, length: number): string {
 export function tarBytes(entries: RawEntry[]): Buffer {
   const blocks: Buffer[] = [];
   const expanded: RawEntry[] = [];
-  for (const entry of entries) {
-    if (entry.pax) {
-      // A PAX record is "<length> <key>=<value>\n", the length counting itself
-      const records = Object.entries(entry.pax).map(([key, value]) => {
+  // A PAX record is "<length> <key>=<value>\n", the length counting itself
+  const records = (fields: Record<string, string>): string =>
+    Object.entries(fields)
+      .map(([key, value]) => {
         const body = ` ${key}=${value}\n`;
         let length = Buffer.byteLength(body) + 1;
         while (String(length).length + Buffer.byteLength(body) !== length) {
           length = String(length).length + Buffer.byteLength(body);
         }
         return `${length}${body}`;
-      });
-      expanded.push({ name: 'PaxHeader/x', type: 'x', data: records.join('') });
+      })
+      .join('');
+  for (const entry of entries) {
+    if (entry.globalPax) {
+      expanded.push({ name: 'GlobalHead/g', type: 'g', data: records(entry.globalPax) });
+    }
+    if (entry.pax) {
+      expanded.push({ name: 'PaxHeader/x', type: 'x', data: records(entry.pax) });
     }
     expanded.push(entry);
   }
