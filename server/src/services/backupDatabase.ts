@@ -273,8 +273,8 @@ function prepareUntrusted(db: Database.Database): void {
     assertSchemaMatches(db, full);
     // 7-8. Data the app trusts, credentials, counts
     checkPhotoRows(db);
-    // Without an administrator who can sign in, the set-up page would be open to the first
-    // visitor after the restore
+    // Without an administrator who can sign in, nobody could manage the instance after the
+    // restore (and with no users at all, the set-up page would be open)
     if (!hasUsableAdmin(db)) {
       throw new ArchiveRejection('invalid', INTEGRITY);
     }
