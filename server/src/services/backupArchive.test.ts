@@ -3,9 +3,13 @@
  */
 
 import { describe, it, expect } from '@jest/globals';
+import * as tar from 'tar';
+import { tarBytes } from '../test-helpers/backupArchives.js';
+import type { RawEntry } from '../test-helpers/backupArchives.js';
 import {
   ArchiveRejection,
   createEntryChecker,
+  entryLinkTarget,
   formatArchiveTimestamp,
   isDiskFullError,
   localBackupName,
@@ -342,4 +346,124 @@ describe('isDiskFullError', () => {
       expect(isDiskFullError(other)).toBe(false);
     }
   });
+});
+
+describe('entryLinkTarget', () => {
+  it('returns undefined for an entry without any link target', () => {
+    expect(entryLinkTarget({})).toBeUndefined();
+    expect(entryLinkTarget({ header: {}, extended: {}, globalExtended: {} })).toBeUndefined();
+  });
+
+  it.each([
+    ['an empty linkpath', { linkpath: '' }],
+    [
+      'empty header, extended and global link targets',
+      {
+        header: { linkpath: '' },
+        extended: { linkpath: '' },
+        globalExtended: { linkpath: '' },
+      },
+    ],
+  ])('returns undefined for %s', (_label, entry) => {
+    expect(entryLinkTarget(entry)).toBeUndefined();
+  });
+
+  it.each([
+    ['entry.linkpath', { linkpath: 'a/target' }, 'a/target'],
+    ['the header field', { header: { linkpath: 'b/target' } }, 'b/target'],
+    ['an extended (PAX) header', { extended: { linkpath: 'c/target' } }, 'c/target'],
+    ['a global header', { globalExtended: { linkpath: 'd/target' } }, 'd/target'],
+  ])('finds a link target in %s', (_label, entry, expected) => {
+    expect(entryLinkTarget(entry)).toBe(expected);
+  });
+
+  it('prefers entry.linkpath, then the header, the extended header and the global header', () => {
+    const all = {
+      linkpath: 'one',
+      header: { linkpath: 'two' },
+      extended: { linkpath: 'three' },
+      globalExtended: { linkpath: 'four' },
+    };
+    expect(entryLinkTarget(all)).toBe('one');
+    expect(entryLinkTarget({ ...all, linkpath: undefined })).toBe('two');
+    expect(entryLinkTarget({ ...all, linkpath: undefined, header: {} })).toBe('three');
+    expect(entryLinkTarget({ ...all, linkpath: undefined, header: {}, extended: {} })).toBe('four');
+  });
+
+  it('feeds the entry check: any target on a file or a directory is refused', () => {
+    for (const type of ['File', 'Directory']) {
+      for (const entry of [
+        { linkpath: 'x' },
+        { header: { linkpath: 'x' } },
+        { extended: { linkpath: 'x' } },
+        { globalExtended: { linkpath: 'x' } },
+      ]) {
+        const check = createEntryChecker();
+        check('data/', 'Directory');
+        expect(() => check('data/f', type, entryLinkTarget(entry))).toThrow(ArchiveRejection);
+      }
+      const check = createEntryChecker();
+      check('data/', 'Directory');
+      expect(check('data/f', type, entryLinkTarget({})).depth).toBe(2);
+    }
+  });
+
+  /** What node-tar 8 itself reports for hand-written archives: the shape entryLinkTarget reads. */
+  async function targetsOf(entries: RawEntry[]): Promise<Array<string | undefined>> {
+    // node-tar 8's parser is a state machine: give it the bytes, then ask for events
+    const parser = new tar.Parser({ strict: false });
+    const targets: Array<string | undefined> = [];
+    parser.push(tarBytes(entries));
+    parser.end();
+    for (let event = parser.next(); event; event = parser.next()) {
+      if (event.type === 'entry') targets.push(entryLinkTarget(event.entry));
+    }
+    return targets;
+  }
+
+  it('sees no target on a plain file and a plain directory read by node-tar', async () => {
+    expect(
+      await targetsOf([
+        { name: 'data/', type: '5' },
+        { name: 'data/a.txt', data: 'x' },
+      ]),
+    ).toEqual([undefined, undefined]);
+  });
+
+  it.each([
+    ['a file', { name: 'data/f', data: 'x' }],
+    ['a directory', { name: 'data/d/', type: '5' }],
+  ])('sees a target from the header field on %s read by node-tar', async (_label, entry) => {
+    const targets = await targetsOf([
+      { name: 'data/', type: '5' },
+      { ...entry, linkname: 'somewhere/else' },
+    ]);
+    expect(targets.slice(1).filter(Boolean)).toEqual(['somewhere/else']);
+  });
+
+  it.each([
+    ['a file', { name: 'data/f', data: 'x' }],
+    ['a directory', { name: 'data/d/', type: '5' }],
+  ])('sees a target from a PAX header on %s read by node-tar', async (_label, entry) => {
+    const targets = await targetsOf([
+      { name: 'data/', type: '5' },
+      { ...entry, pax: { linkpath: 'somewhere/else' } },
+    ]);
+    expect(targets[1]).toBe('somewhere/else');
+    expect(targets[0]).toBeUndefined();
+  });
+
+  it.each([
+    ['a file', { name: 'data/f', data: 'x' }],
+    ['a directory', { name: 'data/d/', type: '5' }],
+  ])(
+    'node-tar 8 refuses a link target in a global header before %s is seen (defence in depth)',
+    async (_label, entry) => {
+      // The global branch of entryLinkTarget is then not reachable through node-tar 8 itself;
+      // it stays for other readers of the same entries. The service sees the parser's error.
+      await expect(
+        targetsOf([{ name: 'data/', type: '5', globalPax: { linkpath: 'somewhere/else' } }, entry]),
+      ).rejects.toThrow(/global PAX header/);
+    },
+  );
 });

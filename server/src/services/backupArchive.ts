@@ -114,6 +114,26 @@ export interface CheckedEntry {
 }
 
 /**
+ * The link target an entry carries anywhere, as a string: the field node-tar exposes (only set
+ * for links), the one in the header block and the ones of extended (PAX) headers. node-tar 8
+ * ignores a link target on a file or a directory, other programs may not; we refuse it.
+ */
+export function entryLinkTarget(entry: {
+  linkpath?: string;
+  header?: { linkpath?: string };
+  extended?: { linkpath?: string };
+  globalExtended?: { linkpath?: string };
+}): string | undefined {
+  return (
+    entry.linkpath ||
+    entry.header?.linkpath ||
+    entry.extended?.linkpath ||
+    entry.globalExtended?.linkpath ||
+    undefined
+  );
+}
+
+/**
  * Create a stateful entry check: one common root directory, only regular files and
  * directories, no absolute path, backslash, NUL, or empty, `.` or `..` segment.
  * Throws `ArchiveRejection('invalid')` for anything else; entries are refused, never skipped.

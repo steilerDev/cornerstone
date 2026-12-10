@@ -24,6 +24,7 @@ import type { FileHandle } from 'node:fs/promises';
 import type { IncomingMessage } from 'node:http';
 import zlib from 'node:zlib';
 import * as tar from 'tar';
+import type { EntryData } from 'tar';
 import type { BackupMeta } from '@cornerstone/shared';
 import type { AppConfig } from '../plugins/config.js';
 import {
@@ -39,6 +40,7 @@ import {
 import {
   ArchiveRejection,
   createEntryChecker,
+  entryLinkTarget,
   isDiskFullError,
   newestSnapshot,
   parseArchiveName,
@@ -252,97 +254,119 @@ export async function receiveBackupUpload(
     const writeDone: Promise<void>[] = [];
     const check = createEntryChecker();
 
-    const onEntry = (entry: tar.ReadEntry): void => {
-      try {
-        entryCount += 1;
-        if (entryCount > limits.maxEntries) {
-          throw new ArchiveRejection('invalid', 'Backup archive has too many entries');
-        }
-        const info = check(entry.path, entry.type, entry.linkpath);
-        sawEntry = true;
-        if (info.depth !== 2 || info.isDirectory) {
-          entry.resume();
-          return;
-        }
-        const isManifest = info.name === BACKUP_MANIFEST_FILE;
-        const isSnapshot = BACKUP_SNAPSHOT_PATTERN.test(info.name);
-        if (!isManifest && !isSnapshot) {
-          entry.resume();
-          return;
-        }
-        // Counted before any stream exists: a million empty snapshot entries must cost nothing
-        if (
-          isSnapshot &&
-          snapshotFiles.size >= limits.maxSnapshotEntries &&
-          !seenTopLevel.has(info.name)
-        ) {
-          throw new ArchiveRejection('invalid', 'Backup archive has too many database entries');
-        }
-        if (seenTopLevel.has(info.name)) {
-          throw new ArchiveRejection('invalid', 'Backup archive has duplicate entries');
-        }
-        seenTopLevel.add(info.name);
+    /** Where the body of the current entry goes; null for an entry that is only skipped. */
+    interface BodySink {
+      write: (data: Uint8Array) => void;
+      end: () => void;
+    }
 
-        if (isManifest) {
-          if (entry.size > limits.maxManifestBytes) {
-            throw new ArchiveRejection('invalid', 'Backup manifest is too large');
-          }
-          const chunks: Buffer[] = [];
-          entry.on('data', (c: Buffer) => chunks.push(c));
-          entry.on('end', () => {
+    const onEntry = (entry: EntryData): BodySink | null => {
+      entryCount += 1;
+      if (entryCount > limits.maxEntries) {
+        throw new ArchiveRejection('invalid', 'Backup archive has too many entries');
+      }
+      // Unknown entry types are skipped by node-tar without any other signal: refuse
+      if (entry.ignore) {
+        throw new ArchiveRejection('invalid', 'Backup archive entry type is not supported');
+      }
+      const info = check(entry.path, entry.type, entryLinkTarget(entry));
+      sawEntry = true;
+      if (info.depth !== 2 || info.isDirectory) return null;
+      const isManifest = info.name === BACKUP_MANIFEST_FILE;
+      const isSnapshot = BACKUP_SNAPSHOT_PATTERN.test(info.name);
+      if (!isManifest && !isSnapshot) return null;
+      // Counted before any stream exists: a million empty snapshot entries must cost nothing
+      if (
+        isSnapshot &&
+        snapshotFiles.size >= limits.maxSnapshotEntries &&
+        !seenTopLevel.has(info.name)
+      ) {
+        throw new ArchiveRejection('invalid', 'Backup archive has too many database entries');
+      }
+      if (seenTopLevel.has(info.name)) {
+        throw new ArchiveRejection('invalid', 'Backup archive has duplicate entries');
+      }
+      seenTopLevel.add(info.name);
+
+      if (isManifest) {
+        if (entry.size > limits.maxManifestBytes) {
+          throw new ArchiveRejection('invalid', 'Backup manifest is too large');
+        }
+        const chunks: Buffer[] = [];
+        return {
+          // A body part is a view into the input: copy what is kept
+          write: (data) => void chunks.push(Buffer.from(data)),
+          end: () => {
             manifestText = Buffer.concat(chunks).toString('utf-8');
-          });
-          return;
-        }
-
-        databaseBytes += entry.size;
-        if (databaseBytes > limits.maxDatabaseBytes) {
-          throw new ArchiveRejection('invalid', 'Backup database is too large');
-        }
-        // The declared size must fit as well; the periodic check only sees what is written
-        void freeBytes(config.backupDir).then(
-          (free) => {
-            if (free < limits.freeSpaceReserveBytes + entry.size) {
-              setError(new BackupUploadNoSpaceError());
-            }
           },
-          () => {},
-        );
-        if (entry.size === 0) {
-          // An empty database is no database: remember the name, create nothing
-          snapshotFiles.set(info.name, null);
-          entry.resume();
-          return;
-        }
-        const file = path.join(tmpDir!, `snapshot-${snapshotFiles.size}.db`);
-        snapshotFiles.set(info.name, file);
-        const out = createWriteStream(file, { flags: 'wx', mode: 0o600 });
-        openWrites.add(out);
-        out.once('close', () => openWrites.delete(out));
-        out.on('error', setError);
-        writeDone.push(
-          new Promise<void>((resolve) => {
-            out.on('close', resolve);
-          }),
-        );
-        entry.on('data', (c: Buffer) => {
-          if (!out.write(c)) {
-            entry.pause();
-            out.once('drain', () => entry.resume());
+        };
+      }
+
+      databaseBytes += entry.size;
+      if (databaseBytes > limits.maxDatabaseBytes) {
+        throw new ArchiveRejection('invalid', 'Backup database is too large');
+      }
+      // The declared size must fit as well; the periodic check only sees what is written
+      void freeBytes(config.backupDir).then(
+        (free) => {
+          if (free < limits.freeSpaceReserveBytes + entry.size) {
+            setError(new BackupUploadNoSpaceError());
           }
-        });
-        entry.on('end', () => out.end());
-      } catch (e) {
-        setError(e);
-        entry.resume();
+        },
+        () => {},
+      );
+      if (entry.size === 0) {
+        // An empty database is no database: remember the name, create nothing
+        snapshotFiles.set(info.name, null);
+        return null;
+      }
+      const file = path.join(tmpDir!, `snapshot-${snapshotFiles.size}.db`);
+      snapshotFiles.set(info.name, file);
+      const out = createWriteStream(file, { flags: 'wx', mode: 0o600 });
+      openWrites.add(out);
+      out.once('close', () => openWrites.delete(out));
+      out.on('error', setError);
+      writeDone.push(
+        new Promise<void>((resolve) => {
+          out.on('close', resolve);
+        }),
+      );
+      return {
+        write: (data) => {
+          if (!out.write(data)) {
+            gunzip.pause();
+            out.once('drain', () => gunzip.resume());
+          }
+        },
+        end: () => void out.end(),
+      };
+    };
+
+    // The parser is a state machine that does not read or decompress: it gets what comes out
+    // of gunzip and is asked for events until it needs more
+    let sink: BodySink | null = null;
+    let parserDone: () => void = () => {};
+    const parserEnded = new Promise<void>((resolve) => {
+      parserDone = resolve;
+    });
+    const drainParser = (): void => {
+      for (let event = parser.next(); event; event = parser.next()) {
+        switch (event.type) {
+          case 'entry':
+            sink = onEntry(event.entry);
+            break;
+          case 'body':
+            sink?.write(event.data);
+            break;
+          case 'entryEnd':
+            sink?.end();
+            sink = null;
+            break;
+          default:
+            parserDone();
+        }
       }
     };
-    parser.on('entry', onEntry);
-    // Unknown and sparse entry types are skipped by node-tar without any other signal: refuse
-    parser.on('ignoredEntry', () =>
-      setError(new ArchiveRejection('invalid', 'Backup archive entry type is not supported')),
-    );
-    parser.on('error', setError);
     gunzip.on('error', setError);
 
     // gunzip -> parser, counting what comes out against the ratio limit
@@ -361,9 +385,11 @@ export async function receiveBackupUpload(
       }
     };
     const feedParser = (buf: Buffer): void => {
-      if (!parser.write(buf)) {
-        gunzip.pause();
-        parser.once('drain', () => gunzip.resume());
+      try {
+        parser.push(buf);
+        drainParser();
+      } catch (e) {
+        setError(e);
       }
     };
     gunzip.on('data', (buf: Buffer) => {
@@ -395,9 +421,13 @@ export async function receiveBackupUpload(
       if (firstError !== undefined) return;
       // Fewer than 4 bytes came out: not a tar file, but let the parser say so
       if (!headChecked && headLength > 0) feedParser(Buffer.concat(head));
-      parser.end();
+      try {
+        parser.end();
+        drainParser();
+      } catch (e) {
+        setError(e);
+      }
     });
-    const parserEnded = new Promise<void>((resolve) => parser.once('end', () => resolve()));
 
     // Idle timeout: a stalled client must not hold the lock
     req.setTimeout(limits.idleTimeoutMs, () => req.destroy());
@@ -562,10 +592,6 @@ export async function receiveBackupUpload(
     // 12. Nothing stays behind
     if (rateTimer) clearInterval(rateTimer);
     gunzip.destroy();
-    // A damaged archive can raise more errors after this point; an error without a listener
-    // would end the process
-    parser.removeAllListeners();
-    parser.on('error', () => {});
     // Let every snapshot file settle (closed) before the directory goes, so a late open
     // cannot create a file after the removal started
     await Promise.all(

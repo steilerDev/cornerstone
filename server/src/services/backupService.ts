@@ -8,7 +8,9 @@
  */
 
 import path from 'node:path';
-import { constants as fsConstants, promises as fs } from 'node:fs';
+import { constants as fsConstants, promises as fs, type ReadStream } from 'node:fs';
+import { Readable } from 'node:stream';
+import zlib from 'node:zlib';
 import type { FileHandle } from 'node:fs/promises';
 import * as tar from 'tar';
 import cron, { type ScheduledTask } from 'node-cron';
@@ -26,6 +28,7 @@ import {
 import {
   ArchiveRejection,
   createEntryChecker,
+  entryLinkTarget,
   isDiskFullError,
   localBackupName,
   newestSnapshot,
@@ -474,61 +477,87 @@ export const restoreLimits = {
 };
 
 /**
- * Feed a tar file to a parser (or an unpacker) and settle once it has finished. Used instead of
- * `tar.list`/`tar.extract` so the caller can listen for `ignoredEntry`.
+ * Open a backup file for reading without following links (checked again here: the file may
+ * change after `beginRestore`). The stream closes the handle when it ends or is destroyed.
  */
-async function runTarParser(parser: tar.Parser, file: string): Promise<void> {
-  await new Promise<void>((resolve, reject) => {
-    // Opened without following links (checked again here: the file may change after beginRestore)
-    fs.open(file, fsConstants.O_RDONLY | fsConstants.O_NOFOLLOW).then((handle) => {
-      const stream = handle.createReadStream();
-      // Progress is bytes read from the archive or an entry reached: a slow disk with a large
-      // backup keeps going, while an extraction that waits for ever (nothing is read any more
-      // because the parser is stuck) is failed before anything is swapped
-      let lastProgress = Date.now();
-      const stallMs = restoreLimits.stallTimeoutMs;
-      const watchdog = setInterval(
-        () => {
-          if (Date.now() - lastProgress > stallMs) {
-            try {
-              (parser as unknown as { abort?: (e: Error) => void }).abort?.(
-                new Error('Backup archive extraction made no progress'),
-              );
-            } catch {
-              // Failing below is what matters
-            }
-            fail(new Error('Backup archive extraction made no progress'));
-          }
-        },
-        Math.max(10, Math.min(1000, Math.floor(stallMs / 4))),
-      );
-      watchdog.unref();
-      stream.on('data', () => {
-        lastProgress = Date.now();
-      });
-      parser.on('entry', () => {
-        lastProgress = Date.now();
-      });
-      const fail = (e: unknown): void => {
-        clearInterval(watchdog);
-        stream.destroy();
-        reject(e);
-      };
-      // Stays attached: a damaged archive raises several errors, and one without a listener
-      // would end the process
-      parser.on('error', fail);
-      stream.on('error', fail);
-      parser.once(parser instanceof tar.Unpack ? 'close' : 'end', () => {
-        clearInterval(watchdog);
-        resolve();
-      });
-      stream.pipe(parser as unknown as NodeJS.WritableStream);
-    }, reject);
-  });
+async function openArchiveStream(file: string): Promise<ReadStream> {
+  const handle = await fs.open(file, fsConstants.O_RDONLY | fsConstants.O_NOFOLLOW);
+  return handle.createReadStream();
 }
 
 /**
- * List the archive (nothing is written) and reject it when the entry count is excessive or the
+ * Fail an archive read that makes no progress for `restoreLimits.stallTimeoutMs`, so that a
+ * restore never waits for ever (it holds the operation lock). Progress is bytes read from the
+ * file or `touch()`: a slow disk with a large backup keeps going. On a stall the stream is
+ * destroyed and `stalled` rejects; race the work against it.
+ */
+function watchStall(stream: ReadStream): {
+  stalled: Promise<never>;
+  touch: () => void;
+  stop: () => void;
+} {
+  const stallMs = restoreLimits.stallTimeoutMs;
+  let lastBytes = -1;
+  let last = Date.now();
+  let timer: NodeJS.Timeout | undefined;
+  const stalled = new Promise<never>((_, reject) => {
+    timer = setInterval(
+      () => {
+        if (stream.bytesRead !== lastBytes) {
+          lastBytes = stream.bytesRead;
+          last = Date.now();
+        } else if (Date.now() - last > stallMs) {
+          clearInterval(timer);
+          stream.destroy();
+          reject(new Error('Backup archive extraction made no progress'));
+        }
+      },
+      Math.max(10, Math.min(1000, Math.floor(stallMs / 4))),
+    );
+    timer.unref();
+  });
+  stalled.catch(() => {});
+  return {
+    stalled,
+    touch: () => {
+      last = Date.now();
+    },
+    stop: () => clearInterval(timer),
+  };
+}
+
+/**
+ * The bytes of the tar inside a local backup: gunzipped when the file is gzip (what
+ * `createBackup` writes), passed on as they are when it is a plain tar.
+ */
+async function* tarChunks(source: AsyncIterable<Uint8Array>): AsyncGenerator<Uint8Array> {
+  const iterator = source[Symbol.asyncIterator]();
+  const first = await iterator.next();
+  if (first.done) return;
+  const all = (async function* () {
+    yield first.value;
+    for (let next = await iterator.next(); !next.done; next = await iterator.next()) {
+      yield next.value;
+    }
+  })();
+  if (first.value[0] !== 0x1f || first.value[1] !== 0x8b) {
+    yield* all;
+    return;
+  }
+  const gunzip = zlib.createGunzip();
+  const input = Readable.from(all);
+  input.on('error', (e) => gunzip.destroy(e));
+  input.pipe(gunzip);
+  try {
+    yield* gunzip;
+  } finally {
+    input.destroy();
+    gunzip.destroy();
+  }
+}
+
+/**
+ * Read the archive (nothing is written) and reject it when the entry count is excessive or the
  * data volume cannot hold the extracted size declared by the tar headers.
  */
 async function preflightArchive(backupPath: string, dataDir: string): Promise<void> {
@@ -536,31 +565,57 @@ async function preflightArchive(backupPath: string, dataDir: string): Promise<vo
   let bytes = 0;
   const check = createEntryChecker();
   let rejected: unknown;
+  let ended = false;
+  const stream = await openArchiveStream(backupPath);
+  const watch = watchStall(stream);
   try {
+    // The parser is a state machine: give it input, ask for events until it needs more
     const parser = new tar.Parser({ strict: true });
-    parser.on('entry', (entry: tar.ReadEntry) => {
-      count += 1;
-      bytes += entry.size ?? 0;
-      try {
-        check(entry.path, entry.type, entry.linkpath);
-      } catch (e) {
-        rejected ??= e;
+    const drain = (): void => {
+      for (let event = parser.next(); event; event = parser.next()) {
+        if (event.type === 'end') ended = true;
+        if (event.type !== 'entry') continue;
+        const entry = event.entry;
+        count += 1;
+        bytes += entry.size ?? 0;
+        // Unknown entry types are skipped by node-tar without any other signal: refuse
+        if (entry.ignore) {
+          rejected ??= new ArchiveRejection(
+            'invalid',
+            'Backup archive entry type is not supported',
+          );
+          continue;
+        }
+        try {
+          check(entry.path, entry.type, entryLinkTarget(entry));
+        } catch (e) {
+          rejected ??= e;
+        }
       }
-      entry.resume();
-    });
-    // Unknown and sparse entry types are skipped by node-tar without any other signal: refuse
-    parser.on('ignoredEntry', () => {
-      rejected ??= new ArchiveRejection('invalid', 'Backup archive entry type is not supported');
-    });
-    await runTarParser(parser, backupPath);
+    };
+    await Promise.race([
+      watch.stalled,
+      (async () => {
+        for await (const chunk of tarChunks(stream)) {
+          parser.push(chunk);
+          drain();
+          watch.touch();
+        }
+        parser.end();
+        drain();
+      })(),
+    ]);
   } catch (e) {
     throw new StageError('Backup archive could not be extracted', e);
+  } finally {
+    watch.stop();
+    stream.destroy();
   }
   if (rejected !== undefined) {
     throw new StageError('Backup archive could not be extracted', rejected);
   }
-  // tar.list resolves without error on non-tar input, yielding zero entries
-  if (count === 0 || count > restoreLimits.maxEntries) {
+  // A text file or an empty input gives no entries (and no end of archive)
+  if (!ended || count === 0 || count > restoreLimits.maxEntries) {
     throw new StageError('Backup archive could not be extracted');
   }
   const required = bytes + count * PER_ENTRY_OVERHEAD_BYTES + restoreLimits.freeSpaceMarginBytes;
@@ -581,53 +636,48 @@ async function extractToStaging(backupPath: string, staging: string): Promise<vo
   const check = createEntryChecker();
   let layoutError = false;
   let failure: unknown;
-  // Entries our filter skipped on purpose (the root directory, anything after a failure)
-  const skipped = new WeakSet<object>();
-  const unpack = new tar.Unpack({
-    cwd: staging,
-    strip: 1,
-    // Not strict: strict mode rejects on the first failed write but tar keeps writing, so
-    // cleanup would race with it. Instead the first problem is recorded, filter then skips
-    // every later entry, and tar settles before the restore fails (the originals are
-    // replaced afterwards, so a failed write must fail it).
-    onwarn: (_code, message: string | Error) => {
-      failure ??= message instanceof Error ? message : new Error(message);
-    },
-    preserveOwner: false,
-    // Nothing needs the times; a failing utimes (CIFS, NFS) would abort a good restore.
-    noMtime: true,
-    // In extract, filter receives the pre-strip path (e.g. "data/x")
-    filter: (p, entry) => {
-      if (failure !== undefined || layoutError) {
-        skipped.add(entry);
-        return false;
-      }
-      const type = (entry as { type?: string }).type;
-      let info;
-      try {
-        info = check(p, type, (entry as { linkpath?: string }).linkpath);
-      } catch {
-        layoutError = true;
-        skipped.add(entry);
-        return false;
-      }
-      // The archive's root directory entry itself is expected and carries nothing
-      if (info.depth < 2) {
-        skipped.add(entry);
-        return false;
-      }
-      // Owner-only, whatever the archive says (group and other bits, setuid): the data
-      // directory is the app's alone, and a read-only directory must not block extraction.
-      const e = entry as { mode?: number };
-      e.mode = type === 'Directory' ? 0o700 : 0o600;
-      return true;
-    },
-  });
-  // Unknown and sparse entry types are skipped by node-tar without any other signal: refuse
-  unpack.on('ignoredEntry', (entry: object) => {
-    if (!skipped.has(entry)) failure ??= new Error('Backup archive entry type is not supported');
-  });
-  await runTarParser(unpack, backupPath);
+  const stream = await openArchiveStream(backupPath);
+  const watch = watchStall(stream);
+  try {
+    // Raced against the watchdog: an extraction that waits for ever is failed before the swap
+    const extraction = tar.extract({
+      input: stream,
+      cwd: staging,
+      strip: 1,
+      // Not strict: strict mode stops at the first error, but cleanup must not race with
+      // writes still running. Instead the first problem is recorded, filter then skips every
+      // later entry, and tar settles before the restore fails (the originals are replaced
+      // afterwards, so a failed write must fail it). The cause keeps its code (ENOSPC).
+      onwarn: (code, message, data) => {
+        failure ??= data instanceof Error ? data : new Error(`${code}: ${message}`);
+      },
+      preserveOwner: false,
+      // Nothing needs the times; a failing utimes (CIFS, NFS) would abort a good restore.
+      noMtime: true,
+      // In extract, filter receives the pre-strip path (e.g. "data/x")
+      filter: (p, entry) => {
+        if (failure !== undefined || layoutError) return false;
+        let info;
+        try {
+          info = check(p, entry.type, entryLinkTarget(entry));
+        } catch {
+          layoutError = true;
+          return false;
+        }
+        // The archive's root directory entry itself is expected and carries nothing
+        if (info.depth < 2) return false;
+        // Owner-only, whatever the archive says (group and other bits, setuid): the data
+        // directory is the app's alone, and a read-only directory must not block extraction.
+        entry.mode = entry.type === 'Directory' ? 0o700 : 0o600;
+        return true;
+      },
+    });
+    extraction.catch(() => {});
+    await Promise.race([extraction, watch.stalled]);
+  } finally {
+    watch.stop();
+    stream.destroy();
+  }
   if (failure !== undefined) {
     throw new StageError('Backup archive could not be extracted', failure);
   }

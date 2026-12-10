@@ -21,7 +21,8 @@ import fs, {
 import { join, basename, dirname, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { execFileSync } from 'node:child_process';
-import * as tar from 'tar';
+import { createRequire } from 'node:module';
+import type * as FsPromises from 'node:fs/promises';
 import { gzipSync, gunzipSync } from 'node:zlib';
 import { randomBytes } from 'node:crypto';
 import BetterSqlite3 from 'better-sqlite3';
@@ -45,6 +46,11 @@ import {
 // ─── Import service functions ───────────────────────────────────────────────
 
 import {
+  TAR7_LONG_PATH,
+  TAR7_UNICODE_PATH,
+  tar7BackupArchive,
+} from '../test-helpers/tar7Archive.js';
+import {
   backupArchive,
   gzip,
   forgedIndexDatabase,
@@ -53,6 +59,27 @@ import {
   PHOTO_ID,
   SNAPSHOT_NAME,
 } from '../test-helpers/backupArchives.js';
+// tar 8 opens the files it extracts with `open` of `node:fs/promises`, taken from a namespace
+// import, so spying on `fs.promises.open` does not reach it. The module itself is wrapped here,
+// before tar is loaded: a test makes opens fail (a full disk, an I/O error) through `injectOpen`.
+const injectOpen: {
+  fail: ((path: string) => Error | undefined) | null;
+  seen: string[];
+} = { fail: null, seen: [] };
+jest.unstable_mockModule('node:fs/promises', () => {
+  // The real module, through require: an `import` here would resolve to this very mock
+  const real = createRequire(import.meta.url)('node:fs/promises') as typeof FsPromises;
+  const open = (async (...args: Parameters<typeof real.open>) => {
+    const target = String(args[0]);
+    injectOpen.seen.push(target);
+    const error = injectOpen.fail?.(target);
+    if (error) throw error;
+    return real.open(...args);
+  }) as typeof real.open;
+  return { ...real, open, default: { ...real, open } };
+});
+const tar = await import('tar');
+
 // The check of an uploaded database runs in a child process that does not exist under ts-jest:
 // the in-process stand-in runs the same check (the runner has its own tests)
 jest.unstable_mockModule('./backupCheckRunner.js', async () =>
@@ -2513,7 +2540,6 @@ describe('executeRestore() in place', () => {
     // ─── #2405 Part A: strict extraction, migrations before the swap ───────────
 
     it('rejects a restore whose extraction write fails (ENOSPC) and keeps the originals', async () => {
-      let openSpy: jest.SpiedFunction<typeof fs.open> | undefined;
       let injected = 0;
       await expectPhaseAFailure(
         async () => {
@@ -2522,26 +2548,20 @@ describe('executeRestore() in place', () => {
             put(root, 'data/photos/a.jpg', 'a photo that needs a write');
           });
           // Extraction opens every file inside the staging directory; make those opens fail
-          const real = fs.open.bind(fs) as (...args: unknown[]) => void;
-          openSpy = jest.spyOn(fs, 'open').mockImplementation(((...args: unknown[]) => {
-            if (String(args[0]).includes('.restore-staging-')) {
-              injected += 1;
-              const cb = args[args.length - 1] as (err: Error) => void;
-              // Real fs errors arrive asynchronously, after tar has attached its error handler
-              setImmediate(() =>
-                cb(Object.assign(new Error('ENOSPC: no space left on device'), { code: 'ENOSPC' })),
-              );
-              return;
-            }
-            real(...args);
-          }) as never);
+          injectOpen.fail = (target) => {
+            if (!target.includes('.restore-staging-')) return undefined;
+            injected += 1;
+            return Object.assign(new Error('ENOSPC: no space left on device'), { code: 'ENOSPC' });
+          };
         },
         'Backup archive could not be extracted',
-        () => openSpy?.mockRestore(),
+        () => {
+          injectOpen.fail = null;
+        },
       );
       // Non-vacuous: the failure came from the injected error, not from somewhere else
       expect(injected).toBeGreaterThan(0);
-      // Guards: strict: false (a failed write is only a warning and the restore carries on)
+      // Guards: a failed write being only a warning while the restore carries on
     });
 
     it('rejects a restore whose database cannot be upgraded and says so', async () => {
@@ -2567,8 +2587,6 @@ describe('executeRestore() in place', () => {
     });
 
     it('skips every later entry once a write has failed, and fails only after tar has finished', async () => {
-      let openSpy: jest.SpiedFunction<typeof fs.open> | undefined;
-      const opened: string[] = [];
       await expectPhaseAFailure(
         async () => {
           await buildArchive(env, V1_ARCHIVE, (root) => {
@@ -2579,21 +2597,20 @@ describe('executeRestore() in place', () => {
             put(root, 'data/z-later-1.txt', 'must be skipped');
             put(root, 'data/z-later-2.txt', 'must be skipped');
           });
-          const real = fs.open.bind(fs) as (...args: unknown[]) => void;
-          openSpy = jest.spyOn(fs, 'open').mockImplementation(((...args: unknown[]) => {
-            const target = String(args[0]);
-            if (target.includes('.restore-staging-')) opened.push(basename(target));
-            if (target.endsWith('a-fails.txt')) {
-              const cb = args[args.length - 1] as (err: Error) => void;
-              setImmediate(() => cb(Object.assign(new Error('EIO: i/o error'), { code: 'EIO' })));
-              return;
-            }
-            real(...args);
-          }) as never);
+          injectOpen.seen = [];
+          injectOpen.fail = (target) =>
+            target.endsWith('a-fails.txt')
+              ? Object.assign(new Error('EIO: i/o error'), { code: 'EIO' })
+              : undefined;
         },
         'Backup archive could not be extracted',
-        () => openSpy?.mockRestore(),
+        () => {
+          injectOpen.fail = null;
+        },
       );
+      const opened = injectOpen.seen
+        .filter((target) => target.includes('.restore-staging-'))
+        .map((target) => basename(target));
       // Non-vacuous: the failing file was really attempted
       expect(opened).toContain('a-fails.txt');
       // Guards: carrying on after the first problem (the entries after it are not written)
@@ -2957,7 +2974,6 @@ describe('executeRestore() in place', () => {
     });
 
     it('leaves no staging files when a write fails in the middle of a large archive (tar drains before cleanup)', async () => {
-      let openSpy: jest.SpiedFunction<typeof fs.open> | undefined;
       await expectPhaseAFailure(
         async () => {
           await buildArchive(env, V1_ARCHIVE, (root) => {
@@ -2966,20 +2982,15 @@ describe('executeRestore() in place', () => {
             put(root, 'data/a-large.bin', randomBytes(6 * 1024 * 1024));
             put(root, 'data/b-fails.txt', 'this file cannot be opened');
           });
-          const real = fs.open.bind(fs) as (...args: unknown[]) => void;
-          openSpy = jest.spyOn(fs, 'open').mockImplementation(((...args: unknown[]) => {
-            if (String(args[0]).endsWith('b-fails.txt')) {
-              const cb = args[args.length - 1] as (err: Error) => void;
-              setImmediate(() =>
-                cb(Object.assign(new Error('ENOSPC: no space left on device'), { code: 'ENOSPC' })),
-              );
-              return;
-            }
-            real(...args);
-          }) as never);
+          injectOpen.fail = (target) =>
+            target.endsWith('b-fails.txt')
+              ? Object.assign(new Error('ENOSPC: no space left on device'), { code: 'ENOSPC' })
+              : undefined;
         },
         'Backup archive could not be extracted',
-        () => openSpy?.mockRestore(),
+        () => {
+          injectOpen.fail = null;
+        },
       );
       // Late writes would re-create the staging directory after it was removed
       await new Promise((resolve) => setTimeout(resolve, 300));
@@ -3096,6 +3107,61 @@ describe('executeRestore() in place', () => {
 
       expect(exitSpy).toHaveBeenCalledWith(0);
       expect(readItems(env.dbPath)).toEqual(['A']);
+    });
+  });
+
+  describe('an archive written by node-tar 7 (before the upgrade to 8)', () => {
+    const TAR7_ARCHIVE = 'cornerstone-backup-2026-01-15T020000Z.tar.gz';
+
+    it('lists as a valid archive: the entries node-tar 7 wrote, in the layout we expect', async () => {
+      mkdirSync(env.backupDir, { recursive: true });
+      writeFileSync(join(env.backupDir, TAR7_ARCHIVE), tar7BackupArchive());
+      const names = await listArchive(join(env.backupDir, TAR7_ARCHIVE));
+      expect(names).toContain('data/');
+      expect(names).toContain(`data/${DB_NAME}`);
+      expect(names).toContain(`data/${TAR7_LONG_PATH}`);
+      expect(names).toContain(`data/${TAR7_UNICODE_PATH}`);
+    });
+
+    it('restores completely: data, long and non-ASCII paths, owner-only modes', async () => {
+      const rawDb = seedLive(env, ['live']);
+      using _db = rawDb;
+      put(env.dataDir, 'photos/live.jpg', 'live photo');
+      mkdirSync(env.backupDir, { recursive: true });
+      writeFileSync(join(env.backupDir, TAR7_ARCHIVE), tar7BackupArchive());
+
+      await restore(drizzle(rawDb), TAR7_ARCHIVE);
+
+      expect(exitSpy).toHaveBeenCalledWith(0);
+      expect(readItems(env.dbPath)).toEqual(['from-tar7']);
+      const read = (rel: string) => readFileSync(join(env.dataDir, rel), 'utf-8');
+      expect(read('notes.txt')).toBe('notes written by tar 7');
+      expect(read('photos/a.jpg')).toBe('photo written by tar 7');
+      expect(read(TAR7_LONG_PATH)).toBe('long path file');
+      expect(read(TAR7_UNICODE_PATH)).toBe('unicode name');
+      // What was in the data directory before is gone, as with every restore
+      expect(existsSync(join(env.dataDir, 'photos/live.jpg'))).toBe(false);
+      // Whatever tar 7 recorded (mode 0600 files, uid and gid of its writer), the result is ours
+      const mode = (rel: string) => statSync(join(env.dataDir, rel)).mode & 0o7777;
+      expect(mode('notes.txt')).toBe(0o600);
+      expect(mode('photos/a.jpg')).toBe(0o600);
+      expect(mode('photos')).toBe(0o700);
+      expect(mode('photos/deep')).toBe(0o700);
+    });
+
+    it('is not refused by the checks of tar 8: no entry is ignored, none carries a link target', async () => {
+      const rawDb = seedLive(env, ['live']);
+      using _db = rawDb;
+      mkdirSync(env.backupDir, { recursive: true });
+      writeFileSync(join(env.backupDir, TAR7_ARCHIVE), tar7BackupArchive());
+      await beginRestore(env.config, TAR7_ARCHIVE);
+      const failure = await executeRestore(
+        drizzle(rawDb),
+        env.config,
+        TAR7_ARCHIVE,
+        makeLogger().asFastify,
+      ).catch((e: unknown) => e);
+      expect(failure).toBeUndefined();
     });
   });
 
