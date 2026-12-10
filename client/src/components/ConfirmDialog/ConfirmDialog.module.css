@@ -14,6 +14,11 @@
   color: var(--color-text-secondary);
 }
 
+/* Unclassed paragraphs in a lead (e.g. a second warning) get a gap; classed ones keep their own. */
+.lead > p:not([class]) + p:not([class]) {
+  margin-top: var(--spacing-2);
+}
+
 .intro {
   margin: 0;
   color: var(--color-text-secondary);

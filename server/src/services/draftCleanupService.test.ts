@@ -73,6 +73,7 @@ const makeConfig = (overrides: Partial<AppConfig> = {}): AppConfig => ({
   currency: 'EUR',
   vatRate: 0.19,
   backupDir: '/tmp/test-backups',
+  backupUploadMaxSizeMb: 20480,
   backupCadence: undefined,
   backupRetention: undefined,
   llmBaseUrl: undefined,

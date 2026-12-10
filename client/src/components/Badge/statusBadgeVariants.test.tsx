@@ -20,7 +20,11 @@ import {
 import { COST_LINE_STATES } from '../CostLineTable/costLineState.js';
 import { USER_ACCOUNT_STATUSES } from '../../lib/userAccountStatus.js';
 import { API_TOKEN_STATUSES } from '../../lib/apiTokenStatus.js';
-import { BACKUP_RUN_OUTCOMES, INTEGRATION_STATUSES } from '../../lib/integrationStatus.js';
+import {
+  BACKUP_ORIGINS,
+  BACKUP_RUN_OUTCOMES,
+  INTEGRATION_STATUSES,
+} from '../../lib/integrationStatus.js';
 import enCommon from '../../i18n/en/common.json';
 import enBudget from '../../i18n/en/budget.json';
 import deCommon from '../../i18n/de/common.json';
@@ -31,6 +35,7 @@ import badgeStyles from './Badge.module.css';
 import {
   CheckIcon,
   buildApiTokenStatusVariants,
+  buildBackupOriginVariants,
   buildBackupRunVariants,
   buildCostLineStateVariants,
   buildDiaryOutcomeVariants,
@@ -460,6 +465,14 @@ describe.each([
     'backupRun',
     { succeeded: 'Succeeded', failed: 'Failed' },
     { succeeded: 'success', failed: 'error' },
+  ],
+  [
+    'buildBackupOriginVariants (#2405)',
+    buildBackupOriginVariants,
+    BACKUP_ORIGINS,
+    'backupOrigin',
+    { uploaded: 'Uploaded' },
+    { uploaded: 'info' },
   ],
   [
     'buildUserAccountStatusVariants (#2219)',

@@ -299,7 +299,11 @@ export async function getHomeSetup(db: DbType, opts: HomeSetupOptions): Promise<
       done.set('backups', true);
     } else {
       try {
-        done.set('backups', (await listBackups(config.backupDir)).length > 0);
+        // Only a local backup counts: an uploaded file is not a backup of this instance (#2405)
+        done.set(
+          'backups',
+          (await listBackups(config.backupDir)).some((b) => b.source === 'local'),
+        );
       } catch (err) {
         opts.logger?.warn(
           { errorName: err instanceof Error ? err.name : 'unknown' },

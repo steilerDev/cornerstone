@@ -27,6 +27,7 @@ import {
   NotFoundError,
   ValidationError,
 } from '../errors/AppError.js';
+import { ALLOWED_MIME_TYPES, PHOTO_ID_PATTERN } from './photoConstants.js';
 import { hasDiarySignatures, isDiaryEntrySignatureLocked } from '@cornerstone/shared';
 import type {
   DiaryEntryStatus,
@@ -38,16 +39,7 @@ import type { UndoTransaction } from './undoService.js';
 
 type DbType = BetterSQLite3Database<typeof schemaTypes>;
 
-/**
- * Allowed MIME types for photo uploads.
- */
-const ALLOWED_MIME_TYPES = new Set([
-  'image/jpeg',
-  'image/png',
-  'image/webp',
-  'image/heic',
-  'image/heif',
-]);
+export { ALLOWED_MIME_TYPES, PHOTO_ID_PATTERN };
 
 /**
  * Map a MIME type to file extension.
@@ -848,6 +840,8 @@ export async function getPhotoFilePath(
   variant: 'original' | 'thumbnail',
   preferAnnotated: boolean = true,
 ): Promise<string | null> {
+  // Second layer behind the route schemas: an id is a directory name, never a path
+  if (!PHOTO_ID_PATTERN.test(id)) return null;
   const photoDir = path.join(photoStoragePath, id);
 
   try {

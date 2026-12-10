@@ -20,6 +20,12 @@ import {
   OidcEmailUnverifiedError,
   OidcMissingEmailError,
   BackupNotFoundError,
+  BackupInvalidError,
+  BackupDamagedError,
+  BackupNewerVersionError,
+  BackupUploadInProgressError,
+  BackupUploadTooLargeError,
+  BackupUploadNoSpaceError,
   BackupFailedError,
   RestoreFailedError,
   ReorderSetMismatchError,
@@ -79,6 +85,55 @@ describe('BackupNotFoundError', () => {
     expect(error.statusCode).toBe(404);
     expect(error.message).toBe('Backup not found');
     expect(error.details).toBeUndefined();
+  });
+});
+
+describe.each([
+  ['BackupInvalidError', new BackupInvalidError(), 'BACKUP_INVALID', 400, undefined],
+  ['BackupDamagedError', new BackupDamagedError(), 'BACKUP_DAMAGED', 400, undefined],
+  [
+    'BackupNewerVersionError',
+    new BackupNewerVersionError({ backupVersion: '9.9.9', currentVersion: '1.0.0' }),
+    'BACKUP_NEWER_VERSION',
+    400,
+    { backupVersion: '9.9.9', currentVersion: '1.0.0' },
+  ],
+  [
+    'BackupNewerVersionError (versions unknown)',
+    new BackupNewerVersionError({ backupVersion: null, currentVersion: null }),
+    'BACKUP_NEWER_VERSION',
+    400,
+    { backupVersion: null, currentVersion: null },
+  ],
+  [
+    'BackupUploadInProgressError',
+    new BackupUploadInProgressError(),
+    'BACKUP_UPLOAD_IN_PROGRESS',
+    409,
+    undefined,
+  ],
+  [
+    'BackupUploadTooLargeError',
+    new BackupUploadTooLargeError({ maxBytes: 1024 }),
+    'BACKUP_UPLOAD_TOO_LARGE',
+    413,
+    { maxBytes: 1024 },
+  ],
+  [
+    'BackupUploadNoSpaceError',
+    new BackupUploadNoSpaceError(),
+    'BACKUP_UPLOAD_NO_SPACE',
+    507,
+    undefined,
+  ],
+] as const)('%s (backup upload, #2405)', (_name, error, code, status, details) => {
+  it('has its code and status, a fixed message and only the documented details', () => {
+    expect(error).toBeInstanceOf(AppError);
+    expect(error.code).toBe(code);
+    expect(error.statusCode).toBe(status);
+    expect(error.details).toEqual(details);
+    // Messages are fixed strings: no path, no archive content
+    expect(error.message).toMatch(/^[A-Za-z ]+$/);
   });
 });
 
@@ -415,7 +470,7 @@ describe('every AppError subclass', () => {
   ) as [string, ErrorCtor][];
 
   it('is discovered (guards against the table silently becoming empty)', () => {
-    expect(subclasses).toHaveLength(49);
+    expect(subclasses).toHaveLength(55);
   });
 
   it.each(subclasses)(

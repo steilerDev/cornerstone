@@ -773,6 +773,9 @@
     "succeeded": "Erfolgreich",
     "failed": "Fehlgeschlagen"
   },
+  "backupOrigin": {
+    "uploaded": "Hochgeladen"
+  },
   "userAccountStatus": {
     "active": "Aktiv",
     "locked": "Gesperrt",

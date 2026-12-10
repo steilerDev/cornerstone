@@ -35,6 +35,7 @@ function makeConfig(overrides: Partial<AppConfig> = {}): AppConfig {
     currency: 'EUR',
     vatRate: 0.19,
     backupDir: '/backups',
+    backupUploadMaxSizeMb: 20480,
     // LLM defaults (disabled)
     llmBaseUrl: undefined,
     llmApiKey: undefined,

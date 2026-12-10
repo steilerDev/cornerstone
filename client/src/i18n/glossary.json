@@ -4,7 +4,7 @@
     "schemaVersion": 2,
     "glossaryVersion": "v1",
     "locales": ["de"],
-    "lastUpdated": "2026-12-06",
+    "lastUpdated": "2026-12-07",
     "approval": {
       "owner": {
         "decision": "Q12 (glossary v1) and the approved status and money vocabulary",
@@ -1041,7 +1041,35 @@
         "singular": "Sicherungen"
       },
       "deSource": "shipped",
-      "definition": "Copies of the database you can create and restore.",
+      "definition": "Copies of your data you can create, download, upload and restore.",
+      "doNotUse": [],
+      "formerly": []
+    },
+    "Upload backup": {
+      "groups": ["general"],
+      "en": {
+        "singular": "Upload backup"
+      },
+      "de": {
+        "singular": "Sicherung hochladen",
+        "note": "Approved by the product owner in #2405 (2026-12-07)."
+      },
+      "deSource": "approved",
+      "definition": "Add a backup file you downloaded earlier to this instance so you can restore it.",
+      "doNotUse": [],
+      "formerly": []
+    },
+    "Uploaded": {
+      "groups": ["general"],
+      "en": {
+        "singular": "Uploaded"
+      },
+      "de": {
+        "singular": "Hochgeladen",
+        "note": "Approved by the product owner in #2405 (2026-12-07)."
+      },
+      "deSource": "approved",
+      "definition": "A backup that was added to this instance by upload, not created here.",
       "doNotUse": [],
       "formerly": []
     },

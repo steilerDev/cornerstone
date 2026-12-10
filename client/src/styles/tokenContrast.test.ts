@@ -1425,3 +1425,67 @@ describe('focus ring tokens (#2261)', () => {
     expect(value).toBeCloseTo(2.18, 1);
   });
 });
+
+// ── Upload progress (#2405) ──────────────────────────────────────────────────
+
+describe('UploadStatus progress colours (#2405)', () => {
+  const css = readCss('components', 'FileList', 'UploadStatus.module.css');
+  const var1 = (value: string | undefined) => /^var\((--[\w-]+)\)$/.exec(value ?? '')?.[1] ?? '';
+
+  const panelBg = var1(ruleFor(css, '.panel').get('background-color'));
+  const trackBg = var1(ruleFor(css, '.progress').get('background-color'));
+  const trackBorder = var1(
+    (ruleFor(css, '.progress').get('border') ?? '').match(/var\((--[\w-]+)\)/)?.[0],
+  );
+  const fillBg = var1(ruleFor(css, '.progress::-webkit-progress-value').get('background-color'));
+
+  it('draws the panel, track, border and fill from tokens', () => {
+    expect([panelBg, trackBg, trackBorder, fillBg]).toEqual([
+      '--color-bg-secondary',
+      '--color-bg-tertiary',
+      '--color-border-strong',
+      '--color-primary',
+    ]);
+  });
+
+  it('uses the same fill in every engine (WebKit, Firefox, and the static reduced-motion bar)', () => {
+    expect(var1(ruleFor(css, '.progress::-moz-progress-bar').get('background-color'))).toBe(fillBg);
+    const reduced = css.find(
+      (r) => r.selectors.includes('.progress:not([value])') && r.decls.has('background-color'),
+    );
+    expect(var1(reduced?.decls.get('background-color'))).toBe(fillBg);
+  });
+
+  it.each(['light', 'dark'] as const)('the fill reaches 3:1 against the track in %s', (theme) => {
+    expect(tokenRatio(theme, fillBg, trackBg)).toBeGreaterThanOrEqual(3);
+  });
+
+  it.each(['light', 'dark'] as const)('the fill reaches 3:1 against the panel in %s', (theme) => {
+    expect(tokenRatio(theme, fillBg, panelBg)).toBeGreaterThanOrEqual(3);
+  });
+
+  it.each(['light', 'dark'] as const)(
+    'the percent text is at least 4.5:1 on the panel in %s',
+    (theme) => {
+      const percent = var1(ruleFor(css, '.percent').get('color'));
+      expect(tokenRatio(theme, percent, panelBg)).toBeGreaterThanOrEqual(4.5);
+    },
+  );
+
+  it.each(['light', 'dark'] as const)(
+    'the file name and size are at least 4.5:1 on the panel in %s',
+    (theme) => {
+      expect(
+        tokenRatio(theme, var1(ruleFor(css, '.nameLine').get('color')), panelBg),
+      ).toBeGreaterThanOrEqual(4.5);
+      expect(
+        tokenRatio(theme, var1(ruleFor(css, '.size').get('color')), panelBg),
+      ).toBeGreaterThanOrEqual(4.5);
+    },
+  );
+
+  it('turns the sliding animation off under reduced motion', () => {
+    const reduced = css.filter((r) => r.selectors.includes('.progress:not([value])'));
+    expect(reduced.some((r) => r.decls.get('animation') === 'none')).toBe(true);
+  });
+});

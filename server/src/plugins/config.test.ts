@@ -45,6 +45,7 @@ describe('Configuration Module - loadConfig() Pure Function', () => {
         currency: 'EUR',
         vatRate: 0.19,
         backupDir: '/backups',
+        backupUploadMaxSizeMb: 20480,
         backupCadence: undefined,
         backupRetention: undefined,
         // LLM auto-itemization fields (Story #1546)
@@ -96,6 +97,7 @@ describe('Configuration Module - loadConfig() Pure Function', () => {
         currency: 'EUR',
         vatRate: 0.19,
         backupDir: '/backups',
+        backupUploadMaxSizeMb: 20480,
         backupCadence: undefined,
         backupRetention: undefined,
         // LLM auto-itemization fields (Story #1546)
@@ -149,6 +151,7 @@ describe('Configuration Module - loadConfig() Pure Function', () => {
         currency: 'EUR',
         vatRate: 0.19,
         backupDir: '/backups',
+        backupUploadMaxSizeMb: 20480,
         backupCadence: undefined,
         backupRetention: undefined,
         // LLM auto-itemization fields (Story #1546)
@@ -197,6 +200,7 @@ describe('Configuration Module - loadConfig() Pure Function', () => {
         currency: 'EUR',
         vatRate: 0.19,
         backupDir: '/backups',
+        backupUploadMaxSizeMb: 20480,
         backupCadence: undefined,
         backupRetention: undefined,
         // LLM auto-itemization fields (Story #1546)
@@ -1244,6 +1248,26 @@ describe('Configuration Module - loadConfig() Pure Function', () => {
         expect(config.llmMaxTokens).toBe(16384);
         expect(config.authRateLimitMax).toBe(20);
       });
+    });
+
+    describe('BACKUP_UPLOAD_MAX_SIZE_MB (#2405)', () => {
+      it('defaults to 20480 (20 GB) when unset or empty', () => {
+        expect(loadConfig({}).backupUploadMaxSizeMb).toBe(20480);
+        expect(loadConfig({ BACKUP_UPLOAD_MAX_SIZE_MB: '' }).backupUploadMaxSizeMb).toBe(20480);
+      });
+
+      it('takes a positive integer', () => {
+        expect(loadConfig({ BACKUP_UPLOAD_MAX_SIZE_MB: '512' }).backupUploadMaxSizeMb).toBe(512);
+      });
+
+      it.each(['0', '-5', '20abc', '1.5', '1e3', ' 20', 'abc'])(
+        'rejects %p, naming the variable',
+        (raw) => {
+          expect(() => loadConfig({ BACKUP_UPLOAD_MAX_SIZE_MB: raw })).toThrow(
+            `BACKUP_UPLOAD_MAX_SIZE_MB must be a positive integer, got: ${raw}`,
+          );
+        },
+      );
     });
 
     describe('DIARY_DRAFT_RETENTION_DAYS="0" remains valid (zero disables cleanup — not swept up by the stricter parser)', () => {

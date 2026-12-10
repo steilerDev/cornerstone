@@ -107,7 +107,7 @@ Until the basics are in place, Home shows a checklist called **Set up your build
 | Add your first companies | You have at least one company. |
 | Plan your first tasks | At least one task has a planned date and a planned cost. |
 | Invite your household | Admins only. More than one user exists. |
-| Check backups | Admins only. A backup schedule is set, or a backup exists. |
+| Check backups | Admins only. A backup schedule is set, or a backup was created on this server. An uploaded file does not count. |
 | Log your first day on site | You have at least one saved diary entry. |
 
 Members see six steps, because the two admin steps are not shown to them.

@@ -73,6 +73,7 @@ function makeConfig(overrides: Partial<AppConfig> = {}): AppConfig {
     currency: 'EUR',
     vatRate: 0.19,
     backupDir: '/backups',
+    backupUploadMaxSizeMb: 20480,
     llmBaseUrl: 'http://llm.test.local',
     llmApiKey: 'llm-key',
     llmModel: 'gpt-4o',

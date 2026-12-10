@@ -14,6 +14,7 @@ describe('useStatusBadgeVariants', () => {
     expect(Object.keys(result.current).sort()).toEqual([
       'apiToken',
       'attentionTier',
+      'backupOrigin',
       'backupRun',
       'budgetVerdict',
       'costLine',
@@ -103,6 +104,8 @@ describe('useStatusBadgeVariants', () => {
       'unreachable',
     ]);
     expect(Object.keys(result.current.backupRun).sort()).toEqual(['failed', 'succeeded']);
+    expect(Object.keys(result.current.backupOrigin)).toEqual(['uploaded']);
+    expect(result.current.backupOrigin.uploaded).toMatchObject({ label: 'Uploaded' });
     expect(Object.keys(result.current.userAccount)).toEqual(['active', 'locked', 'deactivated']);
     expect(Object.keys(result.current.apiToken)).toEqual(['expired']);
     expect(result.current.apiToken.expired).toMatchObject({ label: 'Expired' });

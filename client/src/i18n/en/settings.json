@@ -321,6 +321,10 @@
       "actions": "Actions"
     },
     "actions": {
+      "download": "Download",
+      "downloadNamed": "Download {{name}}",
+      "restoreNamed": "Restore {{name}}",
+      "deleteNamed": "Delete {{name}}",
       "delete": "Delete",
       "restore": "Restore"
     },
@@ -332,7 +336,8 @@
       "warning": "This will permanently replace all current application data with the backup contents. The server will restart automatically. All current data will be lost.",
       "confirm": "Restore",
       "confirming": "Restoring…",
-      "error": "Failed to initiate restore. Please try again."
+      "error": "Failed to initiate restore. Please try again.",
+      "uploadedWarning": "Users and passwords from this backup replace the current ones. Calendar apps and API tokens must be set up again."
     },
     "restartingMessage": "Server is restarting. Please wait a few moments and then refresh the page.",
     "createError": "Failed to create backup. Please try again.",
@@ -347,6 +352,32 @@
       "thenLabel": "then",
       "loadError": "Failed to load scheduler status. Please try again.",
       "off": "Automatic backups are off."
+    },
+    "keepSafe": "A backup holds all your data and your sign-in details. Keep downloaded backups safe and never share them.",
+    "upload": {
+      "button": "Upload backup",
+      "limit": "You can upload a backup of up to {{limit}}.",
+      "kept": "Uploaded backups stay until you delete them.",
+      "running": "An upload is running.",
+      "uploading": "Uploading {{name}}.",
+      "checking": "Checking the backup…",
+      "cancel": "Cancel upload",
+      "cancelled": "Upload cancelled.",
+      "done": "Backup {{name}} uploaded.",
+      "rowLabel": "{{name}}, uploaded",
+      "stoppedByLeaving": "The upload stopped because you left the page. Nothing was saved.",
+      "chooseAnother": "Choose another file",
+      "tooLarge": "This file is too large ({{size}}). The limit is {{limit}}.",
+      "proxyTooLarge": "The file is too large for the proxy in front of Cornerstone. Raise its upload limit, then try again.",
+      "newerVersion": "This backup was made with Cornerstone {{backupVersion}}. This is version {{currentVersion}}. Update Cornerstone first, then upload it again.",
+      "newerVersionUnknown": "This backup was made with a newer version of Cornerstone than this one ({{currentVersion}}). Update Cornerstone first, then upload it again.",
+      "connectionLost": "The connection was lost before the upload finished. Nothing was saved. Check your connection and try again.",
+      "failed": "The upload failed. Try again."
+    },
+    "download": {
+      "started": "Downloading {{name}}.",
+      "failed": "The download could not start. Try again.",
+      "missing": "This backup is no longer on the server."
     }
   },
   "tradesManager": {

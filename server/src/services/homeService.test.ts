@@ -1027,6 +1027,23 @@ describe('homeService', () => {
       expect(stepMap(await setup(true, { backupDir: tempDir })).backups).toBe(true);
     });
 
+    it('backups: an uploaded backup alone does not count (it is not a backup of this instance)', async () => {
+      writeFileSync(
+        join(tempDir, 'cornerstone-upload-2026-04-01T101500Z-created-2026-03-22T020000Z.tar.gz'),
+        'x',
+      );
+      expect(stepMap(await setup(true, { backupDir: tempDir })).backups).toBe(false);
+    });
+
+    it('backups: a local backup counts even when uploads sit next to it, in any order', async () => {
+      writeFileSync(
+        join(tempDir, 'cornerstone-upload-2026-06-01T101500Z-created-2026-05-22T020000Z.tar.gz'),
+        'x',
+      );
+      writeFileSync(join(tempDir, 'cornerstone-backup-2026-01-01T100000Z.tar.gz'), 'x');
+      expect(stepMap(await setup(true, { backupDir: tempDir })).backups).toBe(true);
+    });
+
     it('backups: null when the directory cannot be checked, and a warning is logged without the path', async () => {
       const notADirectory = join(tempDir, 'a-file');
       writeFileSync(notADirectory, 'x');

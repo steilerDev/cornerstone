@@ -14,6 +14,14 @@ import {
   OidcNoMatchingAccountError,
 } from '../errors/AppError.js';
 import { toLikeContainsPattern } from './shared/likePattern.js';
+import {
+  KEY_LEN,
+  SALT_LEN,
+  getCurrentScryptParams,
+  parseScryptHash,
+  setCurrentScryptParams,
+  type ScryptParams,
+} from './scryptHash.js';
 
 // Re-export ConflictError for tests
 export { ConflictError };
@@ -61,21 +69,7 @@ async function scryptAsync(
   }
 }
 
-export interface ScryptParams {
-  n: number;
-  r: number;
-  p: number;
-}
-
-// OWASP minimum for scrypt: N=2^17, r=8, p=1 (~128 MiB per hash).
-const PRODUCTION_SCRYPT_PARAMS: ScryptParams = { n: 131072, r: 8, p: 1 };
-// Pre-hardening parameters; hashes using them stay verifiable until rehashed on login.
-const LEGACY_SCRYPT_PARAMS: ScryptParams = { n: 16384, r: 8, p: 1 };
-const KEY_LEN = 64;
-const SALT_LEN = 16;
-
-// Parameters used for NEW hashes. Fixed in production; overridable only under NODE_ENV=test.
-let currentScryptParams: ScryptParams = PRODUCTION_SCRYPT_PARAMS;
+export type { ScryptParams };
 
 /**
  * Test-only: change the scrypt parameters used for new hashes (and the "current" set that
@@ -87,53 +81,13 @@ export function setPasswordHashParamsForTesting(params?: ScryptParams): void {
   if (process.env.NODE_ENV !== 'test') {
     throw new Error('setPasswordHashParamsForTesting is only available when NODE_ENV=test');
   }
-  currentScryptParams = params ?? PRODUCTION_SCRYPT_PARAMS;
+  setCurrentScryptParams(params);
   dummyHashPromise = undefined;
-}
-
-/**
- * Parameter sets accepted when verifying a stored hash. Anything else is rejected so a
- * tampered row cannot request absurd memory/CPU.
- */
-function isAcceptedScryptParams(n: number, r: number, p: number): boolean {
-  return [PRODUCTION_SCRYPT_PARAMS, LEGACY_SCRYPT_PARAMS, currentScryptParams].some(
-    (a) => a.n === n && a.r === r && a.p === p,
-  );
 }
 
 // OpenSSL requires slightly more than 128*N*r; use 128*r*(N+p+2) plus 128 MiB headroom.
 function maxMemFor(n: number, r: number, p: number): number {
   return 128 * r * (n + p + 2) + 128 * 1024 * 1024;
-}
-
-interface ParsedScryptHash {
-  n: number;
-  r: number;
-  p: number;
-  salt: Buffer;
-  expected: Buffer;
-}
-
-function parseScryptHash(hash: string): ParsedScryptHash | null {
-  const parts = hash.split('$'); // ['', 'scrypt', 'n=...,r=...,p=...', '<salt>', '<hash>']
-  if (parts.length !== 5 || parts[1] !== 'scrypt') return null;
-
-  const params = Object.fromEntries(
-    parts[2]!.split(',').map((p) => {
-      const [key = '', value = ''] = p.split('=');
-      return [key, value] as [string, string];
-    }),
-  );
-  const n = Number(params.n);
-  const r = Number(params.r);
-  const p = Number(params.p);
-  if (!isAcceptedScryptParams(n, r, p)) return null;
-
-  const salt = Buffer.from(parts[3]!, 'base64');
-  const expected = Buffer.from(parts[4]!, 'base64');
-  // Only hashes of exactly the shape we produce; never derive a key of attacker-chosen length.
-  if (salt.length !== SALT_LEN || expected.length !== KEY_LEN) return null;
-  return { n, r, p, salt, expected };
 }
 
 /**
@@ -145,7 +99,7 @@ function parseScryptHash(hash: string): ParsedScryptHash | null {
  */
 export async function hashPassword(password: string): Promise<string> {
   const salt = randomBytes(SALT_LEN);
-  const { n, r, p } = currentScryptParams;
+  const { n, r, p } = getCurrentScryptParams();
   const derived = (await scryptAsync(password, salt, KEY_LEN, {
     N: n,
     r,
@@ -187,7 +141,7 @@ export async function verifyPassword(hash: string, password: string): Promise<bo
 export function passwordNeedsRehash(hash: string): boolean {
   const parsed = parseScryptHash(hash);
   if (!parsed) return false;
-  const { n, r, p } = currentScryptParams;
+  const { n, r, p } = getCurrentScryptParams();
   return parsed.n !== n || parsed.r !== r || parsed.p !== p;
 }
 

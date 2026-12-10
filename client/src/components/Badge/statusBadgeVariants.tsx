@@ -33,8 +33,16 @@ import {
 } from '@cornerstone/shared';
 import type { CostLineState } from '../CostLineTable/costLineState.js';
 import { COST_LINE_STATES } from '../CostLineTable/costLineState.js';
-import type { BackupRunOutcome, IntegrationStatus } from '../../lib/integrationStatus.js';
-import { BACKUP_RUN_OUTCOMES, INTEGRATION_STATUSES } from '../../lib/integrationStatus.js';
+import type {
+  BackupOrigin,
+  BackupRunOutcome,
+  IntegrationStatus,
+} from '../../lib/integrationStatus.js';
+import {
+  BACKUP_ORIGINS,
+  BACKUP_RUN_OUTCOMES,
+  INTEGRATION_STATUSES,
+} from '../../lib/integrationStatus.js';
 import type { UserAccountStatus } from '../../lib/userAccountStatus.js';
 import { USER_ACCOUNT_STATUSES } from '../../lib/userAccountStatus.js';
 import type { ApiTokenStatus } from '../../lib/apiTokenStatus.js';
@@ -97,6 +105,10 @@ const INTEGRATION_STATUS_CLASS: Record<IntegrationStatus, string> = {
 const BACKUP_RUN_CLASS: Record<BackupRunOutcome, string> = {
   succeeded: badgeStyles.success!,
   failed: badgeStyles.error!,
+};
+
+const BACKUP_ORIGIN_CLASS: Record<BackupOrigin, string> = {
+  uploaded: badgeStyles.info!,
 };
 
 const USER_ACCOUNT_STATUS_CLASS: Record<UserAccountStatus, string> = {
@@ -249,6 +261,18 @@ export function buildBackupRunVariants(t: StatusLabelT): Record<BackupRunOutcome
     result[outcome] = {
       label: t(set.key(outcome), { ns: set.ns }),
       className: BACKUP_RUN_CLASS[outcome],
+    };
+  }
+  return result;
+}
+
+export function buildBackupOriginVariants(t: StatusLabelT): Record<BackupOrigin, BadgeVariant> {
+  const set = I18N_UNION_KEYS.backupOrigin;
+  const result = {} as Record<BackupOrigin, BadgeVariant>;
+  for (const origin of BACKUP_ORIGINS) {
+    result[origin] = {
+      label: t(set.key(origin), { ns: set.ns }),
+      className: BACKUP_ORIGIN_CLASS[origin],
     };
   }
   return result;

@@ -321,6 +321,10 @@
       "actions": "Aktionen"
     },
     "actions": {
+      "download": "Herunterladen",
+      "downloadNamed": "{{name}} herunterladen",
+      "restoreNamed": "{{name}} wiederherstellen",
+      "deleteNamed": "{{name}} löschen",
       "delete": "Löschen",
       "restore": "Wiederherstellen"
     },
@@ -332,7 +336,8 @@
       "warning": "Dadurch werden alle aktuellen Anwendungsdaten unwiderruflich durch den Inhalt der Sicherung ersetzt. Der Server wird automatisch neu gestartet. Alle aktuellen Daten gehen verloren.",
       "confirm": "Wiederherstellen",
       "confirming": "Wird wiederhergestellt…",
-      "error": "Wiederherstellung konnte nicht gestartet werden. Bitte versuche es erneut."
+      "error": "Wiederherstellung konnte nicht gestartet werden. Bitte versuche es erneut.",
+      "uploadedWarning": "Benutzer und Passwörter aus dieser Sicherung ersetzen die aktuellen. Kalender-Apps und API-Tokens müssen neu eingerichtet werden."
     },
     "restartingMessage": "Der Server wird neu gestartet. Bitte warte einen Moment und lade dann die Seite neu.",
     "createError": "Sicherung konnte nicht erstellt werden. Bitte versuche es erneut.",
@@ -347,6 +352,32 @@
       "thenLabel": "dann",
       "loadError": "Planungsstatus konnte nicht geladen werden. Bitte versuche es erneut.",
       "off": "Automatische Sicherungen sind aus."
+    },
+    "keepSafe": "Eine Sicherung enthält alle deine Daten und deine Anmeldedaten. Bewahre heruntergeladene Sicherungen sicher auf und teile sie niemals.",
+    "upload": {
+      "button": "Sicherung hochladen",
+      "limit": "Du kannst eine Sicherung mit bis zu {{limit}} hochladen.",
+      "kept": "Hochgeladene Sicherungen bleiben erhalten, bis du sie löschst.",
+      "running": "Ein Upload läuft.",
+      "uploading": "{{name}} wird hochgeladen.",
+      "checking": "Sicherung wird geprüft …",
+      "cancel": "Upload abbrechen",
+      "cancelled": "Upload abgebrochen.",
+      "done": "Sicherung {{name}} hochgeladen.",
+      "rowLabel": "{{name}}, hochgeladen",
+      "stoppedByLeaving": "Der Upload wurde beendet, weil du die Seite verlassen hast. Es wurde nichts gespeichert.",
+      "chooseAnother": "Andere Datei wählen",
+      "tooLarge": "Diese Datei ist zu groß ({{size}}). Das Limit liegt bei {{limit}}.",
+      "proxyTooLarge": "Die Datei ist für den Proxy vor Cornerstone zu groß. Erhöhe dessen Upload-Limit und versuche es dann erneut.",
+      "newerVersion": "Diese Sicherung wurde mit Cornerstone {{backupVersion}} erstellt. Du verwendest Version {{currentVersion}}. Aktualisiere zuerst Cornerstone und lade die Sicherung dann erneut hoch.",
+      "newerVersionUnknown": "Diese Sicherung wurde mit einer neueren Version von Cornerstone erstellt als der, die du verwendest ({{currentVersion}}). Aktualisiere zuerst Cornerstone und lade die Sicherung dann erneut hoch.",
+      "connectionLost": "Die Verbindung ist abgebrochen, bevor der Upload fertig war. Es wurde nichts gespeichert. Prüfe deine Verbindung und versuche es erneut.",
+      "failed": "Der Upload ist fehlgeschlagen. Versuche es erneut."
+    },
+    "download": {
+      "started": "{{name}} wird heruntergeladen.",
+      "failed": "Der Download konnte nicht gestartet werden. Versuche es erneut.",
+      "missing": "Diese Sicherung ist nicht mehr auf dem Server vorhanden."
     }
   },
   "tradesManager": {

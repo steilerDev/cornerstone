@@ -6931,7 +6931,7 @@
   {
     "id": "PLT-090",
     "domain": "platform",
-    "name": "Move the instance to another host by restoring an archive copied into the backup directory",
+    "name": "Move the instance to another host by restoring an archive uploaded or copied to it",
     "currentLocations": [
       "No upload UI: copy the .tar.gz into BACKUP_DIR on the new host, then /settings/backups > Restore"
     ],
@@ -6939,7 +6939,11 @@
     "roles": "admin + host file access",
     "dependsOn": "BACKUP_DIR volume on both hosts",
     "entities": ["BackupArchive"],
-    "endpoints": ["GET /api/backups", "POST /api/backups/:filename/restore"],
+    "endpoints": [
+      "GET /api/backups",
+      "POST /api/backups/upload",
+      "POST /api/backups/:filename/restore"
+    ],
     "mergedFrom": []
   },
   {
@@ -7440,6 +7444,30 @@
     "dependsOn": "",
     "entities": ["ApiToken", "User"],
     "endpoints": [],
+    "mergedFrom": []
+  },
+  {
+    "id": "PLT-126",
+    "domain": "platform",
+    "name": "Download a backup",
+    "currentLocations": ["Settings > Backups > row > Download"],
+    "frequency": "rare",
+    "roles": "admin only",
+    "dependsOn": "BACKUP_DIR",
+    "entities": ["BackupArchive"],
+    "endpoints": ["GET /api/backups/:filename/download"],
+    "mergedFrom": []
+  },
+  {
+    "id": "PLT-127",
+    "domain": "platform",
+    "name": "Upload a backup made elsewhere",
+    "currentLocations": ["Settings > Backups > Upload backup"],
+    "frequency": "rare",
+    "roles": "admin only",
+    "dependsOn": "BACKUP_DIR; BACKUP_UPLOAD_MAX_SIZE_MB env (default 20 GB)",
+    "entities": ["BackupArchive"],
+    "endpoints": ["POST /api/backups/upload"],
     "mergedFrom": []
   }
 ]

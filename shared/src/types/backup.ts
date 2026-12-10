@@ -6,11 +6,19 @@
  * Manages database and file system snapshots for disaster recovery.
  */
 
+/** Where a backup came from: made by this instance, or uploaded by an admin (#2405) */
+export const BACKUP_SOURCES = ['local', 'upload'] as const;
+export type BackupSource = (typeof BACKUP_SOURCES)[number];
+
 /** Single backup archive metadata */
 export interface BackupMeta {
   filename: string;
-  createdAt: string; // ISO 8601
+  /** When the backup was made (ISO 8601) */
+  createdAt: string;
   sizeBytes: number;
+  source: BackupSource;
+  /** When the file was uploaded (ISO 8601); null for local backups */
+  uploadedAt: string | null;
 }
 
 /** Response for creating a backup */
@@ -21,6 +29,8 @@ export interface BackupResponse {
 /** Response for listing all backups */
 export interface BackupListResponse {
   backups: BackupMeta[];
+  /** Upload limit (BACKUP_UPLOAD_MAX_SIZE_MB) in bytes */
+  upload: { maxBytes: number };
 }
 
 /** Response when restore is initiated */

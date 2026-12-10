@@ -632,7 +632,9 @@ export type {
 export type { AppConfigResponse } from './types/config.js';
 
 // Backup & Restore
+export { BACKUP_SOURCES } from './types/backup.js';
 export type {
+  BackupSource,
   BackupMeta,
   BackupResponse,
   BackupListResponse,

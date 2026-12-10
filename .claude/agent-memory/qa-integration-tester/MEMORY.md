@@ -12,6 +12,7 @@
 
 ## Stories and bugs, newest first
 
+- [Story #2405 Backups upload/download client tests](story-2405-backups-client-tests.md) (2026-12-07) — fake XHR + real-api harness, status-by-role trap, 2 focus defects pinned
 - [Story #2258 vocabulary + term-hint tests](story-2258-vocabulary-german-tests.md) (2026-11-25) — --changedSince for json ripple, disk-walk guards, popover quirks, Unteraufgabe glossary gap
 - [Story #2252 Documents page tests](story-2252-documents-page-tests.md) (2026-11-15) — no planned route left, waitFor-render OOM, hasMore needs >100 rows, SidePanel/Sheet quirks
 - [Story #2251 Area page tests](story-2251-area-page-tests.md) (2026-11-13) — shell refuses heredocs/compound git, seeded trades, RelatedList ToastProvider, extraParents Back rule, Photos filter keeps rows

@@ -20,3 +20,10 @@ metadata:
 **Planned cost and quick-create copy (#2254).** Glossary "Planned cost" = "Geplante Kosten" (supportingNoun, PO-approved, deSource approved; "Planned cost range" stays a formerly of "Expected cost" and glossary.test.ts passes). The cost-line failure message names the Cost tab as "Kosten" (`common` objectTabs.tab.cost). The purchase `depError` mirrors the task `depError` wording key for key. Duration error copy is "Dauer muss 0 oder mehr Tage betragen." (the form accepts 0). Remember: du register for the new hint text.
 
 **User management quick-create (#2256).** Glossary "Sign-in method" = "Anmeldeart" (not "Anmeldemethode"); "Single sign-on" = "Single Sign-on"; "User" = "Benutzer", so "New user" = "Neuer Benutzer". The removed `createModal`/`editModal` keys were dropped from de in step with en; `userManagement.form.*` added.
+
+## Backups upload and download (#2405, 2026-12-07)
+
+- Canon "Sicherung" for backup (R16): "Sicherung hochladen", "Hochgeladen", "Herunterladen". Never "Backup" in de strings.
+- Spec wording "Sicherung wird geprüft …" (space before the ellipsis) kept as written. Elsewhere the de files use "…" with no space, so a later sweep may want one form.
+- Proposals "Upload backup" and "Uploaded" added as `general` terms with deSource `shipped` and a de.note "pending product-owner approval". "Backups" definition changed to "Copies of your data you can create, download, upload and restore." `_meta.approval` untouched.
+- Sync used the order-preserving script pattern (see audit-and-verification-rules), so de diffs contain only the new keys.

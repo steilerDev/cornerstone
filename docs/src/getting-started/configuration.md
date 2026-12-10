@@ -116,7 +116,8 @@ The OIDC callback URL is automatically derived as `<EXTERNAL_URL>/api/auth/oidc/
 |----------|---------|-------------|
 | `BACKUP_DIR` | `/backups` | Directory where backup archives are written. Must be outside the app data directory. |
 | `BACKUP_CADENCE` | -- | Cron expression for automatic scheduled backups (e.g., `0 2 * * *` for daily at 2 AM). If unset, only manual backups are available. |
-| `BACKUP_RETENTION` | -- | Maximum number of backup archives to keep. The oldest archives are deleted when the limit is exceeded. If unset, backups are kept indefinitely. |
+| `BACKUP_RETENTION` | -- | Maximum number of local backup archives to keep. The oldest local archives are deleted when the limit is exceeded. Uploaded backups are never counted or deleted. If unset, backups are kept indefinitely. |
+| `BACKUP_UPLOAD_MAX_SIZE_MB` | `20480` | Largest backup that can be uploaded, in MB (20480 MB = 20 GB). Larger uploads are refused. See [Large Uploads Behind a Reverse Proxy](/guides/backup#large-uploads-behind-a-reverse-proxy). |
 
 The backup feature is enabled whenever `BACKUP_DIR` resolves to a directory outside the app data directory -- which is true by default. See [Backups](/guides/backup) for setup, scheduling, and restore instructions.
 
