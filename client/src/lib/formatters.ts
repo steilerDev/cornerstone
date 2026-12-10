@@ -91,12 +91,66 @@ export function formatDate(
 }
 
 /**
+ * Format a date as day + short month ("Sep 29" en-US, "29. Sept." de-DE); the year is added
+ * when it differs from the year of `today`.
+ */
+export function formatDayMonth(
+  dateStr: string | null | undefined,
+  locale = 'en-US',
+  fallback = '—',
+  today: Date = new Date(),
+): string {
+  if (!dateStr) return fallback;
+  const [year, month, day] = dateStr.slice(0, 10).split('-').map(Number);
+  if (!year || !month || !day) return fallback;
+  return new Date(year, month - 1, day).toLocaleDateString(locale, {
+    month: 'short',
+    day: 'numeric',
+    ...(year !== today.getFullYear() ? { year: 'numeric' } : {}),
+  });
+}
+
+/**
+ * Format a `YYYY-MM-DD` date with the long weekday and month ("Tuesday, October 6, 2026").
+ * Timezone-safe: the parts build a local Date.
+ */
+export function formatLongDate(
+  dateStr: string | null | undefined,
+  locale = 'en-US',
+  fallback = '—',
+): string {
+  if (!dateStr) return fallback;
+  const [year, month, day] = dateStr.slice(0, 10).split('-').map(Number);
+  if (!year || !month || !day) return fallback;
+  return new Date(year, month - 1, day).toLocaleDateString(locale, {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+  });
+}
+
+/**
+ * Format a currency amount with an explicit sign for non-zero values (a minus before a negative
+ * amount, a plus before a positive one). Same fraction rules as `formatCurrency`.
+ */
+export function formatSignedCurrency(amount: number, locale = 'en-US', currency = 'EUR'): string {
+  return new Intl.NumberFormat(locale, {
+    style: 'currency',
+    currency,
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+    signDisplay: 'exceptZero',
+  }).format(amount);
+}
+
+/**
  * Format an ISO timestamp as a localized time string (HH:MM).
  *
  * @param timestamp - An ISO timestamp string or null/undefined.
  * @param locale - The locale for formatting (default: 'en-US').
  * @param fallback - Value returned when timestamp is null/undefined. Defaults to '—'.
- * @returns A localized time string, e.g. "2:45 PM", or the fallback value.
+ * @returns A localized time string, e.g. "2:45 PM" (en-US) or "14:45" (de-DE), or the fallback value.
  */
 export function formatTime(
   timestamp: string | null | undefined,
@@ -106,11 +160,31 @@ export function formatTime(
   if (!timestamp) return fallback;
   try {
     const date = new Date(timestamp);
-    return date.toLocaleTimeString(locale, {
+    return new Intl.DateTimeFormat(locale, { hour: 'numeric', minute: '2-digit' }).format(date);
+  } catch {
+    return fallback;
+  }
+}
+
+/**
+ * Format a wall-clock `HH:mm` value (no date, no timezone) in the given locale.
+ *
+ * @param hhmm - A 24-hour `HH:mm` string.
+ * @param locale - The locale for formatting (default: 'en-US').
+ * @param fallback - Returned when `hhmm` is not a valid time. Defaults to '—'.
+ */
+export function formatClockTime(hhmm: string, locale = 'en-US', fallback = '—'): string {
+  const match = /^(\d{2}):(\d{2})$/.exec(hhmm);
+  if (!match) return fallback;
+  const h = Number(match[1]);
+  const m = Number(match[2]);
+  if (h > 23 || m > 59) return fallback;
+  try {
+    return new Intl.DateTimeFormat(locale, {
       hour: 'numeric',
       minute: '2-digit',
-      hour12: true,
-    });
+      timeZone: 'UTC',
+    }).format(new Date(Date.UTC(2000, 0, 1, h, m)));
   } catch {
     return fallback;
   }
@@ -122,7 +196,7 @@ export function formatTime(
  * @param timestamp - An ISO timestamp string or null/undefined.
  * @param locale - The locale for formatting (default: 'en-US').
  * @param fallback - Value returned when timestamp is null/undefined. Defaults to '—'.
- * @returns A localized date and time string, e.g. "Feb 27, 2026 at 2:45 PM", or the fallback value.
+ * @returns A localized date and time string, e.g. "Feb 27, 2026, 2:45 PM" (en-US) or "27. Feb. 2026, 14:45" (de-DE), or the fallback value.
  */
 export function formatDateTime(
   timestamp: string | null | undefined,
@@ -132,19 +206,13 @@ export function formatDateTime(
   if (!timestamp) return fallback;
   try {
     const date = new Date(timestamp);
-    return (
-      date.toLocaleDateString(locale, {
-        year: 'numeric',
-        month: 'short',
-        day: 'numeric',
-      }) +
-      ' at ' +
-      date.toLocaleTimeString(locale, {
-        hour: 'numeric',
-        minute: '2-digit',
-        hour12: true,
-      })
-    );
+    return new Intl.DateTimeFormat(locale, {
+      year: 'numeric',
+      month: 'short',
+      day: 'numeric',
+      hour: 'numeric',
+      minute: '2-digit',
+    }).format(date);
   } catch {
     return fallback;
   }
@@ -218,6 +286,19 @@ export function formatWeekdayMonthDay(date: Date, locale = 'en-US'): string {
 }
 
 /**
+ * Format a date range as one phrase: "October 4 – 10, 2026" (en-US),
+ * "4.–10. Oktober 2026" (de-DE). Dates are UTC midnight.
+ */
+export function formatDayRange(start: Date, end: Date, locale = 'en-US'): string {
+  return new Intl.DateTimeFormat(locale, {
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+    timeZone: 'UTC',
+  }).formatRange(start, end);
+}
+
+/**
  * Format a byte count as a human-readable, locale-aware file size string
  * (e.g. "1.5 MB", "1,5 MB" in de-DE). Unit suffixes (B/KB/MB) are not
  * translated — they are standard abbreviations in both supported locales.
@@ -233,7 +314,8 @@ export function formatFileSize(bytes: number, locale = 'en-US'): string {
     );
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${oneDecimal(bytes / 1024)} KB`;
-  return `${oneDecimal(bytes / (1024 * 1024))} MB`;
+  if (bytes < 1024 * 1024 * 1024) return `${oneDecimal(bytes / (1024 * 1024))} MB`;
+  return `${oneDecimal(bytes / (1024 * 1024 * 1024))} GB`;
 }
 
 /**
@@ -273,6 +355,14 @@ export function formatHours(hours: number, locale = 'en-US'): string {
 }
 
 /**
+ * Format a quantity (cost line quantity, e.g. 12 or 2.5) with up to three decimals and no
+ * trailing zeros, grouped by the locale.
+ */
+export function formatQuantity(quantity: number, locale = 'en-US'): string {
+  return new Intl.NumberFormat(locale, { maximumFractionDigits: 3 }).format(quantity);
+}
+
+/**
  * Format a Date as a localized date + time string including the time zone
  * abbreviation (e.g. "Feb 24, 2026, 2:45 PM GMT+1"). Used where the output
  * is burned into a static artifact (e.g. a signature image) and must be
@@ -308,7 +398,7 @@ export interface Formatters {
 
 /**
  * Full set of formatter closures returned by createFormatters()/useFormatters(): the
- * PDF-builder subset (Formatters) plus the remaining nine app-wide formatters. Declaring this
+ * PDF-builder subset (Formatters) plus the remaining ten app-wide formatters. Declaring this
  * explicitly (rather than letting createFormatters()'s return type be inferred) makes the
  * "Formatters is a subset of AppFormatters" relationship a compile-time contract instead of a
  * structural coincidence that could silently drift.
@@ -316,13 +406,22 @@ export interface Formatters {
 export interface AppFormatters extends Formatters {
   getCurrencySymbol: () => string;
   formatTime: (timestamp: string | null | undefined, fallback?: string) => string;
+  formatClockTime: (hhmm: string, fallback?: string) => string;
   formatDateTime: (timestamp: string | null | undefined, fallback?: string) => string;
   formatPercent: (rate: number, digits?: number) => string;
   formatWeekdayShort: (date: Date) => string;
   formatWeekdayMonthDay: (date: Date) => string;
   formatFileSize: (bytes: number) => string;
   formatHours: (hours: number) => string;
+  formatQuantity: (quantity: number) => string;
   formatDateTimeWithZone: (date: Date) => string;
+  formatDayMonth: (dateStr: string | null | undefined, fallback?: string) => string;
+  /** Range of two `YYYY-MM-DD` dates: "October 12 – 18, 2026". */
+  formatDayRange: (start: string, end: string) => string;
+  /** Long weekday + full date: "Tuesday, October 6, 2026". */
+  formatLongDate: (dateStr: string | null | undefined, fallback?: string) => string;
+  /** Currency with an explicit sign for non-zero amounts. */
+  formatSignedCurrency: (amount: number) => string;
 }
 
 import type { ResolvedLocale } from '../contexts/LocaleContext.js';
@@ -370,10 +469,29 @@ export function createFormatters(locale: string, currency: string): AppFormatter
     ) => formatDate(dateStr, locale, fallback, monthStyle),
 
     /**
+     * Format a date as day + short month (year only when not the current year).
+     */
+    formatDayMonth: (dateStr: string | null | undefined, fallback?: string) =>
+      formatDayMonth(dateStr, locale, fallback),
+
+    formatDayRange: (start: string, end: string) =>
+      formatDayRange(new Date(`${start}T00:00:00Z`), new Date(`${end}T00:00:00Z`), locale),
+
+    formatLongDate: (dateStr: string | null | undefined, fallback?: string) =>
+      formatLongDate(dateStr, locale, fallback),
+
+    formatSignedCurrency: (amount: number) => formatSignedCurrency(amount, locale, currency),
+
+    /**
      * Format a time string using the bound locale.
      */
     formatTime: (timestamp: string | null | undefined, fallback?: string) =>
       formatTime(timestamp, locale, fallback),
+
+    /**
+     * Format an `HH:mm` wall-clock value using the bound locale.
+     */
+    formatClockTime: (hhmm: string, fallback?: string) => formatClockTime(hhmm, locale, fallback),
 
     /**
      * Format a datetime string using the bound locale.
@@ -405,6 +523,11 @@ export function createFormatters(locale: string, currency: string): AppFormatter
      * Format a duration in hours as a locale-aware string using the bound locale.
      */
     formatHours: (hours: number) => formatHours(hours, locale),
+
+    /**
+     * Format a quantity with up to three decimals using the bound locale.
+     */
+    formatQuantity: (quantity: number) => formatQuantity(quantity, locale),
 
     /**
      * Format a Date as a localized date + time string including time zone using the bound locale.

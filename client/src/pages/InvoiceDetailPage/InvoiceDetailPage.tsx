@@ -1,241 +1,290 @@
-import { useState, useEffect, useRef, type FormEvent } from 'react';
-import { useParams, useNavigate, Link } from 'react-router-dom';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import type { Invoice, InvoiceStatus, Vendor } from '@cornerstone/shared';
-import { fetchInvoiceById, updateInvoice, deleteInvoice } from '../../lib/invoicesApi.js';
-import { fetchVendors } from '../../lib/vendorsApi.js';
+import { routeUrl } from '@cornerstone/shared';
+import type { InvoiceDetail, InvoiceStatus } from '@cornerstone/shared';
+import { CostLinesSection } from '../../components/CostLineTable/index.js';
+import { useInvoiceCostLines } from '../../components/CostLineTable/useInvoiceCostLines.js';
+import { DeleteConfirmDialog } from '../../components/ConfirmDialog/DeleteConfirmDialog.js';
+import { useDocumentsPanel } from '../../components/DocumentsPanel/index.js';
+import { ObjectHistorySection } from '../../components/FeedRow/ObjectHistorySection.js';
+import { ObjectHeader } from '../../components/ObjectHeader/index.js';
+import type { ObjectHeaderPrimary } from '../../components/ObjectHeader/index.js';
+import { ObjectTabs } from '../../components/ObjectTabs/ObjectTabs.js';
+import { useObjectTabs } from '../../components/ObjectTabs/useObjectTabs.js';
+import { PageLayout } from '../../components/PageLayout/PageLayout.js';
+import { Skeleton } from '../../components/Skeleton/Skeleton.js';
+import { SummaryStrip } from '../../components/SummaryStrip/SummaryStrip.js';
+import { StatusMenu } from '../../components/StatusMenu/StatusMenu.js';
+import { invoiceTransitions } from '../../components/StatusMenu/statusVocabularies.js';
+import { useToast } from '../../components/Toast/ToastContext.js';
+import { useDocumentTitle } from '../../hooks/useDocumentTitle.js';
+import { useInvoiceDisplayTitle } from '../../hooks/useInvoiceDisplayTitle.js';
+import { useQueryTargetHighlight } from '../../hooks/useQueryTargetHighlight.js';
+import { useStatusBadgeVariants } from '../../hooks/useStatusBadgeVariants.js';
+import { useUndoableStatusChange } from '../../hooks/useUndoableStatusChange.js';
 import { ApiClientError } from '../../lib/apiClient.js';
-import { useFormatters } from '../../lib/formatters.js';
 import { translateApiError } from '../../lib/errorTranslation.js';
-import { LinkedDocumentsSection } from '../../components/documents/LinkedDocumentsSection.js';
-import { SearchPicker } from '../../components/SearchPicker/SearchPicker.js';
-import { FormError } from '../../components/FormError/FormError.js';
-import { InvoiceBudgetLinesSection } from './InvoiceBudgetLinesSection.js';
-import { InvoiceDepositsSection } from './InvoiceDepositsSection.js';
-import { InvoiceDepositFormModal } from './InvoiceDepositFormModal.js';
-import { ConvertQuotationModal } from './ConvertQuotationModal.js';
-import { useConvertQuotation } from './useConvertQuotation.js';
-import { InvoicePaperlessPickerModal } from '../../components/invoices/InvoicePaperlessPickerModal.js';
+import { deleteInvoice } from '../../lib/invoicesApi.js';
+import { changeInvoiceStatus, invoiceStatusBody } from '../../lib/statusChangeApi.js';
+import { NavAnchor } from '../../navigation/NavAnchor.js';
+import { PageBreadcrumbs } from '../../navigation/PageBreadcrumbs.js';
+import { TITLE_SEPARATOR } from '../../navigation/pageIdentity.js';
+import { useOriginState } from '../../navigation/useOriginState.js';
+import { useUserText } from '../../hooks/useUserText.js';
+import sharedStyles from '../../styles/shared.module.css';
+import { InvoiceEditDialog } from './InvoiceEditDialog.js';
+import { InvoicePaymentsPanel } from './InvoicePaymentsPanel.js';
+import { INVOICE_HEADER_ACTIONS } from './invoiceHeaderActions.js';
+import { invoiceSources } from './invoiceSources.js';
+import { useInvoiceRecord } from './useInvoiceRecord.js';
+import type { UseInvoiceRecordResult } from './useInvoiceRecord.js';
+import { useInvoiceSummaryFacts } from './useInvoiceSummaryFacts.js';
+import { usePaymentDialogs } from './usePaymentDialogs.js';
 import styles from './InvoiceDetailPage.module.css';
-import { INVOICE_STATUSES } from '@cornerstone/shared';
-import { I18N_UNION_KEYS } from '../../i18n/unionKeys.js';
 
-// STATUS_LABELS will be dynamically generated from i18n
-
-interface InvoiceFormState {
-  invoiceNumber: string;
-  amount: string;
-  date: string;
-  dueDate: string;
-  status: InvoiceStatus;
-  notes: string;
-  vendorId: string;
-  vendorName: string;
+/** Reads the route id once; the view below always has an invoice id. */
+export function InvoiceDetailPage() {
+  const { id } = useParams<{ id: string }>();
+  if (!id) return <Navigate to={routeUrl('invoices')} replace />;
+  return <InvoiceDetailView id={id} />;
 }
 
-export function InvoiceDetailPage() {
-  const {
-    formatCurrency,
-    formatDate,
-    formatTime: _formatTime,
-    formatDateTime: _formatDateTime,
-  } = useFormatters();
+function InvoiceDetailView({ id }: { id: string }) {
+  const { t } = useTranslation('budget');
+  const { t: tc } = useTranslation('common');
+  const navigate = useNavigate();
+  const record = useInvoiceRecord(id);
+  const { invoice, isLoading, error, notFound } = record;
+
+  const invoiceTitle = useInvoiceDisplayTitle(invoice);
+  // The title of the loaded invoice, or the plain noun while it is not (or cannot be) shown.
+  const invoiceName = invoiceTitle ?? tc('navigation.invoice');
+  const h1Text =
+    isLoading || !invoice
+      ? notFound && !isLoading
+        ? tc('navigation.invoiceNotFound')
+        : tc('navigation.invoice')
+      : invoiceName;
+  useDocumentTitle(h1Text);
+  const originState = useOriginState(invoice ? invoiceTitle : null);
+
+  if (isLoading) {
+    return (
+      <PageLayout title={h1Text} breadcrumbs={<PageBreadcrumbs />}>
+        <Skeleton lines={4} loadingLabel={t('invoiceDetail.loading')} />
+      </PageLayout>
+    );
+  }
+
+  if (error || !invoice) {
+    return (
+      <PageLayout title={h1Text} breadcrumbs={<PageBreadcrumbs />}>
+        <div className={styles.errorCard} role="alert">
+          {notFound ? null : <h2 className={styles.errorTitle}>{t('invoiceDetail.error')}</h2>}
+          <p>{error}</p>
+          <div className={styles.errorActions}>
+            <button
+              type="button"
+              className={sharedStyles.btnSecondary}
+              onClick={() => navigate(routeUrl('invoices'))}
+            >
+              {tc('navigation.backTo', { origin: tc('navigation.invoices') })}
+            </button>
+            <button
+              type="button"
+              className={sharedStyles.btnSecondary}
+              onClick={() => void record.reload()}
+            >
+              {t('common:button.retry')}
+            </button>
+          </div>
+        </div>
+      </PageLayout>
+    );
+  }
+
+  return (
+    <InvoiceDetailLoaded
+      id={id}
+      invoice={invoice}
+      record={record}
+      h1Text={h1Text}
+      invoiceName={invoiceName}
+      originState={originState}
+    />
+  );
+}
+
+interface InvoiceDetailLoadedProps {
+  readonly id: string;
+  readonly invoice: InvoiceDetail;
+  readonly record: UseInvoiceRecordResult;
+  readonly h1Text: string;
+  readonly invoiceName: string;
+  readonly originState: ReturnType<typeof useOriginState>;
+}
+
+function InvoiceDetailLoaded({
+  id,
+  invoice,
+  record,
+  h1Text,
+  invoiceName,
+  originState,
+}: InvoiceDetailLoadedProps) {
   const { t } = useTranslation('budget');
   const { t: tErrors } = useTranslation('errors');
-  const { id } = useParams<{ id: string }>();
+  const { t: tc } = useTranslation('common');
   const navigate = useNavigate();
+  const { showToast } = useToast();
+  const userText = useUserText();
+  const statusVariants = useStatusBadgeVariants();
+  const { run: runStatusChange } = useUndoableStatusChange();
+  const [searchParams] = useSearchParams();
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const paymentDeepLinkHandledRef = useRef(false);
 
-  const [invoice, setInvoice] = useState<Invoice | null>(null);
-  const [isLoading, setIsLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-
-  // Edit modal
-  const [showEditModal, setShowEditModal] = useState(false);
-  const [editForm, setEditForm] = useState<InvoiceFormState>({
-    invoiceNumber: '',
-    amount: '',
-    date: '',
-    dueDate: '',
-    status: 'pending',
-    notes: '',
-    vendorId: '',
-    vendorName: '',
+  const costLines = useInvoiceCostLines(id);
+  const documents = useDocumentsPanel('invoice', id);
+  const tabs = useObjectTabs(['cost', 'payments', 'history']);
+  const payments = usePaymentDialogs({ invoice, costLines, onSaved: record.refresh });
+  const sources = useMemo(
+    () => invoiceSources(costLines.lines, costLines.budgetSources),
+    [costLines.lines, costLines.budgetSources],
+  );
+  const facts = useInvoiceSummaryFacts({
+    invoice,
+    costLines,
+    documentsFact: documents.fact,
+    tabs,
+    originState,
   });
-  const [isUpdating, setIsUpdating] = useState(false);
-  const [editError, setEditError] = useState('');
-  const [vendorError, setVendorError] = useState('');
 
-  // Delete modal
+  const [showEditModal, setShowEditModal] = useState(false);
   const [showDeleteModal, setShowDeleteModal] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState('');
+  const [deleteBlocked, setDeleteBlocked] = useState(false);
 
-  // Story #2107: quotation-to-final-invoice conversion
-  const [sectionsKey, setSectionsKey] = useState(0);
-  const headingRef = useRef<HTMLHeadingElement>(null);
-  const focusHeadingAfterConvertRef = useRef(false);
+  const isOffer = invoice.status === 'quotation';
 
-  /** Silent re-fetch: does not toggle the page loading state. */
-  const refreshInvoice = async (): Promise<Invoice> => {
-    const fresh = await fetchInvoiceById(id!);
-    setInvoice(fresh);
-    return fresh;
-  };
+  // A link that carries only ?payment= (History, Attention) lands on the Payments tab.
+  useEffect(() => {
+    if (paymentDeepLinkHandledRef.current) return;
+    paymentDeepLinkHandledRef.current = true;
+    if (searchParams.has('payment') && tabs.active !== 'payments') tabs.select('payments');
+  }, [searchParams, tabs]);
 
-  const convert = useConvertQuotation({
-    invoice,
-    refreshInvoice,
-    onConverted: (converted) => {
-      setInvoice(converted);
-      setSectionsKey((k) => k + 1);
-      focusHeadingAfterConvertRef.current = true;
-    },
+  useQueryTargetHighlight({
+    param: 'payment',
+    ready: tabs.active === 'payments',
+    selector: (paymentId) =>
+      `[data-testid="invoice-progress-payments-link-${CSS.escape(paymentId)}"], [data-testid="invoice-refunds-link-${CSS.escape(paymentId)}"]`,
+    highlightClassName: styles.paymentTarget!,
+    onMissing: () => showToast('info', t('invoiceDetail.deposits.paymentGone')),
   });
 
-  // The Convert button unmounts once the status changes, so move focus to the page heading.
-  useEffect(() => {
-    if (focusHeadingAfterConvertRef.current) {
-      focusHeadingAfterConvertRef.current = false;
-      headingRef.current?.focus();
-    }
-  }, [invoice]);
-
-  useEffect(() => {
-    if (!id) return;
-    void loadInvoice();
-    // eslint-disable-next-line @eslint-react/exhaustive-deps -- loadInvoice is defined in component body; effect re-runs on intended trigger only
-  }, [id]);
-
-  const loadInvoice = async () => {
-    if (!id) return;
-    setIsLoading(true);
-    setError(null);
-    try {
-      const data = await fetchInvoiceById(id);
-      setInvoice(data);
-    } catch (err) {
-      if (err instanceof ApiClientError) {
-        if (err.statusCode === 404) {
-          setError(t('invoiceDetail.invoiceNotFound'));
-        } else {
-          setError(translateApiError(err.error.code, tErrors));
-        }
-      } else {
-        setError(t('invoiceDetail.invoiceNotFound'));
-      }
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
-  const openEditModal = () => {
-    if (!invoice) return;
-    setEditForm({
-      invoiceNumber: invoice.invoiceNumber ?? '',
-      amount: invoice.amount.toString(),
-      date: invoice.date.slice(0, 10),
-      dueDate: invoice.dueDate ? invoice.dueDate.slice(0, 10) : '',
-      status: invoice.status,
-      notes: invoice.notes ?? '',
-      vendorId: invoice.vendorId,
-      vendorName: invoice.vendorName ?? '',
+  const applyStatus = (to: InvoiceStatus) =>
+    runStatusChange({
+      request: () => changeInvoiceStatus(invoice.vendorId, invoice.id, invoiceStatusBody(to)),
+      recordName: invoiceName,
+      statusLabel: statusVariants.invoice[to].label,
+      dedupeKey: `invoice:${invoice.id}`,
+      onChanged: () => void record.refresh(),
+      onUndone: async () => {
+        await record.refresh();
+      },
     });
-    setEditError('');
-    setVendorError('');
-    setShowEditModal(true);
+
+  const statusMenuProps = {
+    transitions: invoiceTransitions(tc, invoice),
+    badge: { variants: statusVariants.invoice, value: invoice.status },
+    currentLabel: statusVariants.invoice[invoice.status].label,
+    focusFallbackRef: headingRef,
+    onApply: (to: InvoiceStatus) => applyStatus(to),
   };
 
-  const closeEditModal = () => {
-    if (!isUpdating) {
-      setShowEditModal(false);
-      setEditError('');
-      setVendorError('');
-    }
+  const openAddPayment = () => {
+    const active = document.activeElement;
+    payments.openAdd('deposit', active instanceof HTMLElement ? active : null);
   };
 
-  const handleUpdate = async (event: FormEvent) => {
-    event.preventDefault();
-    if (!invoice) return;
-    const amount = parseFloat(editForm.amount);
-    if (isNaN(amount) || amount <= 0) {
-      setEditError(t('invoiceDetail.validation.amountRequired'));
-      return;
+  const actions = INVOICE_HEADER_ACTIONS[invoice.status];
+  let primary: ObjectHeaderPrimary<InvoiceStatus>;
+  switch (actions.primary) {
+    case 'markPaid':
+      primary = {
+        kind: 'status',
+        status: { ...statusMenuProps, actionTo: 'paid', testId: 'invoice-primary-mark-paid' },
+      };
+      break;
+    case 'prepareBankReport': {
+      const [only] = sources;
+      primary = {
+        kind: 'link',
+        label: t('invoicePage.actions.prepareBankReport'),
+        to: routeUrl(
+          'bankReport',
+          undefined,
+          sources.length === 1 && only ? { type: 'claim', sourceId: only.id } : { type: 'claim' },
+        ),
+        state: originState,
+        testId: 'invoice-primary-bank-report',
+      };
+      break;
     }
-    if (!editForm.date) {
-      setEditError(t('invoiceDetail.validation.dateRequired'));
-      return;
-    }
-    if (!editForm.vendorId) {
-      setVendorError(t('invoiceDetail.validation.vendorRequired'));
-      return;
-    }
-    setIsUpdating(true);
-    setEditError('');
-    setVendorError('');
-    try {
-      const updated = await updateInvoice(invoice.vendorId, invoice.id, {
-        invoiceNumber: editForm.invoiceNumber.trim() || null,
-        amount,
-        date: editForm.date,
-        dueDate: editForm.dueDate || null,
-        status: editForm.status,
-        notes: editForm.notes.trim() || null,
-        vendorId: editForm.vendorId,
-      });
-      setInvoice(updated);
-      setShowEditModal(false);
-    } catch (err) {
-      if (err instanceof ApiClientError) {
-        if (err.statusCode === 404 && err.error.code === 'NOT_FOUND') {
-          setEditError(t('invoiceDetail.messages.vendorNotFound'));
-        } else if (err.error.code === 'ITEMIZED_SUM_EXCEEDS_INVOICE') {
-          const itemizedTotal =
-            (err.error.details as { itemizedTotal?: number } | undefined)?.itemizedTotal ?? 0;
-          setEditError(
-            t('invoiceDetail.messages.amountBelowItemized', {
-              itemizedTotal: formatCurrency(itemizedTotal),
-            }),
-          );
-        } else if (err.error.code === 'DEPOSITS_EXCEED_INVOICE_TOTAL') {
-          const netDeposits =
-            (err.error.details as { netDeposits?: number } | undefined)?.netDeposits ?? 0;
-          setEditError(
-            t('invoiceDetail.messages.amountBelowNetDeposits', {
-              netDeposits: formatCurrency(netDeposits),
-            }),
-          );
-        } else {
-          setEditError(translateApiError(err.error.code, tErrors));
-        }
-      } else {
-        setEditError(t('invoiceDetail.messages.updateError'));
-      }
-    } finally {
-      setIsUpdating(false);
-    }
-  };
+    case 'addProgressPayment':
+      primary = {
+        kind: 'button',
+        label: t('invoicePage.actions.addProgressPayment'),
+        onClick: openAddPayment,
+        testId: 'invoice-primary-add-payment',
+      };
+      break;
+  }
+
+  const vendorName = invoice.vendorName;
+  const description = (
+    <>
+      <NavAnchor
+        to={routeUrl('company', { id: invoice.vendorId })}
+        state={originState}
+        data-testid="invoice-company-link"
+        {...userText(styles.companyLink)}
+      >
+        {vendorName}
+      </NavAnchor>
+      {invoice.notes ? (
+        <>
+          {TITLE_SEPARATOR}
+          <span {...userText()}>{invoice.notes}</span>
+        </>
+      ) : null}
+    </>
+  );
 
   const openDeleteModal = () => {
     setDeleteError('');
+    setDeleteBlocked(false);
     setShowDeleteModal(true);
   };
 
   const closeDeleteModal = () => {
-    if (!isDeleting) {
-      setShowDeleteModal(false);
-      setDeleteError('');
-    }
+    setShowDeleteModal(false);
+    setDeleteError('');
+    setDeleteBlocked(false);
   };
 
   const handleDelete = async () => {
-    if (!invoice) return;
     setIsDeleting(true);
     setDeleteError('');
     try {
       await deleteInvoice(invoice.vendorId, invoice.id);
-      navigate('/budget/invoices');
+      navigate(routeUrl('invoices'), { replace: true });
     } catch (err) {
       if (err instanceof ApiClientError) {
+        setDeleteBlocked(err.statusCode === 409);
         setDeleteError(translateApiError(err.error.code, tErrors));
       } else {
         setDeleteError(t('invoiceDetail.messages.deleteError'));
@@ -245,400 +294,140 @@ export function InvoiceDetailPage() {
     }
   };
 
-  if (isLoading) {
-    return (
-      <div className={styles.container}>
-        <div className={styles.loading}>{t('invoiceDetail.loading')}</div>
-      </div>
-    );
-  }
+  const typeLabel = tc(isOffer ? 'navigation.offer' : 'navigation.invoice');
 
-  if (error || !invoice) {
-    return (
-      <div className={styles.container}>
-        <div className={styles.errorCard} role="alert">
-          <h2 className={styles.errorTitle}>{t('invoiceDetail.error')}</h2>
-          <p>{error ?? t('invoiceDetail.invoiceNotFound')}</p>
-          <div className={styles.errorActions}>
-            <button
-              type="button"
-              className={styles.secondaryButton}
-              onClick={() => navigate('/budget/invoices')}
-            >
-              {t('invoiceDetail.backToInvoices')}
-            </button>
-            <button type="button" className={styles.button} onClick={() => void loadInvoice()}>
-              {t('invoiceDetail.retry')}
-            </button>
-          </div>
-        </div>
-      </div>
-    );
-  }
-
-  return (
-    <div className={styles.container}>
-      <div className={styles.content}>
-        {/* Navigation buttons */}
-        <div className={styles.navButtons}>
+  const header = (
+    <ObjectHeader
+      title={h1Text}
+      titleIsUserText={Boolean(invoice.vendorName.trim() || invoice.invoiceNumber?.trim())}
+      breadcrumbs={<PageBreadcrumbs />}
+      description={description}
+      headingRef={headingRef}
+      testId="invoice-header"
+      status={
+        isOffer ? undefined : <StatusMenu {...statusMenuProps} testId="invoice-status-badge" />
+      }
+      secondary={
+        actions.secondary === 'convert' ? (
+          <NavAnchor
+            to={routeUrl('invoiceConvert', { id: invoice.id })}
+            state={originState}
+            className={styles.convertLink}
+            data-testid="convert-quotation-button"
+          >
+            {t('invoiceDetail.buttons.convertToFinal')}
+          </NavAnchor>
+        ) : actions.secondary === 'addProgressPayment' ? (
           <button
             type="button"
-            className={styles.backButton}
-            onClick={() => navigate('/budget/invoices')}
+            className={sharedStyles.btnSecondary}
+            data-testid="invoice-secondary-add-payment"
+            onClick={(event) => payments.openAdd('deposit', event.currentTarget)}
           >
-            ← {t('invoiceDetail.backToInvoices')}
+            {t('invoicePage.actions.addProgressPayment')}
           </button>
-        </div>
+        ) : undefined
+      }
+      primary={primary}
+      menu={{
+        onDelete: openDeleteModal,
+        extraItems: [
+          {
+            id: 'edit',
+            label: t('invoicePage.actions.editDetails'),
+            onClick: () => setShowEditModal(true),
+            testId: 'invoice-menu-edit',
+          },
+        ],
+      }}
+    />
+  );
 
-        {/* Page heading */}
-        <div className={styles.headerRow}>
-          <div className={styles.pageHeading}>
-            <h1 className={styles.pageTitle} ref={headingRef} tabIndex={-1}>
-              {invoice.invoiceNumber
-                ? `#${invoice.invoiceNumber}`
-                : t('invoiceDetail.invoiceDetails')}
-            </h1>
-            <span className={`${styles.statusBadge} ${styles[`status_${invoice.status}`]}`}>
-              {t(I18N_UNION_KEYS.invoiceDetailStatusLabel.key(invoice.status))}
-            </span>
-          </div>
-          <div className={styles.pageActions}>
-            {invoice.status === 'quotation' && (
-              <button
-                type="button"
-                className={styles.convertButton}
-                data-testid="convert-quotation-button"
-                onClick={convert.open}
-              >
-                {t('invoiceDetail.buttons.convertToFinal')}
-              </button>
-            )}
-            <button type="button" className={styles.editButton} onClick={openEditModal}>
-              {t('invoiceDetail.buttons.edit')}
-            </button>
-            <button type="button" className={styles.deleteButton} onClick={openDeleteModal}>
-              {t('invoiceDetail.buttons.delete')}
-            </button>
-          </div>
-        </div>
+  return (
+    <PageLayout header={header}>
+      <SummaryStrip typeLabel={typeLabel} facts={facts} testId="invoice-summary" />
 
-        {/* Detail card */}
-        <section className={styles.card}>
-          <div className={styles.cardHeader}>
-            <h2 className={styles.cardTitle}>{t('invoiceDetail.invoiceDetails')}</h2>
-          </div>
-          <dl className={styles.infoList}>
-            <div className={styles.infoRow}>
-              <dt className={styles.infoLabel}>{t('invoiceDetail.detailFields.invoiceNumber')}</dt>
-              <dd className={styles.infoValue}>{invoice.invoiceNumber ?? '\u2014'}</dd>
+      <ObjectTabs
+        controller={tabs}
+        typeLabel={typeLabel}
+        idPrefix="invoice-tabs"
+        counts={{
+          cost: costLines.loading ? null : costLines.lines.length,
+          payments: invoice.deposits.length,
+        }}
+        panels={{
+          cost: () => (
+            <div className={styles.costCard}>
+              <CostLinesSection
+                host={{
+                  kind: 'invoice',
+                  id: invoice.id,
+                  label: invoiceName,
+                  status: invoice.status,
+                  amount: invoice.amount,
+                  vendorId: invoice.vendorId,
+                }}
+                documentLines={costLines}
+                onChanged={async () => {
+                  await record.refresh();
+                }}
+                linkState={originState}
+              />
             </div>
-            <div className={styles.infoRow}>
-              <dt className={styles.infoLabel}>{t('invoiceDetail.detailFields.vendor')}</dt>
-              <dd className={styles.infoValue}>
-                <Link to={`/settings/vendors/${invoice.vendorId}`} className={styles.infoLink}>
-                  {invoice.vendorName}
-                </Link>
-              </dd>
-            </div>
-            <div className={styles.infoRow}>
-              <dt className={styles.infoLabel}>{t('invoiceDetail.detailFields.amount')}</dt>
-              <dd className={`${styles.infoValue} ${styles.infoValueAmount}`}>
-                {formatCurrency(invoice.amount)}
-              </dd>
-            </div>
-            <div className={styles.infoRow}>
-              <dt className={styles.infoLabel}>{t('invoiceDetail.detailFields.date')}</dt>
-              <dd className={styles.infoValue}>{formatDate(invoice.date)}</dd>
-            </div>
-            <div className={styles.infoRow}>
-              <dt className={styles.infoLabel}>{t('invoiceDetail.detailFields.dueDate')}</dt>
-              <dd className={styles.infoValue}>
-                {invoice.dueDate ? formatDate(invoice.dueDate) : '\u2014'}
-              </dd>
-            </div>
-            <div className={styles.infoRow}>
-              <dt className={styles.infoLabel}>{t('invoiceDetail.detailFields.status')}</dt>
-              <dd className={styles.infoValue}>
-                <span className={`${styles.statusBadge} ${styles[`status_${invoice.status}`]}`}>
-                  {t(I18N_UNION_KEYS.invoiceDetailStatusLabel.key(invoice.status))}
-                </span>
-              </dd>
-            </div>
-            <div className={styles.infoRow}>
-              <dt className={styles.infoLabel}>{t('invoiceDetail.detailFields.notes')}</dt>
-              <dd className={`${styles.infoValue} ${invoice.notes ? styles.infoValueNotes : ''}`}>
-                {invoice.notes ?? '\u2014'}
-              </dd>
-            </div>
-            <div className={styles.infoRow}>
-              <dt className={styles.infoLabel}>{t('invoiceDetail.detailFields.createdBy')}</dt>
-              <dd className={styles.infoValue}>{invoice.createdBy?.displayName ?? '\u2014'}</dd>
-            </div>
-          </dl>
-        </section>
+          ),
+          payments: () => (
+            <InvoicePaymentsPanel
+              invoice={invoice}
+              payments={payments}
+              onChanged={record.refresh}
+              headingRef={headingRef}
+              originState={originState}
+            />
+          ),
+          history: () => (
+            <ObjectHistorySection
+              entityType="invoice"
+              entityId={id}
+              revision={record.revision}
+              testIdPrefix="invoice-history"
+              labels={{
+                title: t('invoicePage.history.title'),
+                empty: t('invoicePage.history.empty'),
+                loadError: t('invoicePage.history.loadError'),
+                retry: t('invoicePage.history.retry'),
+                showAll: t('invoicePage.history.showAll'),
+              }}
+            />
+          ),
+        }}
+      />
 
-        <InvoiceDepositsSection
-          invoiceId={id!}
-          invoiceStatus={invoice.status}
-          deposits={invoice.deposits}
-          finalPaymentAmount={invoice.finalPaymentAmount}
-          onDepositMutated={() => void loadInvoice()}
-        />
+      {documents.panel}
 
-        <InvoiceBudgetLinesSection
-          key={`lines-${sectionsKey}`}
-          invoiceId={id!}
-          invoiceTotal={invoice.amount}
-        />
+      {payments.dialog}
 
-        <LinkedDocumentsSection key={`docs-${sectionsKey}`} entityType="invoice" entityId={id!} />
-      </div>
-
-      {/* Quotation conversion flow: one modal at a time, never stacked */}
-      {convert.view === 'form' && <ConvertQuotationModal convert={convert} />}
-      {convert.view === 'paperless' && (
-        <InvoicePaperlessPickerModal
-          onDocumentSelected={convert.onDocumentSelected}
-          onManualEntry={convert.onPickerClosed}
-          onClose={convert.onPickerClosed}
-          paperlessUrl={convert.paperless.paperlessUrl}
-        />
-      )}
-      {convert.view === 'refund' && (
-        <InvoiceDepositFormModal
-          invoiceId={invoice.id}
-          mode="add"
-          lockEntryType
-          initialValues={{ entryType: 'refund', status: 'pending', ...convert.refundPreset }}
-          budgetSources={convert.budgetSources}
-          onSaved={() => void convert.onRefundSaved()}
-          onClose={convert.onRefundClosed}
-        />
-      )}
-
-      {/* Edit invoice modal */}
       {showEditModal && (
-        <div
-          className={styles.modal}
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="edit-modal-title"
-        >
-          <div className={styles.modalBackdrop} onClick={closeEditModal} />
-          <div className={`${styles.modalContent} ${styles.modalContentWide}`}>
-            <h2 id="edit-modal-title" className={styles.modalTitle}>
-              {t('invoiceDetail.modal.editTitle')}
-            </h2>
-            <form onSubmit={handleUpdate} className={styles.form} noValidate>
-              {editError && (
-                <div className={styles.errorBanner} role="alert">
-                  {editError}
-                </div>
-              )}
-
-              <div className={styles.formRow}>
-                <div className={styles.fieldGrow}>
-                  <label htmlFor="edit-invoice-number" className={styles.label}>
-                    {t('invoiceDetail.form.invoiceNumber')}
-                  </label>
-                  <input
-                    type="text"
-                    id="edit-invoice-number"
-                    value={editForm.invoiceNumber}
-                    onChange={(e) => setEditForm({ ...editForm, invoiceNumber: e.target.value })}
-                    className={styles.input}
-                    placeholder={t('invoiceDetail.form.placeholders.invoiceNumber')}
-                    maxLength={100}
-                    disabled={isUpdating}
-                  />
-                </div>
-                <div className={styles.fieldGrow}>
-                  <label htmlFor="edit-amount" className={styles.label}>
-                    {t('invoiceDetail.form.amount')}{' '}
-                    <span className={styles.required}>{t('invoiceDetail.form.required')}</span>
-                  </label>
-                  <input
-                    type="number"
-                    id="edit-amount"
-                    value={editForm.amount}
-                    onChange={(e) => setEditForm({ ...editForm, amount: e.target.value })}
-                    className={styles.input}
-                    placeholder="0.00"
-                    min="0.01"
-                    step="0.01"
-                    required
-                    disabled={isUpdating}
-                    onWheel={(e) => e.currentTarget.blur()}
-                  />
-                </div>
-              </div>
-
-              <div className={styles.field}>
-                <label htmlFor="edit-vendor" className={styles.label}>
-                  {t('invoiceDetail.form.vendor')}{' '}
-                  <span className={styles.required}>{t('invoiceDetail.form.required')}</span>
-                </label>
-                <SearchPicker<Vendor>
-                  id="edit-vendor"
-                  value={editForm.vendorId}
-                  onChange={(id) => setEditForm({ ...editForm, vendorId: id })}
-                  excludeIds={[]}
-                  disabled={isUpdating}
-                  placeholder={t('invoiceDetail.form.placeholders.vendor')}
-                  searchFn={async (query) => {
-                    const res = await fetchVendors({ q: query, pageSize: 50 });
-                    return res.vendors;
-                  }}
-                  renderItem={(vendor) => ({ id: vendor.id, label: vendor.name })}
-                  showItemsOnFocus
-                  initialTitle={editForm.vendorName}
-                  noResultsMessage={t('invoiceDetail.form.noVendorsFound')}
-                />
-                <FormError message={vendorError} variant="field" />
-              </div>
-
-              <div className={styles.formRow}>
-                <div className={styles.fieldGrow}>
-                  <label htmlFor="edit-date" className={styles.label}>
-                    {t('invoiceDetail.form.invoiceDate')}{' '}
-                    <span className={styles.required}>{t('invoiceDetail.form.required')}</span>
-                  </label>
-                  <input
-                    type="date"
-                    id="edit-date"
-                    value={editForm.date}
-                    onChange={(e) => setEditForm({ ...editForm, date: e.target.value })}
-                    className={styles.input}
-                    required
-                    disabled={isUpdating}
-                  />
-                </div>
-                <div className={styles.fieldGrow}>
-                  <label htmlFor="edit-due-date" className={styles.label}>
-                    {t('invoiceDetail.form.dueDate')}
-                  </label>
-                  <input
-                    type="date"
-                    id="edit-due-date"
-                    value={editForm.dueDate}
-                    onChange={(e) => setEditForm({ ...editForm, dueDate: e.target.value })}
-                    className={styles.input}
-                    disabled={isUpdating}
-                  />
-                </div>
-              </div>
-
-              <div className={styles.field}>
-                <label htmlFor="edit-status" className={styles.label}>
-                  {t('invoiceDetail.form.status')}
-                </label>
-                <select
-                  id="edit-status"
-                  value={editForm.status}
-                  onChange={(e) =>
-                    setEditForm({ ...editForm, status: e.target.value as InvoiceStatus })
-                  }
-                  className={styles.select}
-                  disabled={isUpdating}
-                >
-                  {INVOICE_STATUSES.map((status) => (
-                    <option key={status} value={status}>
-                      {t(I18N_UNION_KEYS.invoiceDetailStatusLabel.key(status))}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div className={styles.field}>
-                <label htmlFor="edit-notes" className={styles.label}>
-                  {t('invoiceDetail.form.notes')}
-                </label>
-                <textarea
-                  id="edit-notes"
-                  value={editForm.notes}
-                  onChange={(e) => setEditForm({ ...editForm, notes: e.target.value })}
-                  className={styles.textarea}
-                  rows={3}
-                  disabled={isUpdating}
-                />
-              </div>
-
-              <div className={styles.modalActions}>
-                <button
-                  type="button"
-                  className={styles.cancelButton}
-                  onClick={closeEditModal}
-                  disabled={isUpdating}
-                >
-                  {t('invoiceDetail.buttons.cancel')}
-                </button>
-                <button
-                  type="submit"
-                  className={styles.saveButton}
-                  disabled={isUpdating || !editForm.amount || !editForm.date}
-                >
-                  {isUpdating ? t('invoiceDetail.buttons.saving') : t('invoiceDetail.buttons.save')}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
+        <InvoiceEditDialog
+          invoice={invoice}
+          onSaved={record.refresh}
+          onClose={() => setShowEditModal(false)}
+        />
       )}
 
-      {/* Delete confirmation modal */}
       {showDeleteModal && (
-        <div
-          className={styles.modal}
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="delete-modal-title"
-        >
-          <div className={styles.modalBackdrop} onClick={closeDeleteModal} />
-          <div className={styles.modalContent}>
-            <h2 id="delete-modal-title" className={styles.modalTitle}>
-              {t('invoiceDetail.modal.deleteTitle')}
-            </h2>
-            <p className={styles.modalText}>
-              {t('invoiceDetail.modal.deleteConfirm', {
-                number: invoice.invoiceNumber
-                  ? `#${invoice.invoiceNumber}`
-                  : t('invoiceDetail.invoiceDetails')!,
-                amount: formatCurrency(invoice.amount),
-              })}
-            </p>
-            {deleteError ? (
-              <div className={styles.errorBanner} role="alert">
-                {deleteError}
-              </div>
-            ) : (
-              <p className={styles.modalWarning}>{t('invoiceDetail.modal.deleteWarning')}</p>
-            )}
-            <div className={styles.modalActions}>
-              <button
-                type="button"
-                className={styles.cancelButton}
-                onClick={closeDeleteModal}
-                disabled={isDeleting}
-              >
-                {t('invoiceDetail.buttons.cancel')}
-              </button>
-              {!deleteError && (
-                <button
-                  type="button"
-                  className={styles.confirmDeleteButton}
-                  onClick={() => void handleDelete()}
-                  disabled={isDeleting}
-                >
-                  {isDeleting
-                    ? t('invoiceDetail.buttons.deleting')
-                    : t('invoiceDetail.modal.deleteTitle')}
-                </button>
-              )}
-            </div>
-          </div>
-        </div>
+        <DeleteConfirmDialog
+          entityType="invoice"
+          id={id}
+          name={invoiceName}
+          busy={isDeleting}
+          error={deleteError || null}
+          blocked={deleteBlocked}
+          onConfirm={() => void handleDelete()}
+          onCancel={closeDeleteModal}
+          testIdPrefix="invoice-delete"
+        />
       )}
-    </div>
+    </PageLayout>
   );
 }
 

@@ -1,9 +1,17 @@
 import { describe, it, expect, beforeEach, afterEach } from '@jest/globals';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import Fastify from 'fastify';
 import { buildApp } from '../app.js';
-import { loadConfig } from './config.js';
+import configPlugin, {
+  INTEGRATION_ENV,
+  diaryAutoEventsWarning,
+  effectivePhotoMaxFileSizeBytes,
+  loadConfig,
+  photoLimitWarning,
+} from './config.js';
+import { MULTIPART_FILE_SIZE_CAP_MB } from '../constants.js';
 import type { FastifyInstance } from 'fastify';
 
 describe('Configuration Module - loadConfig() Pure Function', () => {
@@ -33,11 +41,11 @@ describe('Configuration Module - loadConfig() Pure Function', () => {
         paperlessEnabled: false,
         photoStoragePath: '/app/data/photos',
         photoMaxFileSizeMb: 20,
-        diaryAutoEvents: true,
         diaryDraftRetentionDays: 30,
         currency: 'EUR',
         vatRate: 0.19,
         backupDir: '/backups',
+        backupUploadMaxSizeMb: 20480,
         backupCadence: undefined,
         backupRetention: undefined,
         // LLM auto-itemization fields (Story #1546)
@@ -85,11 +93,11 @@ describe('Configuration Module - loadConfig() Pure Function', () => {
         paperlessEnabled: false,
         photoStoragePath: '/app/data/photos',
         photoMaxFileSizeMb: 20,
-        diaryAutoEvents: true,
         diaryDraftRetentionDays: 30,
         currency: 'EUR',
         vatRate: 0.19,
         backupDir: '/backups',
+        backupUploadMaxSizeMb: 20480,
         backupCadence: undefined,
         backupRetention: undefined,
         // LLM auto-itemization fields (Story #1546)
@@ -139,11 +147,11 @@ describe('Configuration Module - loadConfig() Pure Function', () => {
         paperlessEnabled: false,
         photoStoragePath: '/custom/path/photos',
         photoMaxFileSizeMb: 20,
-        diaryAutoEvents: true,
         diaryDraftRetentionDays: 30,
         currency: 'EUR',
         vatRate: 0.19,
         backupDir: '/backups',
+        backupUploadMaxSizeMb: 20480,
         backupCadence: undefined,
         backupRetention: undefined,
         // LLM auto-itemization fields (Story #1546)
@@ -188,11 +196,11 @@ describe('Configuration Module - loadConfig() Pure Function', () => {
         paperlessEnabled: false,
         photoStoragePath: '/app/data/photos',
         photoMaxFileSizeMb: 20,
-        diaryAutoEvents: true,
         diaryDraftRetentionDays: 30,
         currency: 'EUR',
         vatRate: 0.19,
         backupDir: '/backups',
+        backupUploadMaxSizeMb: 20480,
         backupCadence: undefined,
         backupRetention: undefined,
         // LLM auto-itemization fields (Story #1546)
@@ -1242,6 +1250,26 @@ describe('Configuration Module - loadConfig() Pure Function', () => {
       });
     });
 
+    describe('BACKUP_UPLOAD_MAX_SIZE_MB (#2405)', () => {
+      it('defaults to 20480 (20 GB) when unset or empty', () => {
+        expect(loadConfig({}).backupUploadMaxSizeMb).toBe(20480);
+        expect(loadConfig({ BACKUP_UPLOAD_MAX_SIZE_MB: '' }).backupUploadMaxSizeMb).toBe(20480);
+      });
+
+      it('takes a positive integer', () => {
+        expect(loadConfig({ BACKUP_UPLOAD_MAX_SIZE_MB: '512' }).backupUploadMaxSizeMb).toBe(512);
+      });
+
+      it.each(['0', '-5', '20abc', '1.5', '1e3', ' 20', 'abc'])(
+        'rejects %p, naming the variable',
+        (raw) => {
+          expect(() => loadConfig({ BACKUP_UPLOAD_MAX_SIZE_MB: raw })).toThrow(
+            `BACKUP_UPLOAD_MAX_SIZE_MB must be a positive integer, got: ${raw}`,
+          );
+        },
+      );
+    });
+
     describe('DIARY_DRAFT_RETENTION_DAYS="0" remains valid (zero disables cleanup — not swept up by the stricter parser)', () => {
       it('parses to exactly 0 on its own', () => {
         const config = loadConfig({ DIARY_DRAFT_RETENTION_DAYS: '0' });
@@ -1474,6 +1502,188 @@ describe('Configuration Module - Fastify Plugin Integration', () => {
       // When/Then: Server startup fails with all errors listed
       await expect(buildApp()).rejects.toThrow('Configuration validation failed');
       await expect(buildApp()).rejects.toThrow('PORT must be in range 0-65535');
+    });
+  });
+});
+
+// ─── Story #2217: Settings > Integrations support ────────────────────────────
+
+describe('INTEGRATION_ENV drift guard', () => {
+  const source = readFileSync(new URL('./config.ts', import.meta.url), 'utf8');
+  const names = Object.values(INTEGRATION_ENV).flatMap((card) => [
+    ...card.required,
+    ...card.optional,
+  ]);
+
+  it('lists nine cards', () => {
+    expect(Object.keys(INTEGRATION_ENV).sort()).toEqual([
+      'ai',
+      'backups',
+      'calendarContacts',
+      'diaryEvents',
+      'money',
+      'paperless',
+      'photos',
+      'publicAddress',
+      'singleSignOn',
+    ]);
+  });
+
+  it.each(names)('%s is read by the config parser', (name) => {
+    expect(source).toContain(`getValue('${name}')`);
+  });
+
+  it('names no variable twice', () => {
+    expect(new Set(names).size).toBe(names.length);
+  });
+});
+
+describe('effectivePhotoMaxFileSizeBytes', () => {
+  const MIB = 1024 * 1024;
+
+  it.each([
+    [1, 1 * MIB],
+    [50, 50 * MIB],
+    [51, 50 * MIB],
+    [500, 50 * MIB],
+  ])('for %i MB the effective limit is %i bytes', (mb, bytes) => {
+    expect(effectivePhotoMaxFileSizeBytes({ photoMaxFileSizeMb: mb })).toBe(bytes);
+  });
+
+  it('agrees with the cap constant', () => {
+    expect(MULTIPART_FILE_SIZE_CAP_MB).toBe(50);
+  });
+
+  it('follows the loaded config', () => {
+    expect(effectivePhotoMaxFileSizeBytes(loadConfig({ PHOTO_MAX_FILE_SIZE_MB: '75' }))).toBe(
+      50 * MIB,
+    );
+  });
+});
+
+describe('photoLimitWarning', () => {
+  it.each([1, 20, 50])('is null at %i MB', (mb) => {
+    expect(photoLimitWarning({ photoMaxFileSizeMb: mb })).toBeNull();
+  });
+
+  it('names the setting, the cap and the effective limit above 50', () => {
+    const warning = photoLimitWarning({ photoMaxFileSizeMb: 51 });
+    expect(warning).toContain('PHOTO_MAX_FILE_SIZE_MB=51');
+    expect(warning).toContain('50 MB');
+  });
+});
+
+describe('LLM_PROVIDER validation (shared provider list)', () => {
+  it('still rejects an unknown provider and lists all five', () => {
+    expect(() => loadConfig({ LLM_PROVIDER: 'nope' })).toThrow(
+      'LLM_PROVIDER must be one of openai, anthropic, gemini, ollama, generic, got: nope',
+    );
+  });
+
+  it.each(['openai', 'anthropic', 'gemini', 'ollama', 'generic'])('accepts %s', (provider) => {
+    expect(loadConfig({ LLM_PROVIDER: provider }).llmProvider).toBe(provider);
+  });
+});
+
+describe('DIARY_AUTO_EVENTS removal (#2223, ADR-040 §8)', () => {
+  const WARNING =
+    'DIARY_AUTO_EVENTS is no longer used and has no effect; system events are always recorded. Remove it from your environment.';
+
+  it('has no diaryAutoEvents key in the loaded config', () => {
+    expect(loadConfig({})).not.toHaveProperty('diaryAutoEvents');
+  });
+
+  it.each(['true', 'false', 'maybe', ''])(
+    'loadConfig does not throw for DIARY_AUTO_EVENTS=%p and has no diaryAutoEvents key',
+    (value) => {
+      let config: ReturnType<typeof loadConfig> | undefined;
+      expect(() => {
+        config = loadConfig({ DIARY_AUTO_EVENTS: value });
+      }).not.toThrow();
+      expect(config).not.toHaveProperty('diaryAutoEvents');
+    },
+  );
+
+  it('diaryAutoEventsWarning is null when the variable is not set', () => {
+    expect(diaryAutoEventsWarning({})).toBeNull();
+    expect(diaryAutoEventsWarning({ DIARY_AUTO_EVENTS: undefined })).toBeNull();
+  });
+
+  it.each(['true', 'false', 'maybe', ''])(
+    'diaryAutoEventsWarning returns the exact sentence for %p and never echoes the value',
+    (value) => {
+      const warning = diaryAutoEventsWarning({ DIARY_AUTO_EVENTS: value });
+      expect(warning).toBe(WARNING);
+      if (value !== '') expect(warning).not.toContain(`=${value}`);
+    },
+  );
+
+  it('declares the History card with no environment variables', () => {
+    expect(INTEGRATION_ENV.diaryEvents).toEqual({ required: [], optional: [] });
+  });
+
+  describe('plugin level', () => {
+    let tempDir: string;
+    let originalEnv: NodeJS.ProcessEnv;
+
+    beforeEach(() => {
+      originalEnv = { ...process.env };
+      tempDir = mkdtempSync(join(tmpdir(), 'cornerstone-config-warn-'));
+      process.env.DATABASE_URL = join(tempDir, 'test.db');
+    });
+
+    afterEach(() => {
+      process.env = originalEnv;
+      rmSync(tempDir, { recursive: true, force: true });
+    });
+
+    async function startupWarnings(): Promise<string[]> {
+      const messages: string[] = [];
+      const bare = Fastify({
+        logger: {
+          level: 'warn',
+          stream: {
+            write: (chunk: string) => {
+              const line = JSON.parse(chunk) as { level: number; msg: string };
+              if (line.level === 40) messages.push(line.msg);
+            },
+          },
+        },
+      });
+      await bare.register(configPlugin);
+      await bare.ready();
+      await bare.close();
+      return messages;
+    }
+
+    it.each(['true', 'false', ''])(
+      'logs exactly one warning and starts when DIARY_AUTO_EVENTS=%p',
+      async (value) => {
+        process.env.DIARY_AUTO_EVENTS = value;
+
+        const messages = await startupWarnings();
+
+        expect(messages.filter((m) => m === WARNING)).toHaveLength(1);
+      },
+    );
+
+    it('logs no such warning when the variable is not set', async () => {
+      delete process.env.DIARY_AUTO_EVENTS;
+
+      const messages = await startupWarnings();
+
+      expect(messages).not.toContain(WARNING);
+    });
+
+    it('buildApp succeeds with the variable set to an invalid value', async () => {
+      process.env.DIARY_AUTO_EVENTS = 'maybe';
+      process.env.SECURE_COOKIES = 'false';
+      const app = await buildApp();
+      try {
+        expect(app.config).not.toHaveProperty('diaryAutoEvents');
+      } finally {
+        await app.close();
+      }
     });
   });
 });

@@ -1,0 +1,146 @@
+.topBar {
+  display: flex;
+  position: sticky;
+  top: 0;
+  z-index: calc(var(--z-dropdown) + 1);
+  box-sizing: border-box;
+  /* Exactly the shell's bar height: pages size themselves with 100dvh - var(--topbar-height) */
+  height: var(--topbar-height);
+  align-items: center;
+  gap: var(--spacing-4);
+  padding-block: 0;
+  padding-inline: var(--spacing-8);
+  background-color: var(--color-bg-primary);
+  border-bottom: 1px solid var(--color-border);
+}
+
+@media print {
+  .topBar {
+    display: none;
+  }
+}
+
+/* Phone and tablet: exactly --topbar-height tall (56px plus the top inset, no min-height) */
+.compact {
+  gap: var(--spacing-2);
+  padding-inline: var(--spacing-3);
+  padding-top: env(safe-area-inset-top);
+}
+
+.slotCompact {
+  flex: 0 1 auto;
+  max-width: 45%;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+}
+
+/* The house name stands in until a Back link or parent link takes the slot */
+.slotCompact:has(> *) + .houseName {
+  display: none;
+}
+
+.houseName {
+  flex: 0 1 auto;
+  max-width: 45%;
+  min-width: 0;
+  font-size: var(--font-size-base);
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.title {
+  flex: 1 1 0;
+  min-width: 0;
+  text-align: center;
+  font-size: var(--font-size-base);
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    opacity var(--transition-fast),
+    visibility var(--transition-fast);
+}
+
+.title[data-visible='true'] {
+  opacity: 1;
+  visibility: visible;
+}
+
+.searchIcon {
+  composes: btnIcon from '../../styles/shared.module.css';
+  flex: 0 0 auto;
+  margin-inline-start: auto;
+  width: var(--touch-target-min);
+  height: var(--touch-target-min);
+}
+
+/* Padding keeps focus rings of the breadcrumb links unclipped */
+.slot {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  padding: var(--spacing-1);
+}
+
+.actions {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-2);
+  margin-inline-start: auto;
+  flex: 0 0 auto;
+}
+
+.search {
+  composes: btnSecondary from '../../styles/shared.module.css';
+  display: inline-flex;
+  align-items: center;
+  gap: var(--spacing-2);
+  height: var(--spacing-10);
+  padding-block: 0;
+  min-width: calc(var(--spacing-16) * 3);
+}
+
+.kbd {
+  composes: kbd from '../KeyboardShortcutsHelp/KeyboardShortcutsHelp.module.css';
+  margin-inline-start: auto;
+}
+
+.newButton {
+  composes: btnSecondary from '../../styles/shared.module.css';
+  display: inline-flex;
+  align-items: center;
+  gap: var(--spacing-2);
+  height: var(--spacing-10);
+  padding-block: 0;
+}
+
+.newButton[aria-expanded='true'] {
+  background-color: var(--color-bg-hover);
+}
+
+.search:focus-visible,
+.newButton:focus-visible {
+  border-color: var(--color-border-focus);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .search,
+  .newButton {
+    transition: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .title,
+  .searchIcon {
+    transition: none;
+  }
+}

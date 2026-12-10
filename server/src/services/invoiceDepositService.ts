@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { eq, and, sql, asc } from 'drizzle-orm';
 import type { BetterSQLite3Database } from 'drizzle-orm/better-sqlite3';
 import type * as schemaTypes from '../db/schema.js';
-import { invoiceDeposits, invoices, users } from '../db/schema.js';
+import { budgetSources, invoiceDeposits, invoices, users } from '../db/schema.js';
 import type {
   InvoiceDeposit,
   InvoiceDepositStatus,
@@ -14,12 +14,18 @@ import type {
 import {
   NotFoundError,
   ValidationError,
-  DepositsExceedInvoiceTotalError,
   RefundExceedsInvoiceError,
   InvalidDepositStatusTransitionError,
   InvalidDepositDateForStatusError,
+  ConflictError,
 } from '../errors/AppError.js';
-import { onDepositStatusChanged } from './diaryAutoEventService.js';
+import type { UndoTransaction } from './undoService.js';
+import { PROGRESS_PAYMENT_TRANSITIONS, allowedTargets } from '@cornerstone/shared';
+import {
+  onDepositStatusChanged,
+  SYSTEM_CONTEXT,
+  type EventContext,
+} from './diaryAutoEventService.js';
 import { exceedsAmount, toCents } from './shared/money.js';
 import { isValidIsoDate } from './shared/validators.js';
 
@@ -64,71 +70,56 @@ export function getDepositEntryTotals(
   return { depositTotal, refundTotal };
 }
 
+/** Refund-cap figures for an invoice (#2188). */
+function checkRefundCap(
+  db: Pick<DbType, 'select'>,
+  invoiceId: string,
+  invoiceAmount: number,
+  requestedAmount: number,
+  excludeEntryId?: string,
+): { exceeds: boolean; refundCap: number; depositTotal: number; currentRefundSum: number } {
+  const { depositTotal, refundTotal: currentRefundSum } = getDepositEntryTotals(
+    db,
+    invoiceId,
+    excludeEntryId,
+  );
+  const refundCap = Math.max(invoiceAmount, depositTotal);
+  return {
+    exceeds: exceedsAmount(currentRefundSum + requestedAmount, refundCap),
+    refundCap,
+    depositTotal,
+    currentRefundSum,
+  };
+}
+
 /**
- * Throw DepositsExceedInvoiceTotalError if deposits (others + requested) net of refunds
- * would exceed the invoice amount.
+ * Throw RefundExceedsInvoiceError if gross refunds (others + requested) would exceed
+ * max(invoice amount, gross deposit-type sum), all statuses (#2188).
  */
-function assertNetDepositsWithinInvoice(
+function assertRefundsWithinCap(
   db: Pick<DbType, 'select'>,
   invoiceId: string,
   invoiceAmount: number,
   requestedAmount: number,
   excludeEntryId?: string,
 ): void {
-  const { depositTotal: currentDepositSum, refundTotal } = getDepositEntryTotals(
+  const { exceeds, refundCap, depositTotal, currentRefundSum } = checkRefundCap(
     db,
     invoiceId,
+    invoiceAmount,
+    requestedAmount,
     excludeEntryId,
   );
-  const netDeposits = currentDepositSum + requestedAmount - refundTotal;
-  if (exceedsAmount(netDeposits, invoiceAmount)) {
-    throw new DepositsExceedInvoiceTotalError(
-      'Deposits net of refunds would exceed the invoice total',
+  if (exceeds) {
+    throw new RefundExceedsInvoiceError(
+      'Sum of refund amounts would exceed the larger of the invoice total and the deposits recorded',
       {
         invoiceTotal: invoiceAmount,
-        currentDepositSum,
-        refundTotal,
+        depositTotal: Math.round(depositTotal * 100) / 100,
+        refundCap: Math.round(refundCap * 100) / 100,
+        currentRefundSum,
         requestedAmount,
-        netDeposits: Math.round(netDeposits * 100) / 100,
-        availableHeadroom: Math.max(
-          0,
-          Math.round((invoiceAmount + refundTotal - currentDepositSum) * 100) / 100,
-        ),
-      },
-    );
-  }
-}
-
-/**
- * Throw DepositsExceedInvoiceTotalError if lowering (or deleting, newRefundAmount = 0)
- * the given refund would push deposits net of refunds above the invoice amount (#2127).
- */
-function assertRefundChangeKeepsNetWithinInvoice(
-  db: Pick<DbType, 'select'>,
-  invoiceId: string,
-  invoiceAmount: number,
-  refundId: string,
-  newRefundAmount: number,
-): void {
-  const { depositTotal: currentDepositSum, refundTotal } = getDepositEntryTotals(
-    db,
-    invoiceId,
-    refundId,
-  );
-  const netDeposits = currentDepositSum - refundTotal - newRefundAmount;
-  if (exceedsAmount(netDeposits, invoiceAmount)) {
-    throw new DepositsExceedInvoiceTotalError(
-      'Lowering or deleting this refund would push deposits net of refunds above the invoice total',
-      {
-        invoiceTotal: invoiceAmount,
-        currentDepositSum,
-        refundTotal,
-        requestedAmount: newRefundAmount,
-        netDeposits: Math.round(netDeposits * 100) / 100,
-        minimumRefundAmount: Math.max(
-          0,
-          Math.round((currentDepositSum - refundTotal - invoiceAmount) * 100) / 100,
-        ),
+        availableHeadroom: Math.max(0, Math.round((refundCap - currentRefundSum) * 100) / 100),
       },
     );
   }
@@ -157,9 +148,9 @@ function toUserSummary(user: typeof users.$inferSelect | null | undefined): User
  * Allowed status transitions for deposits.
  */
 export const ALLOWED_TRANSITIONS: Record<InvoiceDepositStatus, InvoiceDepositStatus[]> = {
-  pending: ['paid', 'claimed'],
-  paid: ['claimed', 'pending'],
-  claimed: ['paid'],
+  pending: allowedTargets(PROGRESS_PAYMENT_TRANSITIONS, 'pending'),
+  paid: allowedTargets(PROGRESS_PAYMENT_TRANSITIONS, 'paid'),
+  claimed: allowedTargets(PROGRESS_PAYMENT_TRANSITIONS, 'claimed'),
 };
 
 /**
@@ -204,7 +195,7 @@ function assertInvoiceExists(db: DbType, invoiceId: string): typeof invoices.$in
  * Returns the deposit row.
  */
 function assertDepositBelongsToInvoice(
-  db: DbType,
+  db: Pick<DbType, 'select'>,
   invoiceId: string,
   depositId: string,
 ): typeof invoiceDeposits.$inferSelect {
@@ -239,21 +230,20 @@ export function listDepositsForInvoice(db: DbType, invoiceId: string): InvoiceDe
 /**
  * Create a new invoice deposit.
  * Validates: invoice exists, amount > 0, dueDate is valid ISO date,
- * status transition is allowed, dates match status. Deposit-type entries: deposits net of
- * refunds must not exceed the invoice total (all statuses); refund-type: gross refund sum
- * must not exceed the invoice total.
+ * status transition is allowed, dates match status. Deposit-type entries are never checked
+ * against the invoice amount; refund-type: gross refund sum must not exceed
+ * max(invoice amount, gross deposit sum) (#2188).
  * @throws NotFoundError if invoice not found
  * @throws ValidationError if any field is invalid
  * @throws InvalidDepositStatusTransitionError if status transition is disallowed
  * @throws InvalidDepositDateForStatusError if dates don't match status
- * @throws DepositsExceedInvoiceTotalError if sum would exceed invoice total
+ * @throws RefundExceedsInvoiceError if a refund would exceed the refund cap
  */
 export function createDeposit(
   db: DbType,
   invoiceId: string,
   data: CreateDepositRequest,
   userId: string,
-  diaryAutoEvents: boolean = true,
 ): InvoiceDeposit {
   const invoice = assertInvoiceExists(db, invoiceId);
 
@@ -336,29 +326,7 @@ export function createDeposit(
   // Perform atomic read-check-write in transaction
   const row = db.transaction((tx) => {
     if (entryType === 'refund') {
-      // Refund rule: gross sum of refunds must not exceed the invoice total
-      const existingSum = tx
-        .select({ sum: sql<number>`COALESCE(SUM(${invoiceDeposits.amount}), 0)` })
-        .from(invoiceDeposits)
-        .where(
-          and(eq(invoiceDeposits.invoiceId, invoiceId), eq(invoiceDeposits.entryType, 'refund')),
-        )
-        .get();
-      const currentSum = existingSum?.sum ?? 0;
-      if (exceedsAmount(currentSum + data.amount, invoice.amount)) {
-        throw new RefundExceedsInvoiceError(
-          'Sum of refund amounts would exceed the invoice total',
-          {
-            invoiceTotal: invoice.amount,
-            currentRefundSum: currentSum,
-            requestedAmount: data.amount,
-            availableHeadroom: Math.max(0, invoice.amount - currentSum),
-          },
-        );
-      }
-    } else {
-      // Deposit rule: deposits net of refunds must not exceed the invoice total (#2109)
-      assertNetDepositsWithinInvoice(tx, invoiceId, invoice.amount, data.amount);
+      assertRefundsWithinCap(tx, invoiceId, invoice.amount, data.amount);
     }
 
     // Insert the deposit
@@ -385,8 +353,14 @@ export function createDeposit(
 
   // Fire diary event if status changed to paid or claimed
   if (targetStatus === 'paid' || targetStatus === 'claimed') {
-    const invoiceNumber = invoice.invoiceNumber || 'N/A';
-    onDepositStatusChanged(db, diaryAutoEvents, id, invoiceNumber, 'pending', targetStatus);
+    onDepositStatusChanged(
+      db,
+      { id, invoiceId, amount: row.amount, entryType: row.entryType as 'deposit' | 'refund' },
+      invoice.invoiceNumber,
+      'pending',
+      targetStatus,
+      { userId },
+    );
   }
 
   return toInvoiceDeposit(db, row);
@@ -394,22 +368,21 @@ export function createDeposit(
 
 /**
  * Update an invoice deposit.
- * Validates transitions, date constraints, and sum invariant (net-of-refunds for deposits,
- * gross for refunds). Amount increases are checked per type; refund decreases are checked
- * against the net rule (#2127); deposit decreases are never checked.
+ * Validates transitions, date constraints, and the refund cap (refund amount increases only,
+ * #2188); all other amount changes are never checked.
  * Applies date side-effects per AC-14.
  * @throws NotFoundError if invoice or deposit not found
  * @throws ValidationError if any field is invalid
  * @throws InvalidDepositStatusTransitionError if transition is disallowed
  * @throws InvalidDepositDateForStatusError if dates don't match status
- * @throws DepositsExceedInvoiceTotalError if sum would exceed invoice total
+ * @throws RefundExceedsInvoiceError if a refund increase would exceed the refund cap
  */
 export function updateDeposit(
   db: DbType,
   invoiceId: string,
   depositId: string,
   data: UpdateDepositRequest,
-  diaryAutoEvents: boolean = true,
+  ctx: EventContext = SYSTEM_CONTEXT,
 ): InvoiceDeposit {
   const invoice = assertInvoiceExists(db, invoiceId);
   const existing = assertDepositBelongsToInvoice(db, invoiceId, depositId);
@@ -419,7 +392,6 @@ export function updateDeposit(
   let effectiveNewStatus: InvoiceDepositStatus = existing.status as InvoiceDepositStatus;
   let effectiveNewPaidDate: string | null = existing.paidDate;
   let effectiveNewClaimedDate: string | null = existing.claimedDate;
-  const invoiceNumber = invoice.invoiceNumber || 'N/A';
 
   // Update amount if provided
   if (data.amount !== undefined) {
@@ -459,11 +431,11 @@ export function updateDeposit(
 
     if (newStatus !== oldStatus) {
       // Validate transition
-      const allowedTargets = ALLOWED_TRANSITIONS[oldStatus]!;
-      if (!allowedTargets.includes(newStatus)) {
+      const permitted = ALLOWED_TRANSITIONS[oldStatus]!;
+      if (!permitted.includes(newStatus)) {
         throw new InvalidDepositStatusTransitionError(
           `Cannot transition from '${oldStatus}' to '${newStatus}'`,
-          { from: oldStatus, to: newStatus, allowedTargets },
+          { from: oldStatus, to: newStatus, allowedTargets: permitted },
         );
       }
 
@@ -486,8 +458,9 @@ export function updateDeposit(
         // paid → pending: clear both dates
         effectiveNewPaidDate = null;
         effectiveNewClaimedDate = null;
-      } else if (oldStatus === 'claimed' && newStatus === 'paid') {
-        // claimed → paid: clear claimed_date, preserve paid_date
+      } else {
+        // claimed → paid (the only remaining permitted transition): clear claimed_date,
+        // preserve paid_date
         effectiveNewClaimedDate = null;
       }
 
@@ -533,48 +506,11 @@ export function updateDeposit(
 
   // Perform atomic read-check-write in transaction
   const row = db.transaction((tx) => {
-    // Increases are checked per type (#2109); refund decreases against the net rule (#2127);
-    // deposit decreases are never checked.
+    // Only refund increases are checked (#2188); deposits and refund decreases never are.
     if (data.amount !== undefined) {
-      const newCents = toCents(data.amount);
-      const oldCents = toCents(existing.amount);
       const isRefund = (existing.entryType as InvoiceDepositEntryType) === 'refund';
-      if (newCents > oldCents) {
-        if (isRefund) {
-          const otherSum = tx
-            .select({ sum: sql<number>`COALESCE(SUM(${invoiceDeposits.amount}), 0)` })
-            .from(invoiceDeposits)
-            .where(
-              and(
-                eq(invoiceDeposits.invoiceId, invoiceId),
-                eq(invoiceDeposits.entryType, 'refund'),
-                sql`${invoiceDeposits.id} != ${depositId}`,
-              ),
-            )
-            .get();
-          const otherTotal = otherSum?.sum ?? 0;
-          if (exceedsAmount(otherTotal + data.amount, invoice.amount)) {
-            throw new RefundExceedsInvoiceError(
-              'Sum of refund amounts would exceed the invoice total',
-              {
-                invoiceTotal: invoice.amount,
-                currentRefundSum: otherTotal,
-                requestedAmount: data.amount,
-                availableHeadroom: Math.max(0, invoice.amount - otherTotal),
-              },
-            );
-          }
-        } else {
-          assertNetDepositsWithinInvoice(tx, invoiceId, invoice.amount, data.amount, depositId);
-        }
-      } else if (isRefund && newCents < oldCents) {
-        assertRefundChangeKeepsNetWithinInvoice(
-          tx,
-          invoiceId,
-          invoice.amount,
-          depositId,
-          data.amount,
-        );
+      if (isRefund && toCents(data.amount) > toCents(existing.amount)) {
+        assertRefundsWithinCap(tx, invoiceId, invoice.amount, data.amount, depositId);
       }
     }
 
@@ -584,45 +520,98 @@ export function updateDeposit(
     return tx.select().from(invoiceDeposits).where(eq(invoiceDeposits.id, depositId)).get()!;
   });
 
-  // Fire diary event if status transitioned to paid or claimed (only these targets per AC-17)
-  if (
-    data.status !== undefined &&
-    (effectiveNewStatus === 'paid' || effectiveNewStatus === 'claimed')
-  ) {
+  // Every status change passes through the writer so the A -> B -> A rule can retract the
+  // event it reverses; the writer itself only inserts a row for paid / claimed targets (AC-17).
+  if (data.status !== undefined) {
     const oldStatus = existing.status as InvoiceDepositStatus;
     onDepositStatusChanged(
       db,
-      diaryAutoEvents,
-      depositId,
-      invoiceNumber,
+      {
+        id: depositId,
+        invoiceId,
+        amount: row.amount,
+        entryType: row.entryType as 'deposit' | 'refund',
+      },
+      invoice.invoiceNumber,
       oldStatus,
       effectiveNewStatus,
+      ctx,
     );
   }
 
   return toInvoiceDeposit(db, row);
 }
 
-/**
- * Delete an invoice deposit. Deleting a refund must not push deposits net of refunds
- * above the invoice total (#2127).
- * @throws NotFoundError if invoice or deposit not found
- * @throws DepositsExceedInvoiceTotalError if deleting a refund would push net deposits above the invoice total
- */
-export function deleteDeposit(db: DbType, invoiceId: string, depositId: string): void {
-  // Verify ownership
-  const existing = assertDepositBelongsToInvoice(db, invoiceId, depositId);
+/** A deleted deposit or refund row, as needed to restore it. */
+export interface DeletedDepositSnapshot {
+  row: typeof invoiceDeposits.$inferSelect;
+}
 
-  db.transaction((tx) => {
-    if ((existing.entryType as InvoiceDepositEntryType) === 'refund') {
-      const invoice = tx
-        .select({ amount: invoices.amount })
-        .from(invoices)
-        .where(eq(invoices.id, invoiceId))
-        .get();
-      if (!invoice) throw new NotFoundError('Invoice not found');
-      assertRefundChangeKeepsNetWithinInvoice(tx, invoiceId, invoice.amount, depositId, 0);
-    }
+/**
+ * Delete an invoice deposit and return the deleted row for an Undo snapshot. Never checked
+ * against the invoice amount (#2188).
+ * @throws NotFoundError if invoice or deposit not found
+ */
+export function deleteDepositWithSnapshot(
+  db: DbType,
+  invoiceId: string,
+  depositId: string,
+): DeletedDepositSnapshot {
+  return db.transaction((tx) => {
+    const row = assertDepositBelongsToInvoice(tx, invoiceId, depositId);
     tx.delete(invoiceDeposits).where(eq(invoiceDeposits.id, depositId)).run();
+    return { row };
   });
+}
+
+/**
+ * Re-insert a deleted deposit or refund with its original id and timestamps. The budget source
+ * and creator come back only while they still exist, otherwise NULL (mirrors ON DELETE SET NULL).
+ * @throws ConflictError (details.changed) when the invoice is gone, the id is taken, or a
+ *   restored refund would exceed the refund cap (#2188)
+ */
+export function restoreDeletedDeposit(tx: UndoTransaction, snapshot: DeletedDepositSnapshot): void {
+  const { row } = snapshot;
+  const refuse = (): never => {
+    throw new ConflictError('The record changed after this action', {
+      changed: [{ type: 'invoice_deposit', id: row.id }],
+    });
+  };
+
+  const invoice = tx
+    .select({ amount: invoices.amount })
+    .from(invoices)
+    .where(eq(invoices.id, row.invoiceId))
+    .get();
+  if (!invoice) return refuse();
+
+  const idTaken = tx
+    .select({ id: invoiceDeposits.id })
+    .from(invoiceDeposits)
+    .where(eq(invoiceDeposits.id, row.id))
+    .get();
+  if (idTaken) refuse();
+
+  if ((row.entryType as InvoiceDepositEntryType) === 'refund') {
+    if (checkRefundCap(tx, row.invoiceId, invoice.amount, row.amount).exceeds) refuse();
+  }
+
+  const source = row.budgetSourceId
+    ? tx
+        .select({ id: budgetSources.id })
+        .from(budgetSources)
+        .where(eq(budgetSources.id, row.budgetSourceId))
+        .get()
+    : undefined;
+  const creator = row.createdBy
+    ? tx.select({ id: users.id }).from(users).where(eq(users.id, row.createdBy)).get()
+    : undefined;
+
+  tx.insert(invoiceDeposits)
+    .values({
+      ...row,
+      budgetSourceId: source ? row.budgetSourceId : null,
+      createdBy: creator ? row.createdBy : null,
+    })
+    .run();
 }

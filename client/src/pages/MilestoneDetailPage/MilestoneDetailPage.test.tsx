@@ -1,966 +1,758 @@
 /**
  * @jest-environment jsdom
+ *
+ * The milestone page shell (#2250): states, the one h1, the Mark reached / Reopen primary with
+ * Undo, Change target, the strip, tabs, history line, delete and shortcuts, plus the static
+ * guarantee that the retired link pickers are gone. Only API clients are mocked; the panels,
+ * the status hook and the toasts are real.
  */
-import { jest, describe, it, expect, beforeEach, afterEach } from '@jest/globals';
-import { render, screen, waitFor, fireEvent } from '@testing-library/react';
+import { jest, describe, it, expect, beforeEach } from '@jest/globals';
+import { readdirSync, readFileSync } from 'node:fs';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter, Routes, Route, useLocation } from 'react-router-dom';
+import {
+  MemoryRouter,
+  Route,
+  Routes,
+  useLocation,
+  useNavigationType,
+  useSearchParams,
+} from 'react-router-dom';
 import { ApiClientError } from '../../lib/apiClient.js';
-import enErrors from '../../i18n/en/errors.json';
-import enSchedule from '../../i18n/en/schedule.json';
-import type React from 'react';
+import { installMatchMedia } from '../../test/matchMediaControl.js';
+import { makeLocaleContextMock } from '../../test/photoSpotFixtures.js';
+import { makeMilestoneDetail } from '../../test/milestonePageFixtures.js';
+import { makeTaskSummary } from '../../test/taskPageFixtures.js';
+import { ToastView } from '../../test/toastView.js';
+import { ToastProvider } from '../../components/Toast/ToastContext.js';
 import type * as MilestonesApiTypes from '../../lib/milestonesApi.js';
-import type * as WorkItemsApiTypes from '../../lib/workItemsApi.js';
-import type * as HouseholdItemsApiTypes from '../../lib/householdItemsApi.js';
-import type { MilestoneDetail, WorkItemSummary, HouseholdItemSummary } from '@cornerstone/shared';
-import type * as MilestoneDetailPageTypes from './MilestoneDetailPage.js';
-
-// ── API mocks ─────────────────────────────────────────────────────────────────
+import type * as StatusApiTypes from '../../lib/statusChangeApi.js';
+import type * as DeleteImpactApiTypes from '../../lib/deleteImpactApi.js';
+import type * as HistoryApiTypes from '../../lib/historyApi.js';
+import type * as UndoApiTypes from '../../lib/undoApi.js';
+import type * as PageModule from './MilestoneDetailPage.js';
 
 const mockGetMilestone = jest.fn<typeof MilestonesApiTypes.getMilestone>();
-const mockUpdateMilestone = jest.fn<typeof MilestonesApiTypes.updateMilestone>();
 const mockDeleteMilestone = jest.fn<typeof MilestonesApiTypes.deleteMilestone>();
-const mockLinkWorkItem = jest.fn<typeof MilestonesApiTypes.linkWorkItem>();
-const mockUnlinkWorkItem = jest.fn<typeof MilestonesApiTypes.unlinkWorkItem>();
-const mockAddDependentWorkItem = jest.fn<typeof MilestonesApiTypes.addDependentWorkItem>();
-const mockRemoveDependentWorkItem = jest.fn<typeof MilestonesApiTypes.removeDependentWorkItem>();
-const mockFetchMilestoneLinkedHouseholdItems =
-  jest.fn<typeof MilestonesApiTypes.fetchMilestoneLinkedHouseholdItems>();
-const mockListWorkItems = jest.fn<typeof WorkItemsApiTypes.listWorkItems>();
-const mockListHouseholdItems = jest.fn<typeof HouseholdItemsApiTypes.listHouseholdItems>();
-const mockCreateHouseholdItemDep = jest.fn();
-const mockDeleteHouseholdItemDep = jest.fn();
+const mockUpdateMilestone = jest.fn<typeof MilestonesApiTypes.updateMilestone>();
+const mockChangeStatus = jest.fn<typeof StatusApiTypes.changeMilestoneStatus>();
+const mockFetchDeleteImpact = jest.fn<typeof DeleteImpactApiTypes.fetchDeleteImpact>();
+const mockListHistory = jest.fn<typeof HistoryApiTypes.listHistory>();
+const mockUndoChange = jest.fn<typeof UndoApiTypes.undoChange>();
+
+const realMilestonesApi = await import('../../lib/milestonesApi.js');
+const realStatusApi = await import('../../lib/statusChangeApi.js');
+const realUndoApi = await import('../../lib/undoApi.js');
 
 jest.unstable_mockModule('../../lib/milestonesApi.js', () => ({
+  ...realMilestonesApi,
   getMilestone: mockGetMilestone,
-  updateMilestone: mockUpdateMilestone,
   deleteMilestone: mockDeleteMilestone,
-  linkWorkItem: mockLinkWorkItem,
-  unlinkWorkItem: mockUnlinkWorkItem,
-  addDependentWorkItem: mockAddDependentWorkItem,
-  removeDependentWorkItem: mockRemoveDependentWorkItem,
-  fetchMilestoneLinkedHouseholdItems: mockFetchMilestoneLinkedHouseholdItems,
-  listMilestones: jest.fn(),
-  createMilestone: jest.fn(),
+  updateMilestone: mockUpdateMilestone,
+}));
+jest.unstable_mockModule('../../lib/statusChangeApi.js', () => ({
+  ...realStatusApi,
+  changeMilestoneStatus: mockChangeStatus,
+}));
+jest.unstable_mockModule('../../lib/deleteImpactApi.js', () => ({
+  fetchDeleteImpact: mockFetchDeleteImpact,
+}));
+jest.unstable_mockModule('../../lib/historyApi.js', () => ({ listHistory: mockListHistory }));
+jest.unstable_mockModule('../../lib/undoApi.js', () => ({
+  ...realUndoApi,
+  undoChange: mockUndoChange,
+}));
+jest.unstable_mockModule('../../contexts/LocaleContext.js', () => makeLocaleContextMock());
+jest.unstable_mockModule('../../contexts/AuthContext.js', () => ({
+  useAuth: () => ({ user: { id: 'u-me', role: 'admin' } }),
 }));
 
-jest.unstable_mockModule('../../lib/workItemsApi.js', () => ({
-  listWorkItems: mockListWorkItems,
-  getWorkItem: jest.fn(),
-  createWorkItem: jest.fn(),
-  updateWorkItem: jest.fn(),
-  deleteWorkItem: jest.fn(),
-  fetchWorkItemSubsidies: jest.fn(),
-  linkWorkItemSubsidy: jest.fn(),
-  unlinkWorkItemSubsidy: jest.fn(),
-  fetchWorkItemSubsidyPayback: jest.fn(),
-}));
+let Page: typeof PageModule;
 
-jest.unstable_mockModule('../../lib/householdItemsApi.js', () => ({
-  listHouseholdItems: mockListHouseholdItems,
-  getHouseholdItem: jest.fn(),
-  createHouseholdItem: jest.fn(),
-  updateHouseholdItem: jest.fn(),
-  deleteHouseholdItem: jest.fn(),
-}));
-
-jest.unstable_mockModule('../../lib/householdItemDepsApi.js', () => ({
-  createHouseholdItemDep: mockCreateHouseholdItemDep,
-  deleteHouseholdItemDep: mockDeleteHouseholdItemDep,
-  fetchHouseholdItemDeps: jest.fn(),
-}));
-
-// ── LocaleContext mock — AreaBreadcrumb renders Tooltip which calls useLocale() ──
-// Added for Issue #1239: MilestoneDetailPage now renders AreaBreadcrumb on linked WI rows.
-
-jest.unstable_mockModule('../../contexts/LocaleContext.js', () => ({
-  useLocale: jest.fn(() => ({
-    locale: 'en',
-    resolvedLocale: 'en',
-    vatRate: 0.19,
-    currency: 'EUR',
-    setLocale: jest.fn(),
-    syncWithServer: jest.fn(),
-  })),
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  LocaleProvider: ({ children }: { children: any }) => children,
-}));
-
-// ── Formatters mock ───────────────────────────────────────────────────────────
-
-jest.unstable_mockModule('../../lib/formatters.js', () => {
-  const fmtDate = (d: string | null | undefined, fallback = '—') => {
-    if (!d) return fallback;
-    const [year, month, day] = d.slice(0, 10).split('-').map(Number);
-    if (!year || !month || !day) return fallback;
-    return new Date(year, month - 1, day).toLocaleDateString('en-US', {
-      year: 'numeric',
-      month: 'short',
-      day: 'numeric',
-    });
-  };
-  const fmtCurrency = (n: number) =>
-    new Intl.NumberFormat('en-US', {
-      style: 'currency',
-      currency: 'EUR',
-      minimumFractionDigits: 2,
-    }).format(n);
-  return {
-    formatDate: fmtDate,
-    formatCurrency: fmtCurrency,
-    formatPercent: (n: number) => `${n.toFixed(2)}%`,
-    computeActualDuration: () => null,
-    useFormatters: () => ({
-      formatDate: fmtDate,
-      formatCurrency: fmtCurrency,
-      formatTime: () => '—',
-      formatDateTime: () => '—',
-      formatPercent: (n: number) => `${n.toFixed(2)}%`,
-    }),
-  };
+const UNDO = { token: 'tok-1', expiresAt: '2026-01-01T00:00:30Z' };
+const MILESTONE = makeMilestoneDetail({
+  title: 'Roof closed',
+  targetDate: '2026-06-01',
+  description: 'Roof is closed and dry.',
+  createdBy: { id: 'u-1', displayName: 'Pat Sample', email: 'pat@example.test' },
+  createdAt: '2026-01-05T08:00:00.000Z',
+  updatedAt: '2026-02-10T08:00:00.000Z',
+  workItems: [
+    makeTaskSummary('t1', { title: 'Frame roof', status: 'completed' }),
+    makeTaskSummary('t2', { title: 'Seal gutters', status: 'in_progress' }),
+  ],
+  projectedDate: '2026-06-04',
+});
+const REACHED = makeMilestoneDetail({
+  ...MILESTONE,
+  isCompleted: true,
+  completedAt: '2026-05-20T10:00:00.000Z',
 });
 
-// ── Location helper ───────────────────────────────────────────────────────────
+interface Seen {
+  type: string;
+  path: string;
+  search: string;
+  state: unknown;
+}
+const seen: Seen = { type: '', path: '', search: '', state: null };
 
-function LocationDisplay() {
+function Probe() {
   const location = useLocation();
-  return <div data-testid="location">{location.pathname}</div>;
+  const type = useNavigationType();
+  const [params] = useSearchParams();
+  seen.type = type;
+  seen.path = location.pathname;
+  seen.search = location.search;
+  seen.state = location.state;
+  return <div data-testid="probe-tab">{params.get('tab') ?? ''}</div>;
 }
 
-// ── Fixtures ──────────────────────────────────────────────────────────────────
-
-const sampleWorkItemSummary: WorkItemSummary = {
-  id: 'wi-100',
-  title: 'Pour Foundation',
-  status: 'in_progress',
-  startDate: '2026-02-01',
-  endDate: '2026-03-10',
-  durationDays: 37,
-  actualStartDate: null,
-  actualEndDate: null,
-  assignedUser: null,
-  assignedVendor: null,
-  area: null,
-  budgetLineCount: 0,
-  createdAt: '2026-01-01T00:00:00.000Z',
-  updatedAt: '2026-01-01T00:00:00.000Z',
-};
-
-const sampleMilestoneDetail: MilestoneDetail = {
-  id: 1,
-  title: 'Foundation Complete',
-  description: 'All foundation work done.',
-  targetDate: '2026-03-15',
-  isCompleted: false,
-  completedAt: null,
-  color: null,
-  workItems: [sampleWorkItemSummary],
-  dependentWorkItems: [],
-  createdBy: null,
-  createdAt: '2026-01-01T00:00:00.000Z',
-  updatedAt: '2026-01-01T00:00:00.000Z',
-};
-
-const emptyMilestoneDetail: MilestoneDetail = {
-  ...sampleMilestoneDetail,
-  workItems: [],
-  dependentWorkItems: [],
-};
-
-function makeDefaultListResponses() {
-  mockListWorkItems.mockResolvedValue({
-    items: [],
-    pagination: { page: 1, pageSize: 100, totalItems: 0, totalPages: 0 },
-  });
-  mockListHouseholdItems.mockResolvedValue({
-    items: [],
-    pagination: { page: 1, pageSize: 100, totalItems: 0, totalPages: 0 },
-  });
-  mockFetchMilestoneLinkedHouseholdItems.mockResolvedValue([]);
+function renderPage(entry: string = '/project/milestones/1') {
+  return render(
+    <ToastProvider>
+      <MemoryRouter initialEntries={[entry]}>
+        <Probe />
+        <Routes>
+          <Route path="/project/milestones/:id" element={<Page.default />} />
+          <Route path="/project/milestones" element={<div data-testid="milestones-list" />} />
+          <Route path="/needs-no-id" element={<Page.MilestoneDetailPage />} />
+          <Route path="*" element={null} />
+        </Routes>
+        <ToastView />
+      </MemoryRouter>
+    </ToastProvider>,
+  );
 }
+
+async function loaded(entry?: string) {
+  const view = renderPage(entry);
+  await screen.findByRole('heading', { level: 1, name: /Roof closed|Untitled milestone/ });
+  return view;
+}
+
+const h1s = () => screen.queryAllByRole('heading', { level: 1 });
 
 describe('MilestoneDetailPage', () => {
-  let MilestoneDetailPageModule: typeof MilestoneDetailPageTypes;
-
   beforeEach(async () => {
-    mockGetMilestone.mockReset();
-    mockUpdateMilestone.mockReset();
-    mockDeleteMilestone.mockReset();
-    mockLinkWorkItem.mockReset();
-    mockUnlinkWorkItem.mockReset();
-    mockAddDependentWorkItem.mockReset();
-    mockRemoveDependentWorkItem.mockReset();
-    mockFetchMilestoneLinkedHouseholdItems.mockReset();
-    mockListWorkItems.mockReset();
-    mockListHouseholdItems.mockReset();
-    mockCreateHouseholdItemDep.mockReset();
-    mockDeleteHouseholdItemDep.mockReset();
-
-    if (!MilestoneDetailPageModule) {
-      MilestoneDetailPageModule = await import('./MilestoneDetailPage.js');
+    installMatchMedia({ '(min-width: 768px)': true });
+    for (const mock of [
+      mockGetMilestone,
+      mockDeleteMilestone,
+      mockUpdateMilestone,
+      mockChangeStatus,
+      mockFetchDeleteImpact,
+      mockListHistory,
+      mockUndoChange,
+    ]) {
+      mock.mockReset();
     }
+    mockGetMilestone.mockResolvedValue(MILESTONE);
+    mockFetchDeleteImpact.mockResolvedValue({ entityType: 'milestone', id: '1', effects: [] });
+    mockListHistory.mockResolvedValue({
+      items: [],
+      pagination: { page: 1, pageSize: 20, totalItems: 0, totalPages: 0 },
+    } as never);
+    mockDeleteMilestone.mockResolvedValue(undefined);
+    mockUndoChange.mockResolvedValue({} as never);
+    document.title = 'initial';
+    seen.type = '';
+    if (!Page) Page = await import('./MilestoneDetailPage.js');
   });
 
-  function renderPage(id: string = '1') {
-    return render(
-      <MemoryRouter initialEntries={[`/project/milestones/${id}`]}>
-        <Routes>
-          <Route
-            path="/project/milestones/:id"
-            element={<MilestoneDetailPageModule.MilestoneDetailPage />}
-          />
-          <Route path="/project/milestones" element={<div>Milestones List</div>} />
-          <Route path="/schedule" element={<div>Schedule</div>} />
-        </Routes>
-        <LocationDisplay />
-      </MemoryRouter>,
-    );
-  }
+  describe('route and states', () => {
+    it('sends a route without a milestone id back to the Milestones list with a replace', async () => {
+      renderPage('/needs-no-id');
+      await waitFor(() => expect(seen.path).toBe('/project/milestones'));
+      expect(seen.type).toBe('REPLACE');
+      expect(mockGetMilestone).not.toHaveBeenCalled();
+    });
 
-  afterEach(() => {
-    jest.clearAllMocks();
-  });
+    it('loads the milestone by its numeric id', async () => {
+      await loaded('/project/milestones/42');
+      expect(mockGetMilestone).toHaveBeenCalledWith(42);
+      expect(mockGetMilestone).toHaveBeenCalledTimes(1);
+    });
 
-  // ─── Loading state ──────────────────────────────────────────────────────────
-
-  describe('loading state', () => {
-    it('shows loading text while fetching', () => {
-      mockGetMilestone.mockReturnValueOnce(new Promise(() => {}));
-
+    it('shows the typed h1 "Milestone" and a loading skeleton while loading', async () => {
+      mockGetMilestone.mockReturnValue(new Promise(() => {}));
       renderPage();
-
-      expect(screen.getByText(/loading/i)).toBeInTheDocument();
-    });
-  });
-
-  // ─── 404 / invalid id ────────────────────────────────────────────────────────
-
-  describe('not found state', () => {
-    it('shows not found state for invalid (NaN) id', async () => {
-      renderPage('not-a-number');
-
-      await waitFor(() => {
-        expect(screen.queryByText(/loading/i)).not.toBeInTheDocument();
-      });
-
-      expect(screen.getByText(/not found/i)).toBeInTheDocument();
-      // Not-found state renders without SubNav; only the "Back to Milestones" link is present.
-      expect(screen.getByRole('link', { name: /back to milestones/i })).toBeInTheDocument();
+      expect(screen.getByRole('heading', { name: 'Milestone', level: 1 })).toBeVisible();
+      expect(h1s()).toHaveLength(1);
+      expect(screen.getByRole('status', { name: 'Loading milestone...' })).toBeInTheDocument();
+      expect(screen.queryByTestId('milestone-header')).toBeNull();
     });
 
-    it('shows not found state when API returns 404', async () => {
-      mockGetMilestone.mockRejectedValueOnce(
+    it('shows one "Milestone not found" h1 and Back to Milestones on a 404, without Retry', async () => {
+      mockGetMilestone.mockRejectedValue(
         new ApiClientError(404, { code: 'NOT_FOUND', message: 'Milestone not found' }),
       );
-
-      renderPage('999');
-
-      await waitFor(() => {
-        expect(screen.queryByText(/loading/i)).not.toBeInTheDocument();
-      });
-
-      expect(screen.getByText(/not found/i)).toBeInTheDocument();
-    });
-  });
-
-  // ─── Error state ─────────────────────────────────────────────────────────
-
-  describe('error state', () => {
-    it('shows not found state for non-404 ApiClientError (milestone stays null)', async () => {
-      // When getMilestone rejects with a non-404 error, the component sets error state
-      // but milestone stays null. The `if (is404 || !milestone)` guard triggers,
-      // rendering the notFound template (no role="alert" in that template).
-      mockGetMilestone.mockRejectedValueOnce(
-        new ApiClientError(500, { code: 'INTERNAL_ERROR', message: 'Database error' }),
-      );
-
-      renderPage();
-
-      await waitFor(() => {
-        expect(screen.queryByText(/loading/i)).not.toBeInTheDocument();
-      });
-
-      // The notFound template renders since milestone is null
-      expect(screen.getByText(/not found/i)).toBeInTheDocument();
+      renderPage('/project/milestones/999');
+      expect(
+        await screen.findByRole('heading', { name: 'Milestone not found', level: 1 }),
+      ).toBeVisible();
+      expect(h1s()).toHaveLength(1);
+      expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: 'Back to Milestones' }));
+      expect(await screen.findByTestId('milestones-list')).toBeInTheDocument();
     });
 
-    it('shows not found state for non-ApiClientError (milestone stays null)', async () => {
-      // Same: any fetch failure leaves milestone=null → notFound template
-      mockGetMilestone.mockRejectedValueOnce(new Error('Network timeout'));
-
-      renderPage();
-
-      await waitFor(() => {
-        expect(screen.queryByText(/loading/i)).not.toBeInTheDocument();
-      });
-
-      // The notFound template renders since milestone is null
-      expect(screen.getByText(/not found/i)).toBeInTheDocument();
-    });
-  });
-
-  // ─── View mode ───────────────────────────────────────────────────────────
-
-  describe('view mode', () => {
-    beforeEach(() => {
-      makeDefaultListResponses();
+    // Mutation: passing "abc" to getMilestone sends NaN to the server (a 400, not a not-found).
+    it('treats a non-numeric id as not found without calling the API', async () => {
+      renderPage('/project/milestones/abc');
+      expect(
+        await screen.findByRole('heading', { name: 'Milestone not found', level: 1 }),
+      ).toBeVisible();
+      expect(mockGetMilestone).not.toHaveBeenCalled();
     });
 
-    it('renders milestone title in heading', async () => {
-      mockGetMilestone.mockResolvedValueOnce(sampleMilestoneDetail);
-
-      renderPage();
-
-      await waitFor(() => {
-        expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Foundation Complete');
-      });
-    });
-
-    it('renders milestone description when present', async () => {
-      mockGetMilestone.mockResolvedValueOnce(sampleMilestoneDetail);
-
-      renderPage();
-
-      await waitFor(() => {
-        expect(screen.getByText('All foundation work done.')).toBeInTheDocument();
-      });
-    });
-
-    it('renders linked work item title', async () => {
-      mockGetMilestone.mockResolvedValueOnce(sampleMilestoneDetail);
-
-      renderPage();
-
-      await waitFor(() => {
-        expect(screen.getByText('Pour Foundation')).toBeInTheDocument();
-      });
-    });
-
-    it('shows "no items linked" message when no work items or HI linked', async () => {
-      mockGetMilestone.mockResolvedValueOnce(emptyMilestoneDetail);
-
-      renderPage();
-
-      await waitFor(() => {
-        expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Foundation Complete');
-      });
-      // No linked items message should appear
-    });
-
-    it('shows edit button', async () => {
-      mockGetMilestone.mockResolvedValueOnce(emptyMilestoneDetail);
-
-      renderPage();
-
-      await waitFor(() => {
-        expect(screen.getByTestId('edit-milestone-button')).toBeInTheDocument();
-      });
-    });
-
-    it('shows delete button', async () => {
-      mockGetMilestone.mockResolvedValueOnce(emptyMilestoneDetail);
-
-      renderPage();
-
-      await waitFor(() => {
-        expect(screen.getByTestId('delete-milestone-button')).toBeInTheDocument();
-      });
-    });
-
-    it('renders unlink button for each linked work item', async () => {
-      mockGetMilestone.mockResolvedValueOnce(sampleMilestoneDetail);
-
-      renderPage();
-
-      await waitFor(() => {
+    it.each(['0', '-3', '1.5', '01'])(
+      'treats the id %p as not found without calling the API',
+      async (raw) => {
+        renderPage(`/project/milestones/${raw}`);
         expect(
-          screen.getByTestId(`unlink-work-item-${sampleWorkItemSummary.id}`),
-        ).toBeInTheDocument();
-      });
+          await screen.findByRole('heading', { name: 'Milestone not found', level: 1 }),
+        ).toBeVisible();
+        expect(mockGetMilestone).not.toHaveBeenCalled();
+      },
+    );
+
+    it('keeps h1 "Milestone" above an alert with Back and Retry on an API error', async () => {
+      mockGetMilestone.mockRejectedValue(
+        new ApiClientError(500, { code: 'INTERNAL_ERROR', message: 'x' }),
+      );
+      renderPage();
+      const alert = await screen.findByRole('alert');
+      expect(alert).toHaveTextContent(/.+/);
+      expect(screen.getByRole('heading', { name: 'Milestone', level: 1 })).toBeVisible();
+      expect(h1s()).toHaveLength(1);
+      expect(within(alert).getByRole('button', { name: 'Back to Milestones' })).toBeVisible();
+      expect(within(alert).getByRole('button', { name: 'Try again' })).toBeVisible();
     });
 
-    it('renders projected date when work items have end dates', async () => {
-      mockGetMilestone.mockResolvedValueOnce(sampleMilestoneDetail);
-
+    it('Retry after a failure loads the milestone again', async () => {
+      mockGetMilestone.mockRejectedValueOnce(new Error('down'));
       renderPage();
-
-      await waitFor(() => {
-        // projected date section visible
-        expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Foundation Complete');
-      });
+      expect(await screen.findByRole('alert')).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+      expect(await screen.findByRole('heading', { name: 'Roof closed', level: 1 })).toBeVisible();
+      expect(mockGetMilestone).toHaveBeenCalledTimes(2);
     });
 
-    it('renders "back to milestones" button', async () => {
-      mockGetMilestone.mockResolvedValueOnce(emptyMilestoneDetail);
-
+    it('Back from the error card goes to the Milestones list', async () => {
+      mockGetMilestone.mockRejectedValueOnce(new Error('down'));
       renderPage();
-
-      await waitFor(() => {
-        expect(screen.getByTestId('edit-milestone-button')).toBeInTheDocument();
-      });
+      await screen.findByRole('alert');
+      fireEvent.click(screen.getByRole('button', { name: 'Back to Milestones' }));
+      expect(await screen.findByTestId('milestones-list')).toBeInTheDocument();
     });
   });
 
-  // ─── Edit mode ───────────────────────────────────────────────────────────
-
-  describe('edit mode', () => {
-    beforeEach(() => {
-      makeDefaultListResponses();
+  describe('title', () => {
+    // AC1: the title appears once.
+    it('shows exactly one h1 with the title and no h2 repeating it', async () => {
+      await loaded();
+      expect(h1s()).toHaveLength(1);
+      expect(screen.getByRole('heading', { name: 'Roof closed', level: 1 })).toBeVisible();
+      const h2s = screen.getAllByRole('heading', { level: 2 });
+      expect(h2s.length).toBeGreaterThan(0);
+      for (const h2 of h2s) expect(h2).not.toHaveTextContent('Roof closed');
     });
 
-    it('switches to edit form when Edit button is clicked', async () => {
-      const user = userEvent.setup();
-      mockGetMilestone.mockResolvedValueOnce(emptyMilestoneDetail);
-
-      renderPage();
-
-      await waitFor(() => {
-        expect(screen.getByTestId('edit-milestone-button')).toBeInTheDocument();
-      });
-
-      await user.click(screen.getByTestId('edit-milestone-button'));
-
-      expect(screen.getByTestId('milestone-title-input')).toBeInTheDocument();
-      expect(screen.getByTestId('milestone-target-date-input')).toBeInTheDocument();
-      expect(screen.getByTestId('save-milestone-button')).toBeInTheDocument();
+    it('sets the tab title from the milestone title', async () => {
+      await loaded();
+      // The section segment comes from the nav registry (Milestones sit under Tasks).
+      await waitFor(() => expect(document.title).toBe('Roof closed · Tasks · Cornerstone'));
     });
 
-    it('pre-fills form with existing milestone data', async () => {
-      const user = userEvent.setup();
-      mockGetMilestone.mockResolvedValueOnce(emptyMilestoneDetail);
-
+    it('falls back to "Untitled milestone" for a whitespace-only title', async () => {
+      mockGetMilestone.mockResolvedValue(makeMilestoneDetail({ title: '   ' }));
       renderPage();
+      expect(
+        await screen.findByRole('heading', { name: 'Untitled milestone', level: 1 }),
+      ).toBeVisible();
+      expect(h1s()).toHaveLength(1);
+    });
+  });
 
-      await waitFor(() => {
-        expect(screen.getByTestId('edit-milestone-button')).toBeInTheDocument();
-      });
-
-      await user.click(screen.getByTestId('edit-milestone-button'));
-
-      expect(screen.getByTestId('milestone-title-input')).toHaveValue('Foundation Complete');
-      expect(screen.getByTestId('milestone-target-date-input')).toHaveValue('2026-03-15');
+  describe('header', () => {
+    it('shows the status chip, Mark reached as the primary and Change target as the secondary', async () => {
+      await loaded();
+      expect(screen.getByTestId('milestone-header')).toBeInTheDocument();
+      expect(screen.getByTestId('milestone-status')).toHaveTextContent('Late · 3 d');
+      expect(screen.getByTestId('milestone-primary-reached')).toHaveTextContent('Mark reached');
+      expect(screen.queryByTestId('milestone-primary-reopen')).toBeNull();
+      expect(screen.getByTestId('milestone-secondary-change-target')).toHaveTextContent(
+        'Change target',
+      );
     });
 
-    it('calls updateMilestone on save', async () => {
-      const user = userEvent.setup();
-      mockGetMilestone
-        .mockResolvedValueOnce(emptyMilestoneDetail)
-        .mockResolvedValueOnce(emptyMilestoneDetail);
-      mockUpdateMilestone.mockResolvedValueOnce({
-        id: 1,
-        title: 'Foundation Complete Updated',
-        description: null,
-        targetDate: '2026-03-15',
-        isCompleted: false,
-        completedAt: null,
-        color: null,
-        workItemCount: 0,
-        dependentWorkItemCount: 0,
-        createdBy: null,
-        createdAt: '2026-01-01T00:00:00.000Z',
-        updatedAt: '2026-01-02T00:00:00.000Z',
+    it('asks when it was reached and offers Today, On target and Pick a date', async () => {
+      await loaded();
+      fireEvent.click(screen.getByTestId('milestone-primary-reached'));
+      expect((await screen.findAllByText('When was it reached?')).length).toBeGreaterThan(0);
+      expect(await screen.findByTestId('milestone-primary-reached-date-today')).toBeVisible();
+      expect(screen.getByTestId('milestone-primary-reached-date-planned')).toHaveTextContent(
+        /On target/,
+      );
+      expect(screen.getByTestId('milestone-primary-reached-date-pick')).toBeVisible();
+    });
+
+    it('Mark reached with Today sends the reached state and today as the date, then offers Undo', async () => {
+      mockChangeStatus.mockResolvedValue({ record: MILESTONE, undo: UNDO } as never);
+      await loaded();
+      fireEvent.click(screen.getByTestId('milestone-primary-reached'));
+      await act(async () => {
+        fireEvent.click(await screen.findByTestId('milestone-primary-reached-date-today'));
+      });
+      await waitFor(() =>
+        expect(mockChangeStatus).toHaveBeenCalledWith(1, {
+          isCompleted: true,
+          completedAt: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
+        }),
+      );
+      expect(mockChangeStatus).toHaveBeenCalledTimes(1);
+      expect(await screen.findByTestId('toast-undo')).toBeInTheDocument();
+      expect(screen.getByTestId('toasts')).toHaveTextContent('Roof closed');
+      expect(screen.getByTestId('toasts')).toHaveTextContent('Reached');
+    });
+
+    it('Mark reached with the "On target" chip sends the target date', async () => {
+      mockChangeStatus.mockResolvedValue({ record: MILESTONE, undo: UNDO } as never);
+      await loaded();
+      fireEvent.click(screen.getByTestId('milestone-primary-reached'));
+      await act(async () => {
+        fireEvent.click(await screen.findByTestId('milestone-primary-reached-date-planned'));
+      });
+      await waitFor(() =>
+        expect(mockChangeStatus).toHaveBeenCalledWith(1, {
+          isCompleted: true,
+          completedAt: '2026-06-01',
+        }),
+      );
+    });
+
+    it('reloads the milestone after the change and again after Undo', async () => {
+      mockChangeStatus.mockResolvedValue({ record: MILESTONE, undo: UNDO } as never);
+      await loaded();
+      const loads = mockGetMilestone.mock.calls.length;
+      fireEvent.click(screen.getByTestId('milestone-primary-reached'));
+      await act(async () => {
+        fireEvent.click(await screen.findByTestId('milestone-primary-reached-date-today'));
+      });
+      await waitFor(() => expect(mockGetMilestone.mock.calls.length).toBe(loads + 1));
+      await act(async () => {
+        fireEvent.click(await screen.findByTestId('toast-undo'));
+      });
+      expect(mockUndoChange).toHaveBeenCalledWith('tok-1');
+      await waitFor(() => expect(mockGetMilestone.mock.calls.length).toBe(loads + 2));
+    });
+
+    // AC7.
+    describe('once reached', () => {
+      beforeEach(() => {
+        mockGetMilestone.mockResolvedValue(REACHED);
       });
 
-      renderPage();
-
-      await waitFor(() => {
-        expect(screen.getByTestId('edit-milestone-button')).toBeInTheDocument();
+      // Mutation: omitting the primary for a reached milestone (the template needs one).
+      it('shows Reopen as the primary, never omitted, and no Mark reached', async () => {
+        await loaded();
+        expect(screen.getByTestId('milestone-primary-reopen')).toHaveTextContent('Reopen');
+        expect(screen.queryByTestId('milestone-primary-reached')).toBeNull();
+        expect(screen.getByTestId('milestone-status')).toHaveTextContent('Reached');
       });
 
-      await user.click(screen.getByTestId('edit-milestone-button'));
-      await user.click(screen.getByTestId('save-milestone-button'));
+      it('hides Change target', async () => {
+        await loaded();
+        expect(screen.queryByTestId('milestone-secondary-change-target')).toBeNull();
+      });
 
-      await waitFor(() => {
-        expect(mockUpdateMilestone).toHaveBeenCalledWith(
-          1,
-          expect.objectContaining({
-            title: 'Foundation Complete',
-            targetDate: '2026-03-15',
-          }),
+      // Mutation: sending a date step for Reopen, or isCompleted:true.
+      it('Reopen sends the not-reached state with no date step, then offers Undo in a toast', async () => {
+        mockChangeStatus.mockResolvedValue({ record: REACHED, undo: UNDO } as never);
+        await loaded();
+        await act(async () => {
+          fireEvent.click(screen.getByTestId('milestone-primary-reopen'));
+        });
+        expect(screen.queryByText('When was it reached?')).toBeNull();
+        await waitFor(() =>
+          expect(mockChangeStatus).toHaveBeenCalledWith(1, { isCompleted: false }),
+        );
+        expect(mockChangeStatus).toHaveBeenCalledTimes(1);
+        expect(await screen.findByTestId('toast-undo')).toBeInTheDocument();
+        expect(screen.getByTestId('toasts')).toHaveTextContent('Roof closed');
+        expect(screen.getByTestId('toasts')).toHaveTextContent('Upcoming');
+      });
+
+      it('Undo restores through the undo token and reloads the milestone', async () => {
+        mockChangeStatus.mockResolvedValue({ record: REACHED, undo: UNDO } as never);
+        await loaded();
+        await act(async () => {
+          fireEvent.click(screen.getByTestId('milestone-primary-reopen'));
+        });
+        const loads = mockGetMilestone.mock.calls.length;
+        await act(async () => {
+          fireEvent.click(await screen.findByTestId('toast-undo'));
+        });
+        expect(mockUndoChange).toHaveBeenCalledWith('tok-1');
+        await waitFor(() => expect(mockGetMilestone.mock.calls.length).toBe(loads + 1));
+      });
+
+      it('shows an error toast without Undo when Reopen fails, and the button works again', async () => {
+        mockChangeStatus.mockRejectedValueOnce(new Error('down'));
+        await loaded();
+        await act(async () => {
+          fireEvent.click(screen.getByTestId('milestone-primary-reopen'));
+        });
+        await waitFor(() =>
+          expect(within(screen.getByTestId('toasts')).getAllByRole('listitem')).toHaveLength(1),
+        );
+        expect(screen.queryByTestId('toast-undo')).toBeNull();
+        expect(screen.getByTestId('milestone-primary-reopen')).not.toBeDisabled();
+        expect(screen.getByTestId('milestone-primary-reopen')).not.toHaveAttribute(
+          'aria-busy',
+          'true',
         );
       });
     });
+  });
 
-    it('shows error banner when update fails', async () => {
+  describe('Change target', () => {
+    it('opens the Details card in edit mode with focus on the Target date input', async () => {
       const user = userEvent.setup();
-      mockGetMilestone.mockResolvedValueOnce(emptyMilestoneDetail);
-      mockUpdateMilestone.mockRejectedValueOnce(
-        new ApiClientError(500, { code: 'INTERNAL_ERROR', message: 'RAW-SERVER-SENTINEL' }),
+      await loaded();
+      await user.click(screen.getByTestId('milestone-secondary-change-target'));
+      const input = await screen.findByTestId('milestone-field-target-date');
+      await waitFor(() => expect(input).toHaveFocus());
+      expect(screen.getByTestId('milestone-field-title')).not.toHaveFocus();
+    });
+
+    // Mutation: returning to the card's Edit button instead of the button that opened it.
+    it('Cancel returns focus to the Change target button', async () => {
+      const user = userEvent.setup();
+      await loaded();
+      const button = screen.getByTestId('milestone-secondary-change-target');
+      await user.click(button);
+      await screen.findByTestId('milestone-field-target-date');
+      await user.click(screen.getByTestId('section-milestone-details-cancel'));
+      await waitFor(() => expect(button).toHaveFocus());
+    });
+
+    it('from the Work tab it selects Overview first, then focuses the Target date input', async () => {
+      const user = userEvent.setup();
+      await loaded('/project/milestones/1?tab=work');
+      await user.click(screen.getByTestId('milestone-secondary-change-target'));
+      const input = await screen.findByTestId('milestone-field-target-date');
+      await waitFor(() => expect(input).toHaveFocus());
+      expect(screen.getByRole('tab', { name: /Overview/ })).toHaveAttribute(
+        'aria-selected',
+        'true',
       );
-
-      renderPage();
-
-      await waitFor(() => {
-        expect(screen.getByTestId('edit-milestone-button')).toBeInTheDocument();
-      });
-
-      await user.click(screen.getByTestId('edit-milestone-button'));
-      await user.click(screen.getByTestId('save-milestone-button'));
-
-      await waitFor(() => {
-        expect(screen.getByRole('alert')).toBeInTheDocument();
-        expect(screen.getByText(enErrors.INTERNAL_ERROR)).toBeInTheDocument();
-        expect(screen.queryByText(/RAW-SERVER-SENTINEL/)).toBeNull();
-      });
     });
 
-    it('shows validation error when title is cleared before saving', async () => {
+    it('saving a new target date sends it and reloads the milestone', async () => {
       const user = userEvent.setup();
-      mockGetMilestone.mockResolvedValueOnce(emptyMilestoneDetail);
-
-      renderPage();
-
-      await waitFor(() => {
-        expect(screen.getByTestId('edit-milestone-button')).toBeInTheDocument();
+      mockUpdateMilestone.mockResolvedValue({} as never);
+      await loaded();
+      const loads = mockGetMilestone.mock.calls.length;
+      await user.click(screen.getByTestId('milestone-secondary-change-target'));
+      fireEvent.change(await screen.findByTestId('milestone-field-target-date'), {
+        target: { value: '2026-07-15' },
       });
-
-      await user.click(screen.getByTestId('edit-milestone-button'));
-      await user.clear(screen.getByTestId('milestone-title-input'));
-      // Use fireEvent.submit to bypass native HTML required validation so the
-      // JS handler runs and calls setError() with the validation message
-      fireEvent.submit(screen.getByTestId('save-milestone-button').closest('form')!);
-
-      await waitFor(() => {
-        expect(screen.getByRole('alert')).toBeInTheDocument();
-      });
-      expect(mockUpdateMilestone).not.toHaveBeenCalled();
-    });
-
-    it('returns to view mode when Cancel is clicked', async () => {
-      const user = userEvent.setup();
-      mockGetMilestone.mockResolvedValueOnce(emptyMilestoneDetail);
-
-      renderPage();
-
-      await waitFor(() => {
-        expect(screen.getByTestId('edit-milestone-button')).toBeInTheDocument();
-      });
-
-      await user.click(screen.getByTestId('edit-milestone-button'));
-      expect(screen.getByTestId('milestone-title-input')).toBeInTheDocument();
-
-      // Click cancel
-      const cancelBtn = screen.getByRole('button', { name: /cancel/i });
-      await user.click(cancelBtn);
-
-      expect(screen.queryByTestId('milestone-title-input')).not.toBeInTheDocument();
-      expect(screen.getByTestId('edit-milestone-button')).toBeInTheDocument();
+      await user.click(screen.getByTestId('section-milestone-details-save'));
+      await waitFor(() => expect(mockGetMilestone.mock.calls.length).toBe(loads + 1));
+      expect(mockUpdateMilestone).toHaveBeenCalledWith(1, { targetDate: '2026-07-15' });
     });
   });
 
-  // ─── Delete flow ──────────────────────────────────────────────────────────
-
-  describe('delete flow', () => {
-    beforeEach(() => {
-      makeDefaultListResponses();
-    });
-
-    it('shows delete confirmation modal when delete button clicked', async () => {
-      const user = userEvent.setup();
-      mockGetMilestone.mockResolvedValueOnce(emptyMilestoneDetail);
-
-      renderPage();
-
-      await waitFor(() => {
-        expect(screen.getByTestId('delete-milestone-button')).toBeInTheDocument();
-      });
-
-      await user.click(screen.getByTestId('delete-milestone-button'));
-
-      expect(screen.getByRole('dialog', { hidden: true })).toBeInTheDocument();
-    });
-
-    it('navigates to milestones list after successful delete', async () => {
-      const user = userEvent.setup();
-      mockGetMilestone.mockResolvedValueOnce(emptyMilestoneDetail);
-      mockDeleteMilestone.mockResolvedValueOnce(undefined);
-
-      renderPage();
-
-      await waitFor(() => {
-        expect(screen.getByTestId('delete-milestone-button')).toBeInTheDocument();
-      });
-
-      await user.click(screen.getByTestId('delete-milestone-button'));
-      await user.click(screen.getByTestId('confirm-delete-milestone'));
-
-      await waitFor(() => {
-        expect(mockDeleteMilestone).toHaveBeenCalledWith(1);
-      });
-      await waitFor(() => {
-        expect(screen.getByTestId('location')).toHaveTextContent('/project/milestones');
-      });
-    });
-
-    it('shows error banner when delete fails', async () => {
-      const user = userEvent.setup();
-      mockGetMilestone.mockResolvedValueOnce(emptyMilestoneDetail);
-      mockDeleteMilestone.mockRejectedValueOnce(
-        new ApiClientError(500, { code: 'INTERNAL_ERROR', message: 'RAW-SERVER-SENTINEL' }),
+  describe('strip and tabs', () => {
+    it('shows the four facts in the Milestone summary landmark', async () => {
+      await loaded();
+      const strip = screen.getByRole('region', { name: /Milestone summary/i });
+      expect(within(strip).getByTestId('summary-fact-target')).toBeInTheDocument();
+      expect(within(strip).getByTestId('summary-fact-projected')).toBeInTheDocument();
+      expect(within(strip).getByTestId('summary-fact-againstTarget')).toBeInTheDocument();
+      expect(within(strip).getByTestId('summary-fact-countsToward')).toHaveTextContent(
+        '2 tasks · 1 open',
       );
-
-      renderPage();
-
-      await waitFor(() => {
-        expect(screen.getByTestId('delete-milestone-button')).toBeInTheDocument();
-      });
-
-      await user.click(screen.getByTestId('delete-milestone-button'));
-      await user.click(screen.getByTestId('confirm-delete-milestone'));
-
-      await waitFor(() => {
-        expect(screen.getByRole('alert')).toBeInTheDocument();
-        expect(screen.getByText(enErrors.INTERNAL_ERROR)).toBeInTheDocument();
-        expect(screen.queryByText(/RAW-SERVER-SENTINEL/)).toBeNull();
-      });
-    });
-  });
-
-  // ─── Item search / link ──────────────────────────────────────────────────
-
-  describe('item search input', () => {
-    beforeEach(() => {
-      makeDefaultListResponses();
+      expect(strip.querySelectorAll('[data-testid^="summary-fact-"]')).toHaveLength(4);
     });
 
-    it('renders item search input', async () => {
-      mockGetMilestone.mockResolvedValueOnce(emptyMilestoneDetail);
-
-      renderPage();
-
-      await waitFor(() => {
-        expect(screen.getByTestId('item-search-input')).toBeInTheDocument();
-      });
+    it('shows the Against target word from the server projection', async () => {
+      await loaded();
+      expect(screen.getByTestId('milestone-against-target')).toHaveTextContent('Late · 3 d');
     });
 
-    it('renders dep search input', async () => {
-      mockGetMilestone.mockResolvedValueOnce(emptyMilestoneDetail);
-
-      renderPage();
-
-      await waitFor(() => {
-        expect(screen.getByTestId('dep-search-input')).toBeInTheDocument();
-      });
-    });
-  });
-
-  // ─── Completed milestone ──────────────────────────────────────────────────
-
-  describe('completed milestone', () => {
-    beforeEach(() => {
-      makeDefaultListResponses();
+    it('lists Overview, Work and History as one tab row with Overview first', async () => {
+      await loaded();
+      const tabs = screen.getAllByRole('tab').map((tab) => tab.textContent);
+      expect(tabs).toEqual([
+        expect.stringMatching(/^Overview/),
+        expect.stringMatching(/^Work/),
+        expect.stringMatching(/^History/),
+      ]);
+      expect(screen.getByRole('tab', { name: /Overview/ })).toHaveAttribute(
+        'aria-selected',
+        'true',
+      );
     });
 
-    it('shows completed status badge for a completed milestone', async () => {
-      const completedMilestone: MilestoneDetail = {
-        ...emptyMilestoneDetail,
-        isCompleted: true,
-        completedAt: '2026-03-10T12:00:00.000Z',
-      };
-      mockGetMilestone.mockResolvedValueOnce(completedMilestone);
-
-      renderPage();
-
-      await waitFor(() => {
-        expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Foundation Complete');
-      });
-      // Status badge should show "completed" — multiple elements may match /completed/i
-      // (status badge + completedAt label), so use getAllByText and assert at least one exists
-      expect(screen.getAllByText(/completed/i).length).toBeGreaterThan(0);
-    });
-  });
-
-  // ─── Issue #1239 — AreaBreadcrumb on linked work item rows ──────────────────
-
-  describe('area breadcrumb on linked work item rows (Issue #1239)', () => {
-    beforeEach(() => {
-      makeDefaultListResponses();
+    it('shows the Details card on Overview, with the description', async () => {
+      await loaded();
+      expect(screen.getByTestId('section-milestone-details')).toBeInTheDocument();
+      expect(screen.getByText('Roof is closed and dry.')).toBeVisible();
     });
 
-    it('shows area breadcrumb for linked WI with ancestors', async () => {
-      const wiWithArea: WorkItemSummary = {
-        ...sampleWorkItemSummary,
-        area: {
-          id: 'area-3',
-          name: 'Living Room',
-          color: null,
-          ancestors: [{ id: 'area-1', name: 'Ground Floor', color: null }],
-        },
-      };
-      mockGetMilestone.mockResolvedValueOnce({
-        ...sampleMilestoneDetail,
-        workItems: [wiWithArea],
-      });
-
-      renderPage();
-
-      await waitFor(() => {
-        expect(screen.getByText('Pour Foundation')).toBeInTheDocument();
-      });
-
-      // AreaBreadcrumb compact variant renders ancestors joined with ›; Tooltip duplicates text
-      expect(screen.getAllByText('Ground Floor › Living Room').length).toBeGreaterThan(0);
-    });
-
-    it('shows "No area" muted text for linked WI with null area', async () => {
-      const wiNoArea: WorkItemSummary = {
-        ...sampleWorkItemSummary,
-        area: null,
-      };
-      mockGetMilestone.mockResolvedValueOnce({
-        ...sampleMilestoneDetail,
-        workItems: [wiNoArea],
-      });
-
-      renderPage();
-
-      await waitFor(() => {
-        expect(screen.getByText('Pour Foundation')).toBeInTheDocument();
-      });
-
-      expect(screen.getByText('No area')).toBeInTheDocument();
-    });
-
-    it('shows area breadcrumb in item search dropdown when work item has ancestors', async () => {
+    it('the Work tab shows both lists with their rows', async () => {
       const user = userEvent.setup();
-      mockGetMilestone.mockResolvedValueOnce(emptyMilestoneDetail);
-      // Return a work item with area in the list
-      mockListWorkItems.mockResolvedValue({
-        items: [
-          {
-            ...sampleWorkItemSummary,
-            id: 'wi-search-area',
-            title: 'Roofing',
-            area: {
-              id: 'area-roof',
-              name: 'Roof',
-              color: null,
-              ancestors: [{ id: 'area-ext', name: 'Exterior', color: null }],
-            },
-          },
-        ],
-        pagination: { page: 1, pageSize: 100, totalItems: 1, totalPages: 1 },
-      });
-
-      renderPage();
-
-      await waitFor(() => {
-        expect(screen.getByTestId('item-search-input')).toBeInTheDocument();
-      });
-
-      // Type into the inline search to open dropdown
-      const searchInput = screen.getByTestId('item-search-input');
-      await user.type(searchInput, 'Roof');
-
-      // Dropdown should show the item with its breadcrumb
-      await waitFor(() => {
-        expect(screen.getByText('Roofing')).toBeInTheDocument();
-      });
-
-      // Tooltip duplicates the text node; use getAllByText
-      expect(screen.getAllByText('Exterior › Roof').length).toBeGreaterThan(0);
+      await loaded();
+      await user.click(screen.getByRole('tab', { name: /Work/ }));
+      expect(
+        await screen.findByRole('heading', { level: 2, name: /Counts toward this milestone/ }),
+      ).toBeVisible();
+      expect(
+        screen.getByRole('heading', { level: 2, name: /Waiting for this milestone/ }),
+      ).toBeVisible();
+      expect(screen.getByTestId('milestone-counts-row-t1')).toHaveTextContent('Frame roof');
     });
 
-    it('shows "No area" in item search dropdown for work item with null area', async () => {
-      const user = userEvent.setup();
-      mockGetMilestone.mockResolvedValueOnce(emptyMilestoneDetail);
-      mockListWorkItems.mockResolvedValue({
-        items: [
-          {
-            ...sampleWorkItemSummary,
-            id: 'wi-search-no-area',
-            title: 'Plumbing',
-            area: null,
-          },
-        ],
-        pagination: { page: 1, pageSize: 100, totalItems: 1, totalPages: 1 },
-      });
-
-      renderPage();
-
-      await waitFor(() => {
-        expect(screen.getByTestId('item-search-input')).toBeInTheDocument();
-      });
-
-      const searchInput = screen.getByTestId('item-search-input');
-      await user.type(searchInput, 'Plumb');
-
-      await waitFor(() => {
-        expect(screen.getByText('Plumbing')).toBeInTheDocument();
-      });
-
-      expect(screen.getByText('No area')).toBeInTheDocument();
+    it('a strip fact opens its tab', async () => {
+      await loaded();
+      fireEvent.click(screen.getByTestId('summary-fact-countsToward'));
+      expect(await screen.findByTestId('milestone-counts')).toBeInTheDocument();
+      expect(screen.getByTestId('probe-tab')).toHaveTextContent('work');
     });
   });
 
-  // ─── #2131: household-item quick-link and dependent-work-item errors ────────
-
-  describe('translated link errors (#2129, #2131)', () => {
-    const householdItem: HouseholdItemSummary = {
-      id: 'hi-1',
-      name: 'Kitchen Island',
-      description: null,
-      category: 'hic-furniture',
-      status: 'planned',
-      vendor: null,
-      area: null,
-      quantity: 1,
-      orderDate: null,
-      actualDeliveryDate: null,
-      earliestDeliveryDate: null,
-      latestDeliveryDate: null,
-      targetDeliveryDate: null,
-      isLate: false,
-      url: null,
-      budgetLineCount: 0,
-      totalPlannedAmount: 0,
-      budgetSummary: { totalPlanned: 0, totalActual: 0, subsidyReduction: 0, netCost: 0 },
-      createdBy: null,
-      createdAt: '2026-01-01T00:00:00.000Z',
-      updatedAt: '2026-01-01T00:00:00.000Z',
-    };
-
-    async function quickLinkHouseholdItem(rejection: unknown) {
+  describe('history', () => {
+    async function openHistory() {
       const user = userEvent.setup();
-      makeDefaultListResponses();
-      mockListHouseholdItems.mockResolvedValue({
-        items: [householdItem],
-        pagination: { page: 1, pageSize: 100, totalItems: 1, totalPages: 1 },
-      });
-      mockGetMilestone.mockResolvedValueOnce(emptyMilestoneDetail);
-      mockCreateHouseholdItemDep.mockRejectedValue(rejection as never);
-      renderPage();
-      const input = await screen.findByTestId('item-search-input');
-      await user.type(input, 'Kitchen');
-      await user.click(await screen.findByRole('button', { name: /Kitchen Island/ }));
+      await loaded();
+      await user.click(screen.getByRole('tab', { name: /History/ }));
     }
 
-    it('household item quick-link 409 CIRCULAR_DEPENDENCY shows the circular copy', async () => {
-      await quickLinkHouseholdItem(
-        new ApiClientError(409, { code: 'CIRCULAR_DEPENDENCY', message: 'RAW-SERVER-SENTINEL' }),
+    it('says who created the milestone and when it was last updated', async () => {
+      await openHistory();
+      expect(await screen.findByTestId('milestone-history-created')).toHaveTextContent(
+        'Created by Pat Sample on Jan 5, 2026 · Last updated Feb 10, 2026',
       );
-      expect(await screen.findByText(enErrors.CIRCULAR_DEPENDENCY)).toBeInTheDocument();
-      expect(screen.queryByText(/RAW-SERVER-SENTINEL/)).toBeNull();
     });
 
-    it('household item quick-link 409 DUPLICATE_DEPENDENCY shows the duplicate copy', async () => {
-      await quickLinkHouseholdItem(
-        new ApiClientError(409, { code: 'DUPLICATE_DEPENDENCY', message: 'RAW-SERVER-SENTINEL' }),
+    it('says "Created on" when the creator is unknown', async () => {
+      mockGetMilestone.mockResolvedValue(
+        makeMilestoneDetail({ title: 'Roof closed', createdBy: null }),
       );
-      expect(await screen.findByText(enErrors.DUPLICATE_DEPENDENCY)).toBeInTheDocument();
-      expect(screen.queryByText(/RAW-SERVER-SENTINEL/)).toBeNull();
+      await openHistory();
+      const line = await screen.findByTestId('milestone-history-created');
+      expect(line).toHaveTextContent(/^Created on Jan 1, 2026 · Last updated Jan 1, 2026$/);
+      expect(line).not.toHaveTextContent('Created by');
     });
 
-    it('household item quick-link plain Error shows the fallback copy, not the local text', async () => {
-      await quickLinkHouseholdItem(new Error('RAW-LOCAL'));
-      expect(await screen.findByRole('alert')).toBeInTheDocument();
-      expect(screen.queryByText(/RAW-LOCAL/)).toBeNull();
+    it('loads the milestone history feed for this milestone', async () => {
+      await openHistory();
+      await waitFor(() => expect(mockListHistory).toHaveBeenCalled());
+      expect(mockListHistory.mock.calls[0]![0]).toMatchObject({
+        entityType: 'milestone',
+        entityId: '1',
+      });
     });
 
-    describe('work item link / dependent handlers', () => {
-      const sentinelError = () =>
-        new ApiClientError(500, { code: 'INTERNAL_ERROR', message: 'RAW-SERVER-SENTINEL' });
+    it('says nothing has happened when the feed is empty', async () => {
+      await openHistory();
+      expect(await screen.findByText('Nothing has happened to this milestone yet.')).toBeVisible();
+    });
 
-      async function expectAlertText(text: string) {
-        const alert = await screen.findByRole('alert');
-        expect(alert).toHaveTextContent(text);
-        expect(alert).not.toHaveTextContent(/RAW-/);
+    it('reloads the feed after a status change (the revision bumps)', async () => {
+      const user = userEvent.setup();
+      mockChangeStatus.mockResolvedValue({ record: MILESTONE, undo: UNDO } as never);
+      await openHistory();
+      await waitFor(() => expect(mockListHistory).toHaveBeenCalledTimes(1));
+      await user.click(screen.getByTestId('milestone-primary-reached'));
+      await user.click(await screen.findByTestId('milestone-primary-reached-date-today'));
+      await waitFor(() => expect(mockListHistory).toHaveBeenCalledTimes(2));
+    });
+  });
+
+  describe('delete', () => {
+    async function openByKey(key: string) {
+      await loaded();
+      fireEvent.keyDown(document.body, { key });
+      return screen.findByRole('alertdialog');
+    }
+
+    it('opens from the header menu with the milestone name and loads the delete impact', async () => {
+      await loaded();
+      fireEvent.click(screen.getByTestId('object-header-menu'));
+      fireEvent.click(await screen.findByTestId('object-header-delete'));
+      const dialog = await screen.findByRole('alertdialog');
+      expect(dialog).toHaveTextContent('Roof closed');
+      await waitFor(() => expect(mockFetchDeleteImpact).toHaveBeenCalledWith('milestone', 1));
+    });
+
+    // AC1 (#2257): same "Delete <title>?" and server counts as the Milestones list dialog.
+    it('titles the dialog "Delete <title>?" and lists the server counts', async () => {
+      mockFetchDeleteImpact.mockResolvedValue({
+        entityType: 'milestone',
+        id: '1',
+        effects: [
+          { kind: 'milestoneLinks', count: 1 },
+          { kind: 'photos', count: 0 },
+        ],
+      });
+      await loaded();
+      fireEvent.click(screen.getByTestId('object-header-menu'));
+      fireEvent.click(await screen.findByTestId('object-header-delete'));
+
+      expect(
+        await screen.findByRole('alertdialog', { name: 'Delete Roof closed?' }),
+      ).toBeInTheDocument();
+      const items = await screen.findByTestId('milestone-delete-consequences');
+      expect(
+        within(items)
+          .getAllByRole('listitem')
+          .map((li) => li.textContent),
+      ).toEqual(['Milestones it no longer counts toward: 1']);
+    });
+
+    it.each(['Delete', 'Backspace'])('opens with the %s key', async (key) => {
+      const dialog = await openByKey(key);
+      expect(dialog).toHaveTextContent('Roof closed');
+    });
+
+    it('does not load the delete impact before the dialog opens', async () => {
+      await loaded();
+      expect(mockFetchDeleteImpact).not.toHaveBeenCalled();
+    });
+
+    it('Cancel returns focus to the page heading', async () => {
+      await openByKey('Delete');
+      fireEvent.click(screen.getByTestId('milestone-delete-cancel'));
+      await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+      expect(mockDeleteMilestone).not.toHaveBeenCalled();
+      await waitFor(() =>
+        expect(screen.getByRole('heading', { level: 1, name: 'Roof closed' })).toHaveFocus(),
+      );
+    });
+
+    it('deleting returns to the Milestones list with a replace and a toast', async () => {
+      await openByKey('Delete');
+      await act(async () => {
+        fireEvent.click(await screen.findByTestId('milestone-delete-confirm'));
+      });
+      expect(mockDeleteMilestone).toHaveBeenCalledWith(1);
+      expect(await screen.findByTestId('milestones-list')).toBeInTheDocument();
+      expect(seen.path).toBe('/project/milestones');
+      expect(seen.type).toBe('REPLACE');
+      expect(await screen.findByText('Milestone deleted')).toBeInTheDocument();
+    });
+
+    it('a blocked delete (409) shows the translated reason and no confirm button', async () => {
+      mockDeleteMilestone.mockRejectedValueOnce(
+        new ApiClientError(409, { code: 'CONFLICT', message: 'x' }),
+      );
+      await openByKey('Delete');
+      await act(async () => {
+        fireEvent.click(await screen.findByTestId('milestone-delete-confirm'));
+      });
+      expect(await within(screen.getByRole('alertdialog')).findByRole('alert')).toBeInTheDocument();
+      expect(screen.queryByTestId('milestone-delete-confirm')).toBeNull();
+    });
+
+    it('another API error keeps the confirm button', async () => {
+      mockDeleteMilestone.mockRejectedValueOnce(
+        new ApiClientError(500, { code: 'INTERNAL_ERROR', message: 'x' }),
+      );
+      await openByKey('Delete');
+      await act(async () => {
+        fireEvent.click(await screen.findByTestId('milestone-delete-confirm'));
+      });
+      expect(await within(screen.getByRole('alertdialog')).findByRole('alert')).toBeInTheDocument();
+      expect(screen.getByTestId('milestone-delete-confirm')).toBeInTheDocument();
+    });
+
+    it('a network failure shows the fallback sentence; reopening clears the error', async () => {
+      mockDeleteMilestone.mockRejectedValueOnce(new Error('down'));
+      await openByKey('Delete');
+      await act(async () => {
+        fireEvent.click(await screen.findByTestId('milestone-delete-confirm'));
+      });
+      expect(await screen.findByText("Couldn't delete the milestone.")).toBeInTheDocument();
+      fireEvent.click(screen.getByTestId('milestone-delete-cancel'));
+      await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+      fireEvent.keyDown(document.body, { key: 'Delete' });
+      await screen.findByRole('alertdialog');
+      expect(screen.queryByText("Couldn't delete the milestone.")).toBeNull();
+    });
+  });
+
+  describe('keyboard shortcuts', () => {
+    it('e starts editing the Details card on the Overview tab', async () => {
+      await loaded();
+      fireEvent.keyDown(document.body, { key: 'e' });
+      expect(await screen.findByTestId('milestone-field-title')).toBeInTheDocument();
+      await waitFor(() => expect(screen.getByTestId('milestone-field-title')).toHaveFocus());
+    });
+
+    it('e from the Work tab selects Overview first, then edits the Details card', async () => {
+      await loaded('/project/milestones/1?tab=work');
+      fireEvent.keyDown(document.body, { key: 'e' });
+      expect(await screen.findByTestId('milestone-field-title')).toBeInTheDocument();
+      expect(screen.getByRole('tab', { name: /Overview/ })).toHaveAttribute(
+        'aria-selected',
+        'true',
+      );
+    });
+
+    it('? opens no dialog on the page: the shell owns the one help dialog (#2253)', async () => {
+      await loaded();
+      const event = new KeyboardEvent('keydown', { key: '?', bubbles: true, cancelable: true });
+      act(() => {
+        document.body.dispatchEvent(event);
+      });
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(screen.queryByText('Show keyboard shortcuts')).toBeNull();
+      expect(event.defaultPrevented).toBe(false);
+    });
+  });
+
+  describe('AC6: the old link pickers are retired', () => {
+    const dir = new URL('.', import.meta.url);
+    const sources = readdirSync(dir)
+      .filter((name) => /\.(ts|tsx)$/.test(name) && !/\.test\.tsx?$/.test(name))
+      .map((name) => ({ name, text: readFileSync(new URL(name, dir), 'utf8') }));
+
+    it('finds the page and its panel sources', () => {
+      expect(sources.map((s) => s.name)).toEqual(
+        expect.arrayContaining([
+          'MilestoneDetailPage.tsx',
+          'MilestoneCountsTowardList.tsx',
+          'MilestoneWaitingForList.tsx',
+        ]),
+      );
+    });
+
+    it('imports SearchPicker nowhere in the page folder', () => {
+      for (const source of sources) {
+        expect({ file: source.name, imports: /SearchPicker/.test(source.text) }).toEqual({
+          file: source.name,
+          imports: false,
+        });
       }
+    });
 
-      beforeEach(() => {
-        makeDefaultListResponses();
-        mockListWorkItems.mockResolvedValue({
-          items: [{ ...sampleWorkItemSummary, id: 'wi-200', title: 'Install Windows' }],
-          pagination: { page: 1, pageSize: 100, totalItems: 1, totalPages: 1 },
-        });
-      });
+    it('mentions neither milestone-link-search nor milestone-dependent-search', () => {
+      for (const source of sources) {
+        expect({
+          file: source.name,
+          hit: /milestone-link-search|milestone-dependent-search/.test(source.text),
+        }).toEqual({ file: source.name, hit: false });
+      }
+    });
 
-      it('quick-link work item: ApiClientError shows the code copy, plain Error the failedLink copy', async () => {
-        const user = userEvent.setup();
-        mockGetMilestone.mockResolvedValue(emptyMilestoneDetail);
-        mockLinkWorkItem.mockRejectedValueOnce(sentinelError());
-        mockLinkWorkItem.mockRejectedValueOnce(new Error('RAW-LOCAL'));
-        renderPage();
-        const input = await screen.findByTestId('item-search-input');
-        await user.type(input, 'Install');
-        await user.click(await screen.findByRole('button', { name: /Install Windows/ }));
-        await expectAlertText(enErrors.INTERNAL_ERROR);
-        await user.click(await screen.findByRole('button', { name: /Install Windows/ }));
-        await waitFor(() => {
-          expect(screen.getByRole('alert')).toHaveTextContent(
-            enSchedule.milestones.detail.failedLink,
-          );
-        });
-      });
-
-      it('unlink work item: ApiClientError shows the code copy, plain Error the failedUnlink copy', async () => {
-        mockGetMilestone.mockResolvedValue(sampleMilestoneDetail);
-        mockUnlinkWorkItem.mockRejectedValueOnce(sentinelError());
-        mockUnlinkWorkItem.mockRejectedValueOnce(new Error('RAW-LOCAL'));
-        renderPage();
-        fireEvent.click(await screen.findByTestId('unlink-work-item-wi-100'));
-        await expectAlertText(enErrors.INTERNAL_ERROR);
-        fireEvent.click(screen.getByTestId('unlink-work-item-wi-100'));
-        await waitFor(() => {
-          expect(screen.getByRole('alert')).toHaveTextContent(
-            enSchedule.milestones.detail.failedUnlink,
-          );
-        });
-      });
-
-      it('unlink household item: ApiClientError shows the code copy, plain Error the failedUnlink copy', async () => {
-        mockGetMilestone.mockResolvedValue(emptyMilestoneDetail);
-        mockFetchMilestoneLinkedHouseholdItems.mockResolvedValue([
-          { id: 'hi-9', name: 'Sofa', category: 'hic-furniture', status: 'planned' } as never,
-        ]);
-        mockDeleteHouseholdItemDep.mockRejectedValueOnce(sentinelError() as never);
-        mockDeleteHouseholdItemDep.mockRejectedValueOnce(new Error('RAW-LOCAL') as never);
-        renderPage();
-        fireEvent.click(await screen.findByTestId('unlink-household-item-hi-9'));
-        await expectAlertText(enErrors.INTERNAL_ERROR);
-        fireEvent.click(screen.getByTestId('unlink-household-item-hi-9'));
-        await waitFor(() => {
-          expect(screen.getByRole('alert')).toHaveTextContent(
-            enSchedule.milestones.detail.failedUnlink,
-          );
-        });
-      });
-
-      it('add dependent work item: ApiClientError shows the code copy, plain Error the failedAddDependent copy', async () => {
-        const user = userEvent.setup();
-        mockGetMilestone.mockResolvedValue(emptyMilestoneDetail);
-        mockAddDependentWorkItem.mockRejectedValueOnce(sentinelError());
-        mockAddDependentWorkItem.mockRejectedValueOnce(new Error('RAW-LOCAL'));
-        renderPage();
-        const input = await screen.findByTestId('dep-search-input');
-        await user.type(input, 'Install');
-        await user.click(await screen.findByRole('button', { name: /Install Windows/ }));
-        await expectAlertText(enErrors.INTERNAL_ERROR);
-        await user.click(await screen.findByRole('button', { name: /Install Windows/ }));
-        await waitFor(() => {
-          expect(screen.getByRole('alert')).toHaveTextContent(
-            enSchedule.milestones.detail.failedAddDependent,
-          );
-        });
-      });
-
-      it('remove dependent work item: ApiClientError shows the code copy, plain Error the failedRemoveDependent copy', async () => {
-        mockGetMilestone.mockResolvedValue({
-          ...emptyMilestoneDetail,
-          dependentWorkItems: [sampleWorkItemSummary],
-        });
-        mockRemoveDependentWorkItem.mockRejectedValueOnce(sentinelError());
-        mockRemoveDependentWorkItem.mockRejectedValueOnce(new Error('RAW-LOCAL'));
-        renderPage();
-        fireEvent.click(await screen.findByTestId('remove-dep-work-item-wi-100'));
-        await expectAlertText(enErrors.INTERNAL_ERROR);
-        fireEvent.click(screen.getByTestId('remove-dep-work-item-wi-100'));
-        await waitFor(() => {
-          expect(screen.getByRole('alert')).toHaveTextContent(
-            enSchedule.milestones.detail.failedRemoveDependent,
-          );
-        });
-      });
+    it('uses the shared EntityPicker for both lists', () => {
+      const byName = new Map(sources.map((s) => [s.name, s.text]));
+      expect(byName.get('MilestoneCountsTowardList.tsx')).toContain('kind="task"');
+      expect(byName.get('MilestoneWaitingForList.tsx')).toContain('kind="taskOrPurchase"');
     });
   });
 });

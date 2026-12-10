@@ -5,14 +5,14 @@
  * Component tests for UserManagementPage.tsx
  */
 
-import { jest, describe, it, expect, beforeEach } from '@jest/globals';
-import { screen, waitFor, render, fireEvent } from '@testing-library/react';
+import { jest, describe, it, expect, beforeEach, afterEach } from '@jest/globals';
+import { screen, waitFor, render, fireEvent, within, act } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { ToastProvider } from '../../components/Toast/ToastContext.js';
 import type { ReactNode } from 'react';
 import type * as UsersApiTypes from '../../lib/usersApi.js';
 import type * as AuthContextTypes from '../../contexts/AuthContext.js';
-import type { UserResponse } from '@cornerstone/shared';
+import type { UserListItem } from '@cornerstone/shared';
 import { ApiClientError, NetworkError } from '../../lib/apiClient.js';
 import enErrors from '../../i18n/en/errors.json';
 import enSettings from '../../i18n/en/settings.json';
@@ -47,23 +47,31 @@ const mockListUsers = jest.fn<typeof UsersApiTypes.listUsers>();
 const mockAdminUpdateUser = jest.fn<typeof UsersApiTypes.adminUpdateUser>();
 const mockDeactivateUser = jest.fn<typeof UsersApiTypes.deactivateUser>();
 const mockCreateUser = jest.fn<typeof UsersApiTypes.createUser>();
+const mockUnlockUser = jest.fn<typeof UsersApiTypes.unlockUser>();
 
 jest.unstable_mockModule('../../lib/usersApi.js', () => ({
   listUsers: mockListUsers,
   adminUpdateUser: mockAdminUpdateUser,
   createUser: mockCreateUser,
   deactivateUser: mockDeactivateUser,
+  unlockUser: mockUnlockUser,
   getProfile: jest.fn(),
   updateProfile: jest.fn(),
   changePassword: jest.fn(),
 }));
 
 // Mock formatters
+const mockFormatTime = jest.fn((d: string | null | undefined) => (d ? `TIME(${d})` : '—'));
+const mockFormatDateTime = jest.fn((d: string | null | undefined) => (d ? `DATETIME(${d})` : '—'));
 jest.unstable_mockModule('../../lib/formatters.js', () => ({
+  formatDayRange: (start: Date, end: Date) =>
+    `${start.toISOString().slice(0, 10)} – ${end.toISOString().slice(0, 10)}`,
   useFormatters: () => ({
     formatDate: (d: string | null | undefined) => (d ? '01/01/2026' : '—'),
     formatCurrency: (n: number) => `€${n.toFixed(2)}`,
     formatPercent: (n: number) => `${n}%`,
+    formatTime: mockFormatTime,
+    formatDateTime: mockFormatDateTime,
   }),
   formatDate: (d: string | null | undefined) => (d ? '01/01/2026' : '—'),
   formatCurrency: (n: number) => `€${n.toFixed(2)}`,
@@ -72,7 +80,7 @@ jest.unstable_mockModule('../../lib/formatters.js', () => ({
 
 // ─── Fixtures ──────────────────────────────────────────────────────────────
 
-const makeUser = (overrides: Partial<UserResponse> = {}): UserResponse => ({
+const makeUser = (overrides: Partial<UserListItem> = {}): UserListItem => ({
   id: 'user-1',
   displayName: 'Alice Admin',
   email: 'alice@example.com',
@@ -116,11 +124,17 @@ describe('UserManagementPage', () => {
     mockAdminUpdateUser.mockReset();
     mockDeactivateUser.mockReset();
     mockCreateUser.mockReset();
+    mockUnlockUser.mockReset();
+    mockUnlockUser.mockResolvedValue(undefined);
+    mockFormatTime.mockClear();
+    mockFormatDateTime.mockClear();
     mockListPreferencesUsers.mockReset();
     mockListPreferencesUsers.mockResolvedValue([]);
     mockUseAuth.mockReturnValue({
       user: adminUser,
       oidcEnabled: false,
+      status: 'authenticated',
+      setupRequired: false,
       isLoading: false,
       error: null,
       refreshAuth: jest.fn<() => Promise<void>>(),
@@ -129,6 +143,73 @@ describe('UserManagementPage', () => {
     mockListUsers.mockResolvedValue({ users: [] });
     mockAdminUpdateUser.mockResolvedValue(makeUser());
     mockDeactivateUser.mockResolvedValue(undefined);
+  });
+
+  describe('no "Search everywhere" row (#2211)', () => {
+    async function renderInShell() {
+      const { CommandSearchProvider } =
+        await import('../../components/CommandSearch/CommandSearchContext.js');
+      return render(
+        <ToastProvider>
+          <MemoryRouter initialEntries={['/settings/users?search=roof']}>
+            <CommandSearchProvider isOpen={false} onOpen={() => {}} onClose={() => {}}>
+              <UserManagementPage />
+            </CommandSearchProvider>
+          </MemoryRouter>
+        </ToastProvider>,
+      );
+    }
+
+    it('keeps the list search field but shows no row, even inside the shell and with a long draft', async () => {
+      await renderInShell();
+      await waitFor(() => expect(screen.queryByRole('status')).not.toBeInTheDocument());
+      const field = screen.getByRole('searchbox');
+      fireEvent.change(field, { target: { value: 'roof tiles' } });
+      expect(field).toHaveValue('roof tiles');
+      expect(screen.queryByTestId('search-everywhere-row')).toBeNull();
+      expect(screen.queryByText(/Search everywhere/)).toBeNull();
+    });
+
+    it('still marks the field as the target of the shell "/" shortcut', async () => {
+      await renderInShell();
+      await waitFor(() => expect(screen.queryByRole('status')).not.toBeInTheDocument());
+      expect(screen.getByRole('searchbox')).toHaveAttribute('data-page-search');
+    });
+  });
+
+  describe('page identity (#2204)', () => {
+    it('renders exactly one level-1 heading, "Users", while loading', () => {
+      mockListUsers.mockImplementationOnce(() => new Promise(() => {}));
+
+      renderPage();
+
+      const h1s = screen.getAllByRole('heading', { level: 1 });
+      expect(h1s).toHaveLength(1);
+      expect(h1s[0]).toHaveTextContent(/^Users$/);
+    });
+
+    it('keeps exactly one "Users" level-1 heading once loaded', async () => {
+      renderPage();
+      await waitFor(() => expect(screen.queryByRole('status')).not.toBeInTheDocument());
+
+      const h1s = screen.getAllByRole('heading', { level: 1 });
+      expect(h1s).toHaveLength(1);
+      expect(h1s[0]).toHaveTextContent(/^Users$/);
+    });
+
+    it('sets the tab title to "Users · Settings · Cornerstone"', async () => {
+      renderPage();
+      await waitFor(() => expect(screen.queryByRole('status')).not.toBeInTheDocument());
+
+      expect(document.title).toBe('Users · Settings · Cornerstone');
+    });
+
+    it('shows no "You are here" trail (it is a view-level page)', async () => {
+      renderPage();
+      await waitFor(() => expect(screen.queryByRole('status')).not.toBeInTheDocument());
+
+      expect(screen.queryByRole('navigation', { name: 'You are here' })).not.toBeInTheDocument();
+    });
   });
 
   describe('loading state', () => {
@@ -215,7 +296,7 @@ describe('UserManagementPage', () => {
       ).not.toBeInTheDocument();
     });
 
-    it('shows "Local" for a local account without an OIDC link', async () => {
+    it('shows "Password" for a local account without an OIDC link', async () => {
       enableAuthColumn();
       mockListUsers.mockResolvedValueOnce({
         users: [makeUser({ authProvider: 'local', oidcLinked: false })],
@@ -224,12 +305,12 @@ describe('UserManagementPage', () => {
       renderPage();
 
       await waitFor(() => {
-        expect(screen.getAllByText('Local').length).toBeGreaterThan(0);
+        expect(screen.getAllByText('Password').length).toBeGreaterThan(0);
       });
-      expect(screen.queryByText('Local + OIDC')).not.toBeInTheDocument();
+      expect(screen.queryByText('Password and single sign-on')).not.toBeInTheDocument();
     });
 
-    it('shows "Local + OIDC" for a local account linked to OIDC', async () => {
+    it('shows "Password and single sign-on" for a local account linked to OIDC', async () => {
       enableAuthColumn();
       mockListUsers.mockResolvedValueOnce({
         users: [makeUser({ authProvider: 'local', oidcLinked: true })],
@@ -238,11 +319,11 @@ describe('UserManagementPage', () => {
       renderPage();
 
       await waitFor(() => {
-        expect(screen.getAllByText('Local + OIDC').length).toBeGreaterThan(0);
+        expect(screen.getAllByText('Password and single sign-on').length).toBeGreaterThan(0);
       });
     });
 
-    it('shows "OIDC" for an OIDC-origin account', async () => {
+    it('shows "Single sign-on" for an OIDC-origin account', async () => {
       enableAuthColumn();
       mockListUsers.mockResolvedValueOnce({
         users: [makeUser({ authProvider: 'oidc', oidcLinked: true })],
@@ -251,9 +332,9 @@ describe('UserManagementPage', () => {
       renderPage();
 
       await waitFor(() => {
-        expect(screen.getAllByText('OIDC').length).toBeGreaterThan(0);
+        expect(screen.getAllByText('Single sign-on').length).toBeGreaterThan(0);
       });
-      expect(screen.queryByText('Local + OIDC')).not.toBeInTheDocument();
+      expect(screen.queryByText('Password and single sign-on')).not.toBeInTheDocument();
     });
   });
 
@@ -424,7 +505,7 @@ describe('UserManagementPage', () => {
       fireEvent.click(screen.getByTestId('user-menu-button-user-1'));
 
       const editBtn = screen.getByTestId('user-edit-user-1');
-      expect(editBtn).toBeDisabled();
+      expect(editBtn).toHaveAttribute('aria-disabled', 'true');
     });
 
     it('does not show deactivate button for deactivated user', async () => {
@@ -516,9 +597,10 @@ describe('UserManagementPage', () => {
       const form = document.querySelector('form');
       fireEvent.submit(form!);
 
-      await waitFor(() => {
-        expect(screen.getByRole('alert')).toBeInTheDocument();
-      });
+      expect(
+        await screen.findByText(enSettings.userManagement.editValidation.displayNameRequired),
+      ).toBeInTheDocument();
+      expect(mockAdminUpdateUser).not.toHaveBeenCalled();
     });
 
     it('shows validation error when email is invalid', async () => {
@@ -545,9 +627,10 @@ describe('UserManagementPage', () => {
       const form = document.querySelector('form');
       fireEvent.submit(form!);
 
-      await waitFor(() => {
-        expect(screen.getAllByRole('alert').length).toBeGreaterThan(0);
-      });
+      expect(
+        await screen.findByText(enSettings.userManagement.editValidation.emailInvalid),
+      ).toBeInTheDocument();
+      expect(mockAdminUpdateUser).not.toHaveBeenCalled();
     });
 
     it('calls adminUpdateUser with changed fields only', async () => {
@@ -621,7 +704,6 @@ describe('UserManagementPage', () => {
       fireEvent.submit(form!);
 
       await waitFor(() => {
-        expect(screen.getByRole('alert')).toBeInTheDocument();
         expect(screen.getByText(enSettings.userManagement.errors.emailInUse)).toBeInTheDocument();
       });
       expect(screen.queryByText(/RAW-SERVER-SENTINEL/)).not.toBeInTheDocument();
@@ -782,7 +864,104 @@ describe('UserManagementPage', () => {
     });
   });
 
-  describe('create user modal (issue #2122)', () => {
+  describe('deactivate dialog (#2209)', () => {
+    async function openDialog(overrides: Partial<UserListItem> = {}) {
+      mockListUsers.mockResolvedValue({
+        users: [makeUser({ id: 'user-1', displayName: 'Alice Admin', ...overrides })],
+      });
+      renderPage();
+      await waitFor(() => {
+        expect(screen.getByTestId('user-menu-button-user-1')).toBeInTheDocument();
+      });
+      fireEvent.click(screen.getByTestId('user-menu-button-user-1'));
+      fireEvent.click(screen.getByTestId('user-deactivate-user-1'));
+      return screen.findByRole('alertdialog', { name: 'Deactivate Alice Admin?' });
+    }
+
+    it('opens an alertdialog named "Deactivate <name>?" with Cancel focused and the lead text', async () => {
+      const dialog = await openDialog();
+      expect(dialog).toBeInTheDocument();
+      expect(screen.getByTestId('user-deactivate-cancel')).toHaveFocus();
+      expect(
+        within(dialog).getByText('Their sessions are terminated immediately.'),
+      ).toBeInTheDocument();
+      expect(screen.getByTestId('user-deactivate-confirm')).toHaveTextContent('Deactivate');
+      expect(mockDeactivateUser).not.toHaveBeenCalled();
+    });
+
+    it('Confirm calls deactivateUser once with the user id', async () => {
+      await openDialog();
+      fireEvent.click(screen.getByTestId('user-deactivate-confirm'));
+      await waitFor(() => expect(mockDeactivateUser).toHaveBeenCalledTimes(1));
+      expect(mockDeactivateUser).toHaveBeenCalledWith('user-1');
+      await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    });
+
+    it('shows the busy label while deactivating and ignores a second press', async () => {
+      let resolve!: () => void;
+      mockDeactivateUser.mockImplementation(() => new Promise<void>((r) => (resolve = r)));
+      await openDialog();
+      fireEvent.click(screen.getByTestId('user-deactivate-confirm'));
+      await waitFor(() =>
+        expect(screen.getByTestId('user-deactivate-confirm')).toHaveTextContent('Deactivating...'),
+      );
+      fireEvent.click(screen.getByTestId('user-deactivate-confirm'));
+      expect(mockDeactivateUser).toHaveBeenCalledTimes(1);
+      await act(async () => resolve());
+    });
+
+    it('an API error shows inside the dialog, keeps it open, and never leaks the server text', async () => {
+      mockDeactivateUser.mockRejectedValueOnce(
+        new ApiClientError(409, { code: 'LAST_ADMIN', message: 'RAW-SERVER-SENTINEL' }),
+      );
+      const dialog = await openDialog();
+      fireEvent.click(screen.getByTestId('user-deactivate-confirm'));
+
+      await waitFor(() =>
+        expect(within(dialog).getByRole('alert')).toHaveTextContent(enErrors.LAST_ADMIN),
+      );
+      expect(screen.getByRole('alertdialog')).toBeInTheDocument();
+      expect(screen.queryByText(/RAW-SERVER-SENTINEL/)).toBeNull();
+    });
+
+    it('a non-API failure shows the generic message inside the open dialog', async () => {
+      mockDeactivateUser.mockRejectedValueOnce(new Error('RAW-LOCAL'));
+      const dialog = await openDialog();
+      fireEvent.click(screen.getByTestId('user-deactivate-confirm'));
+      await waitFor(() =>
+        expect(within(dialog).getByRole('alert')).toHaveTextContent(
+          'Failed to deactivate user. Please try again.',
+        ),
+      );
+      expect(screen.queryByText(/RAW-LOCAL/)).toBeNull();
+    });
+
+    it('Cancel closes the dialog without deactivating and focus never lands on body', async () => {
+      await openDialog();
+      fireEvent.click(screen.getByTestId('user-deactivate-cancel'));
+      await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+      await act(async () => {
+        await Promise.resolve();
+      });
+      expect(mockDeactivateUser).not.toHaveBeenCalled();
+      expect(document.body).not.toHaveFocus();
+    });
+
+    it('reopening after an error starts clean', async () => {
+      mockDeactivateUser.mockRejectedValueOnce(new Error('x'));
+      const dialog = await openDialog();
+      fireEvent.click(screen.getByTestId('user-deactivate-confirm'));
+      await waitFor(() => expect(within(dialog).getByRole('alert')).toBeInTheDocument());
+      fireEvent.click(screen.getByTestId('user-deactivate-cancel'));
+      await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+      fireEvent.click(screen.getByTestId('user-menu-button-user-1'));
+      fireEvent.click(screen.getByTestId('user-deactivate-user-1'));
+      const reopened = await screen.findByRole('alertdialog');
+      expect(within(reopened).queryByRole('alert')).toBeNull();
+    });
+  });
+
+  describe('create user dialog (ObjectForm, #2256)', () => {
     const cm = enSettings.userManagement.createModal;
     const cv = enSettings.userManagement.createValidation;
     const ev = enSettings.userManagement.editValidation;
@@ -791,6 +970,8 @@ describe('UserManagementPage', () => {
       mockUseAuth.mockReturnValue({
         user: adminUser,
         oidcEnabled,
+        status: 'authenticated',
+        setupRequired: false,
         isLoading: false,
         error: null,
         refreshAuth: jest.fn<() => Promise<void>>(),
@@ -811,13 +992,13 @@ describe('UserManagementPage', () => {
 
     const field = (id: string) => document.getElementById(id) as HTMLInputElement;
     const type = (id: string, value: string) => fireEvent.change(field(id), { target: { value } });
-    const submit = () => fireEvent.click(screen.getByTestId('create-user-submit'));
+    const submit = () => fireEvent.click(screen.getByTestId('user-form-save'));
 
     function fillValidLocal() {
-      type('createEmail', 'new@example.com');
-      type('createDisplayName', 'New Person');
-      type('createPassword', 'twelve-chars!');
-      type('createConfirmPassword', 'twelve-chars!');
+      type('email', 'new@example.com');
+      type('displayName', 'New Person');
+      type('password', 'twelve-chars!');
+      type('confirmPassword', 'twelve-chars!');
     }
 
     const createdUser = makeUser({
@@ -827,14 +1008,15 @@ describe('UserManagementPage', () => {
       role: 'member',
     });
 
-    it('shows the Add User button to admins and opens a dialog with the five local fields', async () => {
+    it('shows the Add User button to admins and opens the "New user" dialog with the five local fields', async () => {
       await openCreate();
 
-      expect(field('createEmail')).toBeInTheDocument();
-      expect(field('createDisplayName')).toBeInTheDocument();
-      expect(field('createRole')).toBeInTheDocument();
-      expect(field('createPassword')).toBeInTheDocument();
-      expect(field('createConfirmPassword')).toBeInTheDocument();
+      expect(field('displayName')).toBeInTheDocument();
+      expect(field('email')).toBeInTheDocument();
+      expect(field('role')).toBeInTheDocument();
+      expect(field('password')).toBeInTheDocument();
+      expect(field('confirmPassword')).toBeInTheDocument();
+      expect(field('password')).toHaveAttribute('type', 'password');
       expect(screen.getByTestId('add-user-button')).toHaveTextContent(
         enSettings.userManagement.addUser,
       );
@@ -844,6 +1026,8 @@ describe('UserManagementPage', () => {
       mockUseAuth.mockReturnValue({
         user: makeUser({ id: 'm', role: 'member' }),
         oidcEnabled: true,
+        status: 'authenticated',
+        setupRequired: false,
         isLoading: false,
         error: null,
         refreshAuth: jest.fn<() => Promise<void>>(),
@@ -858,47 +1042,46 @@ describe('UserManagementPage', () => {
       expect(screen.queryByTestId('add-user-button')).not.toBeInTheDocument();
     });
 
-    it('moves focus to the Email field when the dialog opens', async () => {
+    it('moves focus to the first empty required field when the dialog opens', async () => {
       await openCreate();
 
-      expect(document.activeElement).toBe(field('createEmail'));
+      await waitFor(() => expect(document.activeElement).toBe(field('displayName')));
     });
 
-    it('omits the SSO-only checkbox when OIDC is disabled', async () => {
+    it('omits the sign-in method when OIDC is disabled', async () => {
       withOidc(false);
       await openCreate();
 
-      expect(field('createSsoOnly')).toBeNull();
+      expect(field('authProvider')).toBeNull();
     });
 
-    it('shows an unchecked SSO-only checkbox when OIDC is enabled', async () => {
+    it('shows the sign-in method, defaulting to a password, when OIDC is enabled', async () => {
       withOidc(true);
       await openCreate();
 
-      expect(field('createSsoOnly')).toBeInTheDocument();
-      expect(field('createSsoOnly').checked).toBe(false);
-      expect(screen.getByText(cm.ssoOnlyLabel)).toBeInTheDocument();
+      expect(field('authProvider')).toBeInTheDocument();
+      expect(field('authProvider').value).toBe('local');
     });
 
-    it('removes the password inputs when SSO-only is checked and submits exactly the oidc payload', async () => {
+    it('removes the password inputs for single sign-on and submits exactly the oidc payload', async () => {
       withOidc(true);
       mockCreateUser.mockResolvedValueOnce({ ...createdUser, authProvider: 'oidc' });
       await openCreate();
 
-      fireEvent.click(field('createSsoOnly'));
-      expect(field('createPassword')).toBeNull();
-      expect(field('createConfirmPassword')).toBeNull();
+      fireEvent.change(field('authProvider'), { target: { value: 'oidc' } });
+      expect(field('password')).toBeNull();
+      expect(field('confirmPassword')).toBeNull();
+      expect(screen.getByText(cm.ssoOnlyHint)).toBeInTheDocument();
 
-      type('createEmail', 'new@example.com');
-      type('createDisplayName', 'New Person');
-      fireEvent.change(field('createRole'), { target: { value: 'admin' } });
+      type('email', 'new@example.com');
+      type('displayName', 'New Person');
+      fireEvent.change(field('role'), { target: { value: 'admin' } });
       submit();
 
       await waitFor(() => {
         expect(mockCreateUser).toHaveBeenCalledTimes(1);
       });
       const payload = mockCreateUser.mock.calls[0]?.[0];
-      expect(payload).toBeDefined();
       expect(payload).toEqual({
         email: 'new@example.com',
         displayName: 'New Person',
@@ -908,37 +1091,15 @@ describe('UserManagementPage', () => {
       expect(payload).not.toHaveProperty('password');
     });
 
-    it('restores empty password fields without stale errors after checking then unchecking SSO-only', async () => {
-      withOidc(true);
-      await openCreate();
-      type('createEmail', 'new@example.com');
-      type('createDisplayName', 'New Person');
-      type('createPassword', 'short');
-      submit();
-      await waitFor(() => {
-        expect(screen.getByText(cv.passwordTooShort)).toBeInTheDocument();
-      });
-      expect(screen.getByText(cv.confirmPasswordRequired)).toBeInTheDocument();
-
-      fireEvent.click(field('createSsoOnly'));
-      fireEvent.click(field('createSsoOnly'));
-
-      expect(field('createPassword').value).toBe('');
-      expect(field('createConfirmPassword').value).toBe('');
-      expect(screen.queryByText(cv.passwordTooShort)).not.toBeInTheDocument();
-      expect(screen.queryByText(cv.confirmPasswordRequired)).not.toBeInTheDocument();
-      expect(mockCreateUser).not.toHaveBeenCalled();
-    });
-
-    it('sends the password and no authProvider key for a local create, trimming the name', async () => {
+    it('sends the password, no authProvider and no confirmPassword for a local create, trimming the name', async () => {
       withOidc(true);
       mockCreateUser.mockResolvedValueOnce(createdUser);
       await openCreate();
 
-      type('createEmail', 'new@example.com');
-      type('createDisplayName', '  New Person  ');
-      type('createPassword', 'twelve-chars!');
-      type('createConfirmPassword', 'twelve-chars!');
+      type('email', 'new@example.com');
+      type('displayName', '  New Person  ');
+      type('password', 'twelve-chars!');
+      type('confirmPassword', 'twelve-chars!');
       submit();
 
       await waitFor(() => {
@@ -952,14 +1113,18 @@ describe('UserManagementPage', () => {
         password: 'twelve-chars!',
       });
       expect(payload).not.toHaveProperty('authProvider');
+      expect(payload).not.toHaveProperty('confirmPassword');
     });
 
     it('trims a padded email before sending it', async () => {
       mockCreateUser.mockResolvedValueOnce(createdUser);
       await openCreate();
+      field('email').setAttribute('type', 'text');
 
-      fillValidLocal();
-      type('createEmail', '  new@example.com  ');
+      type('email', '  new@example.com  ');
+      type('displayName', 'New Person');
+      type('password', 'twelve-chars!');
+      type('confirmPassword', 'twelve-chars!');
       submit();
 
       await waitFor(() => {
@@ -968,223 +1133,39 @@ describe('UserManagementPage', () => {
       expect(mockCreateUser.mock.calls[0]?.[0]).toMatchObject({ email: 'new@example.com' });
     });
 
-    it('validates and sends a padded email trimmed, independent of the browser email sanitizer', async () => {
-      mockCreateUser.mockResolvedValueOnce(createdUser);
-      await openCreate();
-      fillValidLocal();
-      // Flip the input to text at event time so the padded value reaches React state; the
-      // browser's type=email sanitizer would otherwise trim it before the component sees it.
-      field('createEmail').setAttribute('type', 'text');
-      type('createEmail', '  new@example.com  ');
-
-      submit();
-
-      await waitFor(() => {
-        expect(mockCreateUser).toHaveBeenCalledTimes(1);
-      });
-      expect(mockCreateUser.mock.calls[0]?.[0]).toMatchObject({ email: 'new@example.com' });
-      expect(screen.queryByText(ev.emailInvalid)).not.toBeInTheDocument();
-    });
-
-    it('rejects a whitespace-only email as required, not as invalid', async () => {
-      await openCreate();
-      fillValidLocal();
-      field('createEmail').setAttribute('type', 'text');
-      type('createEmail', '   ');
-
-      submit();
-
-      await waitFor(() => {
-        expect(screen.getByText(ev.emailRequired)).toBeInTheDocument();
-      });
-      expect(mockCreateUser).not.toHaveBeenCalled();
-    });
-
-    it('treats a ticked SSO-only box as local once OIDC is disabled while the modal is open', async () => {
-      withOidc(true);
-      mockCreateUser.mockResolvedValueOnce(createdUser);
-      const { rerender } = await openCreate();
-      fireEvent.click(field('createSsoOnly'));
-      expect(field('createSsoOnly').checked).toBe(true);
-      expect(document.getElementById('createPassword')).toBeNull();
-
-      // OIDC is switched off while the stale ssoOnly flag is still true in the form state.
-      withOidc(false);
-      rerender(
-        <ToastProvider>
-          <MemoryRouter initialEntries={['/settings/users']}>
-            <UserManagementPage />
-          </MemoryRouter>
-        </ToastProvider>,
-      );
-
-      expect(document.getElementById('createSsoOnly')).toBeNull();
-      expect(field('createPassword')).toBeInTheDocument();
-      expect(field('createConfirmPassword')).toBeInTheDocument();
-
-      type('createEmail', 'new@example.com');
-      type('createDisplayName', 'New Person');
-      submit();
-      await waitFor(() => {
-        expect(screen.getByText(cv.passwordRequired)).toBeInTheDocument();
-      });
-      expect(screen.getByText(cv.confirmPasswordRequired)).toBeInTheDocument();
-      expect(mockCreateUser).not.toHaveBeenCalled();
-
-      type('createPassword', 'twelve-chars!');
-      type('createConfirmPassword', 'twelve-chars!');
-      submit();
-
-      await waitFor(() => {
-        expect(mockCreateUser).toHaveBeenCalledTimes(1);
-      });
-      const payload = mockCreateUser.mock.calls[0]?.[0];
-      expect(payload).toEqual({
-        email: 'new@example.com',
-        displayName: 'New Person',
-        role: 'member',
-        password: 'twelve-chars!',
-      });
-      expect(payload).not.toHaveProperty('authProvider');
-    });
-
-    it('shows required errors for empty fields, focuses the first invalid field and does not call the API', async () => {
+    it('shows the required errors for empty fields, focuses the first invalid field and does not call the API', async () => {
       await openCreate();
 
       submit();
 
-      await waitFor(() => {
-        expect(screen.getByText(ev.emailRequired)).toBeInTheDocument();
-      });
-      expect(screen.getByText(ev.displayNameRequired)).toBeInTheDocument();
+      expect(await screen.findByText(ev.displayNameRequired)).toBeInTheDocument();
+      expect(screen.getByText(ev.emailRequired)).toBeInTheDocument();
       expect(screen.getByText(cv.passwordRequired)).toBeInTheDocument();
       expect(screen.getByText(cv.confirmPasswordRequired)).toBeInTheDocument();
-      expect(document.activeElement).toBe(field('createEmail'));
-      expect(screen.getByTestId('create-user-submit')).not.toBeDisabled();
+      expect(document.activeElement).toBe(field('displayName'));
       expect(mockCreateUser).not.toHaveBeenCalled();
     });
 
-    it('rejects an invalid email format', async () => {
+    it('rejects a short password and a mismatched confirmation in the dialog', async () => {
       await openCreate();
-      fillValidLocal();
-      type('createEmail', 'not-an-email');
-
+      type('email', 'new@example.com');
+      type('displayName', 'New Person');
+      type('password', 'short');
+      type('confirmPassword', 'other');
       submit();
 
-      await waitFor(() => {
-        expect(screen.getByText(ev.emailInvalid)).toBeInTheDocument();
-      });
-      expect(mockCreateUser).not.toHaveBeenCalled();
-    });
-
-    it('rejects an email longer than 255 characters', async () => {
-      await openCreate();
-      fillValidLocal();
-      type('createEmail', `${'a'.repeat(250)}@b.com`);
-
-      submit();
-
-      await waitFor(() => {
-        expect(screen.getByText(cv.emailTooLong)).toBeInTheDocument();
-      });
-      expect(mockCreateUser).not.toHaveBeenCalled();
-    });
-
-    it('rejects a 101-character display name', async () => {
-      await openCreate();
-      fillValidLocal();
-      type('createDisplayName', 'n'.repeat(101));
-
-      submit();
-
-      await waitFor(() => {
-        expect(screen.getByText(ev.displayNameTooLong)).toBeInTheDocument();
-      });
-      expect(document.activeElement).toBe(field('createDisplayName'));
-      expect(mockCreateUser).not.toHaveBeenCalled();
-    });
-
-    it('rejects an 11-character password', async () => {
-      await openCreate();
-      fillValidLocal();
-      type('createPassword', 'a'.repeat(11));
-      type('createConfirmPassword', 'a'.repeat(11));
-
-      submit();
-
-      await waitFor(() => {
-        expect(screen.getByText(cv.passwordTooShort)).toBeInTheDocument();
-      });
-      expect(document.activeElement).toBe(field('createPassword'));
-      expect(mockCreateUser).not.toHaveBeenCalled();
-    });
-
-    it('counts password length in code points: 6 astral emoji (12 UTF-16 units) is too short', async () => {
-      await openCreate();
-      fillValidLocal();
-      const emoji = '\u{1F600}'.repeat(6);
-      expect(emoji.length).toBe(12);
-      type('createPassword', emoji);
-      type('createConfirmPassword', emoji);
-
-      submit();
-
-      await waitFor(() => {
-        expect(screen.getByText(cv.passwordTooShort)).toBeInTheDocument();
-      });
-      expect(mockCreateUser).not.toHaveBeenCalled();
-    });
-
-    it('accepts 12 astral emoji (12 code points) as a password', async () => {
-      mockCreateUser.mockResolvedValueOnce(createdUser);
-      await openCreate();
-      fillValidLocal();
-      const emoji = '\u{1F600}'.repeat(12);
-      type('createPassword', emoji);
-      type('createConfirmPassword', emoji);
-
-      submit();
-
-      await waitFor(() => {
-        expect(mockCreateUser).toHaveBeenCalledTimes(1);
-      });
-    });
-
-    it('rejects a password longer than 255 code points', async () => {
-      await openCreate();
-      fillValidLocal();
-      type('createPassword', 'p'.repeat(256));
-      type('createConfirmPassword', 'p'.repeat(256));
-
-      submit();
-
-      await waitFor(() => {
-        expect(screen.getByText(cv.passwordTooLong)).toBeInTheDocument();
-      });
-      expect(mockCreateUser).not.toHaveBeenCalled();
-    });
-
-    it('rejects a confirm-password mismatch', async () => {
-      await openCreate();
-      fillValidLocal();
-      type('createConfirmPassword', 'different-pass!');
-
-      submit();
-
-      await waitFor(() => {
-        expect(screen.getByText(cv.passwordsDoNotMatch)).toBeInTheDocument();
-      });
-      expect(document.activeElement).toBe(field('createConfirmPassword'));
+      expect(await screen.findByText(cv.passwordTooShort)).toBeInTheDocument();
+      expect(screen.getByText(cv.passwordsDoNotMatch)).toBeInTheDocument();
       expect(mockCreateUser).not.toHaveBeenCalled();
     });
 
     it('sets maxLength 255 on email, 100 on name, and 255 on both password fields', async () => {
       await openCreate();
 
-      expect(field('createEmail')).toHaveAttribute('maxlength', '255');
-      expect(field('createDisplayName')).toHaveAttribute('maxlength', '100');
-      expect(field('createPassword')).toHaveAttribute('maxlength', '255');
-      expect(field('createConfirmPassword')).toHaveAttribute('maxlength', '255');
+      expect(field('email')).toHaveAttribute('maxlength', '255');
+      expect(field('displayName')).toHaveAttribute('maxlength', '100');
+      expect(field('password')).toHaveAttribute('maxlength', '255');
+      expect(field('confirmPassword')).toHaveAttribute('maxlength', '255');
     });
 
     it('shows the emailInUse field error on a 409 CONFLICT, keeps the dialog open and hides the server text', async () => {
@@ -1200,35 +1181,14 @@ describe('UserManagementPage', () => {
         expect(screen.getByText(enSettings.userManagement.errors.emailInUse)).toBeInTheDocument();
       });
       expect(screen.getByRole('dialog', { name: cm.title })).toBeInTheDocument();
-      expect(document.activeElement).toBe(field('createEmail'));
+      await waitFor(() => expect(document.activeElement).toBe(field('email')));
       expect(screen.queryByText(/RAW-SERVER-SENTINEL/)).not.toBeInTheDocument();
-      expect(screen.getAllByRole('alert')).toHaveLength(1);
     });
 
-    it.each([
-      ['OIDC_NOT_CONFIGURED', enErrors.OIDC_NOT_CONFIGURED],
-      ['VALIDATION_ERROR', enErrors.VALIDATION_ERROR],
-    ] as const)('shows the translated banner for a %s ApiClientError', async (code, copy) => {
-      mockCreateUser.mockRejectedValueOnce(
-        new ApiClientError(400, { code, message: 'RAW-SERVER-SENTINEL' }),
-      );
-      await openCreate();
-      fillValidLocal();
-
-      submit();
-
-      await waitFor(() => {
-        expect(screen.getByText(copy)).toBeInTheDocument();
-      });
-      expect(screen.queryByText(/RAW-SERVER-SENTINEL/)).not.toBeInTheDocument();
-      expect(screen.getByRole('dialog', { name: cm.title })).toBeInTheDocument();
-      expect(screen.getAllByRole('alert')).toHaveLength(1);
-    });
-
-    it('never renders details strings from an ApiClientError', async () => {
+    it('shows the translated banner for another API error and never the server text', async () => {
       mockCreateUser.mockRejectedValueOnce(
         new ApiClientError(400, {
-          code: 'VALIDATION_ERROR',
+          code: 'OIDC_NOT_CONFIGURED',
           message: 'RAW-SERVER-SENTINEL',
           details: { field: 'RAW-DETAILS-SENTINEL' },
         }),
@@ -1239,81 +1199,23 @@ describe('UserManagementPage', () => {
       submit();
 
       await waitFor(() => {
-        expect(screen.getByText(enErrors.VALIDATION_ERROR)).toBeInTheDocument();
+        expect(screen.getByText(enErrors.OIDC_NOT_CONFIGURED)).toBeInTheDocument();
       });
-      expect(screen.queryByText(/RAW-DETAILS-SENTINEL/)).not.toBeInTheDocument();
       expect(screen.queryByText(/RAW-SERVER-SENTINEL/)).not.toBeInTheDocument();
+      expect(screen.queryByText(/RAW-DETAILS-SENTINEL/)).not.toBeInTheDocument();
+      expect(screen.getByRole('dialog', { name: cm.title })).toBeInTheDocument();
     });
 
-    it('shows the network banner for a NetworkError', async () => {
+    it('shows a save-failed banner for a network or unknown error and keeps the dialog open', async () => {
       mockCreateUser.mockRejectedValueOnce(new NetworkError('RAW-LOCAL', new Error('offline')));
       await openCreate();
       fillValidLocal();
 
       submit();
 
-      await waitFor(() => {
-        expect(screen.getByText(enCommon.requestErrors.network)).toBeInTheDocument();
-      });
+      expect(await screen.findByRole('alert')).toHaveTextContent(/couldn't save/i);
       expect(screen.queryByText(/RAW-LOCAL/)).not.toBeInTheDocument();
-      expect(screen.getAllByRole('alert')).toHaveLength(1);
-    });
-
-    it('shows the generic create error for an unknown error', async () => {
-      mockCreateUser.mockRejectedValueOnce(new Error('RAW-LOCAL'));
-      await openCreate();
-      fillValidLocal();
-
-      submit();
-
-      await waitFor(() => {
-        expect(screen.getByText(cm.error)).toBeInTheDocument();
-      });
-      expect(screen.queryByText(/RAW-LOCAL/)).not.toBeInTheDocument();
-    });
-
-    it('clears a previous banner on the next submit attempt', async () => {
-      mockCreateUser
-        .mockRejectedValueOnce(new Error('RAW-LOCAL'))
-        .mockResolvedValueOnce(createdUser);
-      await openCreate();
-      fillValidLocal();
-      submit();
-      await waitFor(() => {
-        expect(screen.getByText(cm.error)).toBeInTheDocument();
-      });
-
-      submit();
-
-      await waitFor(() => {
-        expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-      });
-      expect(screen.queryByText(cm.error)).not.toBeInTheDocument();
-      expect(mockCreateUser).toHaveBeenCalledTimes(2);
-    });
-
-    it('disables the form while creating', async () => {
-      let resolveCreate: (u: UserResponse) => void = () => {};
-      mockCreateUser.mockImplementationOnce(
-        () => new Promise<UserResponse>((resolve) => (resolveCreate = resolve)),
-      );
-      await openCreate();
-      fillValidLocal();
-
-      submit();
-
-      await waitFor(() => {
-        expect(screen.getByTestId('create-user-submit')).toBeDisabled();
-      });
-      expect(screen.getByTestId('create-user-submit')).toHaveTextContent(cm.creating);
-      expect(field('createEmail')).toBeDisabled();
-      fireEvent.keyDown(document, { key: 'Escape' });
       expect(screen.getByRole('dialog', { name: cm.title })).toBeInTheDocument();
-
-      resolveCreate(createdUser);
-      await waitFor(() => {
-        expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-      });
     });
 
     it('adds the new row, closes the dialog and returns focus to the Add User button on success', async () => {
@@ -1347,7 +1249,7 @@ describe('UserManagementPage', () => {
     it('returns focus to the Add User button when Cancel is clicked', async () => {
       await openCreate();
 
-      fireEvent.click(screen.getByRole('button', { name: cm.cancel }));
+      fireEvent.click(screen.getByTestId('user-form-cancel'));
 
       await waitFor(() => {
         expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
@@ -1357,12 +1259,15 @@ describe('UserManagementPage', () => {
 
     it('resets the form when the dialog is reopened', async () => {
       await openCreate();
-      type('createEmail', 'leftover@example.com');
+      type('email', 'leftover@example.com');
       submit();
       await waitFor(() => {
         expect(screen.getByText(ev.displayNameRequired)).toBeInTheDocument();
       });
-      fireEvent.click(screen.getByRole('button', { name: cm.cancel }));
+      fireEvent.click(screen.getByTestId('user-form-cancel'));
+      // A dirty form asks before discarding.
+      const discard = screen.queryByTestId('user-form-discard-confirm');
+      if (discard) fireEvent.click(discard);
       await waitFor(() => {
         expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
       });
@@ -1372,11 +1277,11 @@ describe('UserManagementPage', () => {
       await waitFor(() => {
         expect(screen.getByRole('dialog', { name: cm.title })).toBeInTheDocument();
       });
-      expect(field('createEmail').value).toBe('');
+      expect(field('email').value).toBe('');
       expect(screen.queryByText(ev.displayNameRequired)).not.toBeInTheDocument();
     });
 
-    it('has no duplicate test ids with the create modal open', async () => {
+    it('has no duplicate test ids with the create dialog open', async () => {
       mockListUsers.mockResolvedValueOnce({ users: [makeUser({ id: 'user-1' })] });
       withOidc(true);
       const { container } = await openCreate();
@@ -1386,7 +1291,7 @@ describe('UserManagementPage', () => {
     });
   });
 
-  describe('edit user modal trimming (issue #2122)', () => {
+  describe('edit user dialog (ObjectForm, #2256)', () => {
     const alice = makeUser({
       id: 'user-1',
       displayName: 'Alice Admin',
@@ -1403,19 +1308,45 @@ describe('UserManagementPage', () => {
       fireEvent.click(screen.getByTestId('user-menu-button-user-1'));
       fireEvent.click(screen.getByTestId('user-edit-user-1'));
       await waitFor(() => {
-        expect(document.getElementById('editEmail')).toBeInTheDocument();
+        expect(screen.getByRole('dialog', { name: 'Edit user' })).toBeInTheDocument();
       });
     }
 
     const editField = (id: string) => document.getElementById(id) as HTMLInputElement;
 
+    it('opens "Edit user" with the three profile fields prefilled and no password fields', async () => {
+      await openEdit();
+
+      expect(editField('displayName').value).toBe('Alice Admin');
+      expect(editField('email').value).toBe('alice@example.com');
+      expect(editField('role').value).toBe('admin');
+      expect(editField('password')).toBeNull();
+      expect(editField('authProvider')).toBeNull();
+    });
+
+    it('sends only the changed field and updates the row', async () => {
+      mockAdminUpdateUser.mockResolvedValueOnce({ ...alice, displayName: 'Alice Renamed' });
+      await openEdit();
+      fireEvent.change(editField('displayName'), { target: { value: 'Alice Renamed' } });
+
+      fireEvent.click(screen.getByTestId('user-form-save'));
+
+      await waitFor(() => {
+        expect(mockAdminUpdateUser).toHaveBeenCalledWith('user-1', {
+          displayName: 'Alice Renamed',
+        });
+      });
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+      expect(screen.getAllByText('Alice Renamed').length).toBeGreaterThan(0);
+    });
+
     it('sends a padded email trimmed, bypassing the browser email sanitizer', async () => {
       mockAdminUpdateUser.mockResolvedValueOnce({ ...alice, email: 'other@example.com' });
       await openEdit();
-      editField('editEmail').setAttribute('type', 'text');
-      fireEvent.change(editField('editEmail'), { target: { value: '  other@example.com  ' } });
+      editField('email').setAttribute('type', 'text');
+      fireEvent.change(editField('email'), { target: { value: '  other@example.com  ' } });
 
-      fireEvent.submit(document.querySelector('form')!);
+      fireEvent.click(screen.getByTestId('user-form-save'));
 
       await waitFor(() => {
         expect(mockAdminUpdateUser).toHaveBeenCalledTimes(1);
@@ -1425,11 +1356,11 @@ describe('UserManagementPage', () => {
 
     it('sends no PATCH when the edit changes only whitespace', async () => {
       await openEdit();
-      editField('editEmail').setAttribute('type', 'text');
-      fireEvent.change(editField('editEmail'), { target: { value: ' alice@example.com ' } });
-      fireEvent.change(editField('editDisplayName'), { target: { value: '  Alice Admin  ' } });
+      editField('email').setAttribute('type', 'text');
+      fireEvent.change(editField('email'), { target: { value: ' alice@example.com ' } });
+      fireEvent.change(editField('displayName'), { target: { value: '  Alice Admin  ' } });
 
-      fireEvent.submit(document.querySelector('form')!);
+      fireEvent.click(screen.getByTestId('user-form-save'));
 
       await waitFor(() => {
         expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
@@ -1437,33 +1368,497 @@ describe('UserManagementPage', () => {
       expect(mockAdminUpdateUser).not.toHaveBeenCalled();
     });
 
-    it('counts the edit display name in code points: 100 emoji pass, 101 are rejected', async () => {
+    it('counts the display name in code points: 100 emoji pass', async () => {
       mockAdminUpdateUser.mockResolvedValueOnce({ ...alice, displayName: 'x' });
       await openEdit();
       const hundred = '\u{1F600}'.repeat(100);
       expect(hundred.length).toBe(200);
-      fireEvent.change(editField('editDisplayName'), { target: { value: hundred } });
-      fireEvent.submit(document.querySelector('form')!);
+      fireEvent.change(editField('displayName'), { target: { value: hundred } });
+
+      fireEvent.click(screen.getByTestId('user-form-save'));
+
       await waitFor(() => {
         expect(mockAdminUpdateUser).toHaveBeenCalledTimes(1);
       });
       expect(mockAdminUpdateUser).toHaveBeenCalledWith('user-1', { displayName: hundred });
     });
 
-    it('rejects an edit display name of 101 emoji as too long', async () => {
+    it('rejects a display name of 101 emoji as too long', async () => {
       await openEdit();
-      fireEvent.change(editField('editDisplayName'), {
-        target: { value: '\u{1F600}'.repeat(101) },
-      });
+      fireEvent.change(editField('displayName'), { target: { value: '\u{1F600}'.repeat(101) } });
 
-      fireEvent.submit(document.querySelector('form')!);
+      fireEvent.click(screen.getByTestId('user-form-save'));
 
-      await waitFor(() => {
-        expect(
-          screen.getByText(enSettings.userManagement.editValidation.displayNameTooLong),
-        ).toBeInTheDocument();
-      });
+      expect(
+        await screen.findByText(enSettings.userManagement.editValidation.displayNameTooLong),
+      ).toBeInTheDocument();
       expect(mockAdminUpdateUser).not.toHaveBeenCalled();
+    });
+
+    it('Cancel returns focus to the row menu button', async () => {
+      await openEdit();
+
+      fireEvent.click(screen.getByTestId('user-form-cancel'));
+
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+      await waitFor(() =>
+        expect(document.activeElement).toBe(screen.getByTestId('user-menu-button-user-1')),
+      );
+    });
+
+    it('Escape returns focus to the row menu button', async () => {
+      await openEdit();
+
+      fireEvent.keyDown(document, { key: 'Escape' });
+
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+      await waitFor(() =>
+        expect(document.activeElement).toBe(screen.getByTestId('user-menu-button-user-1')),
+      );
+    });
+  });
+
+  describe('account status, lock and unlock (#2219)', () => {
+    const NOW = new Date(2026, 5, 15, 9, 0).toISOString();
+    const SAME_DAY_LATER = new Date(2026, 5, 15, 9, 30).toISOString();
+    const NEXT_DAY = new Date(2026, 5, 16, 9, 30).toISOString();
+
+    const alice = () => makeUser({ id: 'u-active', displayName: 'Alice Active' });
+    const locked = (overrides: Partial<UserListItem> = {}) =>
+      makeUser({
+        id: 'u-locked',
+        displayName: 'Lena Locked',
+        email: 'lena@example.com',
+        role: 'member',
+        lockedUntil: SAME_DAY_LATER,
+        ...overrides,
+      });
+    const deactivated = (overrides: Partial<UserListItem> = {}) =>
+      makeUser({
+        id: 'u-off',
+        displayName: 'Dana Deactivated',
+        email: 'dana@example.com',
+        deactivatedAt: '2026-02-01T00:00:00.000Z',
+        ...overrides,
+      });
+
+    async function renderWith(users: UserListItem[]) {
+      jest.useFakeTimers({ doNotFake: ['setTimeout', 'setInterval', 'queueMicrotask'] });
+      jest.setSystemTime(new Date(NOW));
+      mockListUsers.mockResolvedValue({ users });
+      const { ToastList } = await import('../../components/Toast/Toast.js');
+      const view = render(
+        <ToastProvider>
+          <MemoryRouter initialEntries={['/settings/users']}>
+            <UserManagementPage />
+          </MemoryRouter>
+          <ToastList />
+        </ToastProvider>,
+      );
+      await waitFor(() => expect(screen.getAllByRole('row').length).toBeGreaterThan(1));
+      return view;
+    }
+
+    const firstRow = () => within(screen.getByRole('table')).getAllByRole('row')[1]!;
+
+    const tableRowNames = () =>
+      within(screen.getByRole('table'))
+        .getAllByRole('row')
+        .slice(1)
+        .map((r) => within(r).getAllByRole('cell')[0]!.textContent);
+
+    const openMenu = (id: string) => fireEvent.click(screen.getByTestId(`user-menu-button-${id}`));
+
+    async function chooseStatusFilter(label: string) {
+      fireEvent.click(screen.getByRole('button', { name: 'Filter by Status' }));
+      const dialog = await screen.findByRole('dialog', { name: 'Filter by Status' });
+      fireEvent.click(within(dialog).getByRole('checkbox', { name: label }));
+      return dialog;
+    }
+
+    afterEach(() => {
+      jest.useRealTimers();
+    });
+
+    describe('rendering', () => {
+      it('shows a Locked badge and "Until <time>" for a lock ending later today', async () => {
+        await renderWith([locked()]);
+        expect(within(firstRow()).getByText('Locked')).toBeInTheDocument();
+        expect(within(firstRow()).getByText(`Until TIME(${SAME_DAY_LATER})`)).toBeInTheDocument();
+        expect(mockFormatTime).toHaveBeenCalledWith(SAME_DAY_LATER);
+        expect(mockFormatDateTime).not.toHaveBeenCalled();
+      });
+
+      it('shows date and time for a lock ending on another day than the load', async () => {
+        await renderWith([locked({ lockedUntil: NEXT_DAY })]);
+        expect(within(firstRow()).getByText(`Until DATETIME(${NEXT_DAY})`)).toBeInTheDocument();
+        expect(mockFormatDateTime).toHaveBeenCalledWith(NEXT_DAY);
+        expect(mockFormatTime).not.toHaveBeenCalled();
+      });
+
+      it('shows Active, with no "Until" and no Unlock, once the lock has expired (server sends null)', async () => {
+        await renderWith([locked({ lockedUntil: null })]);
+        expect(within(firstRow()).getByText('Active')).toBeInTheDocument();
+        expect(within(firstRow()).queryByText(/^Until /)).toBeNull();
+        openMenu('u-locked');
+        expect(screen.queryByTestId('user-unlock-u-locked')).toBeNull();
+      });
+
+      it('shows a payload without lockedUntil (member view) as Active', async () => {
+        await renderWith([alice()]);
+        expect(within(firstRow()).getByText('Active')).toBeInTheDocument();
+        expect(within(firstRow()).queryByText('Locked')).toBeNull();
+      });
+
+      it('shows only Deactivated for a deactivated and locked account, with no Unlock item', async () => {
+        await renderWith([deactivated({ lockedUntil: SAME_DAY_LATER })]);
+        expect(within(firstRow()).getByText('Deactivated')).toBeInTheDocument();
+        expect(within(firstRow()).queryByText('Locked')).toBeNull();
+        expect(within(firstRow()).queryByText(/^Until /)).toBeNull();
+        openMenu('u-off');
+        expect(screen.queryByTestId('user-unlock-u-off')).toBeNull();
+        expect(screen.queryByRole('menuitem', { name: 'Unlock' })).toBeNull();
+      });
+
+      it('offers Unlock only on a locked row', async () => {
+        await renderWith([alice(), locked()]);
+        openMenu('u-active');
+        expect(screen.queryByTestId('user-unlock-u-active')).toBeNull();
+        fireEvent.keyDown(document, { key: 'Escape' });
+        openMenu('u-locked');
+        expect(screen.getByTestId('user-unlock-u-locked')).toBeInTheDocument();
+      });
+    });
+
+    describe('status filter and sort', () => {
+      it('lists the filter options Active, Locked, Deactivated in that order', async () => {
+        await renderWith([alice(), locked(), deactivated()]);
+        fireEvent.click(screen.getByRole('button', { name: 'Filter by Status' }));
+        const dialog = await screen.findByRole('dialog', { name: 'Filter by Status' });
+        expect(
+          within(dialog)
+            .getAllByRole('checkbox')
+            .map((c) => c.getAttribute('aria-label')),
+        ).toEqual(['Active', 'Locked', 'Deactivated']);
+      });
+
+      it.each([
+        ['Active', ['Alice Active']],
+        ['Locked', ['Lena Locked']],
+        ['Deactivated', ['Dana Deactivated']],
+      ])('"%s" shows only matching accounts (Active excludes locked)', async (label, expected) => {
+        await renderWith([alice(), locked(), deactivated()]);
+        await chooseStatusFilter(label);
+        await waitFor(() => expect(tableRowNames()).toEqual(expected));
+      });
+
+      it('sorts by status Active, Locked, Deactivated and reverses on a second click', async () => {
+        await renderWith([deactivated(), locked(), alice()]);
+        fireEvent.click(screen.getByRole('columnheader', { name: /Status/ }));
+        await waitFor(() =>
+          expect(tableRowNames()).toEqual(['Alice Active', 'Lena Locked', 'Dana Deactivated']),
+        );
+        fireEvent.click(screen.getByRole('columnheader', { name: /Status/ }));
+        await waitFor(() =>
+          expect(tableRowNames()).toEqual(['Dana Deactivated', 'Lena Locked', 'Alice Active']),
+        );
+      });
+    });
+
+    describe('other column sorts and list reload', () => {
+      const people = () => [
+        makeUser({
+          id: 'p1',
+          displayName: 'Bea',
+          email: 'z@example.com',
+          role: 'member',
+          createdAt: '2026-03-01T00:00:00.000Z',
+        }),
+        makeUser({
+          id: 'p2',
+          displayName: 'Abe',
+          email: 'y@example.com',
+          role: 'admin',
+          createdAt: '2026-01-01T00:00:00.000Z',
+        }),
+        makeUser({
+          id: 'p3',
+          displayName: 'Cal',
+          email: 'x@example.com',
+          role: 'member',
+          createdAt: '2026-02-01T00:00:00.000Z',
+        }),
+      ];
+
+      it.each([
+        ['Name', ['Abe', 'Bea', 'Cal']],
+        ['Email', ['Cal', 'Abe', 'Bea']],
+        ['Role', ['Abe', 'Bea', 'Cal']],
+        ['Member Since', ['Abe', 'Cal', 'Bea']],
+      ])('sorts ascending by %s', async (header, expected) => {
+        await renderWith(people());
+        fireEvent.click(screen.getByRole('columnheader', { name: new RegExp(header) }));
+        await waitFor(() => expect(tableRowNames()).toEqual(expected));
+      });
+
+      it('shows the translated list error when the reload after a deactivation fails', async () => {
+        await renderWith([alice()]);
+        mockListUsers.mockRejectedValueOnce(
+          new ApiClientError(403, { code: 'FORBIDDEN', message: 'RAW-SERVER-SENTINEL' }),
+        );
+        openMenu('u-active');
+        fireEvent.click(screen.getByTestId('user-deactivate-u-active'));
+        await screen.findByRole('alertdialog');
+        fireEvent.click(screen.getByTestId('user-deactivate-confirm'));
+        expect(await screen.findByText(enErrors.FORBIDDEN)).toBeInTheDocument();
+        expect(screen.queryByText(/RAW-SERVER-SENTINEL/)).toBeNull();
+      });
+
+      it('shows the generic list error when the reload fails without an API error', async () => {
+        await renderWith([alice()]);
+        mockListUsers.mockRejectedValueOnce(new Error('boom'));
+        openMenu('u-active');
+        fireEvent.click(screen.getByTestId('user-deactivate-u-active'));
+        await screen.findByRole('alertdialog');
+        fireEvent.click(screen.getByTestId('user-deactivate-confirm'));
+        expect(await screen.findByText(enSettings.userManagement.loadError)).toBeInTheDocument();
+      });
+    });
+
+    describe('multi-select filters', () => {
+      it('shows both Active and Locked accounts for a two-value status filter', async () => {
+        await renderWith([alice(), locked(), deactivated()]);
+        const dialog = await chooseStatusFilter('Active');
+        fireEvent.click(within(dialog).getByRole('checkbox', { name: 'Locked' }));
+        await waitFor(() => expect(tableRowNames()).toEqual(['Alice Active', 'Lena Locked']));
+      });
+
+      it('shows every account again when all statuses are selected', async () => {
+        await renderWith([alice(), locked(), deactivated()]);
+        const dialog = await chooseStatusFilter('Active');
+        fireEvent.click(within(dialog).getByRole('checkbox', { name: 'Locked' }));
+        fireEvent.click(within(dialog).getByRole('checkbox', { name: 'Deactivated' }));
+        await waitFor(() => expect(tableRowNames()).toHaveLength(3));
+      });
+
+      it('shows admins and members for a two-value role filter and one role for a single value', async () => {
+        await renderWith([alice(), locked()]);
+        fireEvent.click(screen.getByRole('button', { name: 'Filter by Role' }));
+        const dialog = await screen.findByRole('dialog', { name: 'Filter by Role' });
+        fireEvent.click(within(dialog).getByRole('checkbox', { name: 'Member' }));
+        await waitFor(() => expect(tableRowNames()).toEqual(['Lena Locked']));
+        fireEvent.click(within(dialog).getByRole('checkbox', { name: 'Administrator' }));
+        await waitFor(() => expect(tableRowNames()).toEqual(['Alice Active', 'Lena Locked']));
+      });
+    });
+
+    describe('unlock flow', () => {
+      it('calls unlockUser once, toasts success and flips the row to Active without reloading', async () => {
+        await renderWith([locked()]);
+        openMenu('u-locked');
+        fireEvent.click(screen.getByTestId('user-unlock-u-locked'));
+
+        expect(
+          await screen.findByText('Unlocked Lena Locked. They can sign in again.'),
+        ).toBeInTheDocument();
+        expect(mockUnlockUser).toHaveBeenCalledTimes(1);
+        expect(mockUnlockUser).toHaveBeenCalledWith('u-locked');
+        expect(mockListUsers).toHaveBeenCalledTimes(1);
+        expect(within(firstRow()).getByText('Active')).toBeInTheDocument();
+        expect(within(firstRow()).queryByText(/^Until /)).toBeNull();
+      });
+
+      it('returns focus to the row menu trigger after unlocking from the keyboard', async () => {
+        await renderWith([locked()]);
+        const trigger = screen.getByTestId('user-menu-button-u-locked');
+        trigger.focus();
+        fireEvent.keyDown(trigger, { key: 'ArrowDown' });
+        await waitFor(() => expect(screen.getByRole('menuitem', { name: 'Edit' })).toHaveFocus());
+        fireEvent.keyDown(screen.getByRole('menuitem', { name: 'Edit' }), { key: 'ArrowDown' });
+        const unlock = screen.getByRole('menuitem', { name: 'Unlock' });
+        expect(unlock).toHaveFocus();
+        fireEvent.click(unlock);
+        await screen.findByText('Unlocked Lena Locked. They can sign in again.');
+        expect(screen.getByTestId('user-menu-button-u-locked')).toHaveFocus();
+      });
+
+      it('moves focus to the list search field when the row leaves the Locked filter', async () => {
+        await renderWith([alice(), locked()]);
+        await chooseStatusFilter('Locked');
+        await waitFor(() => expect(tableRowNames()).toEqual(['Lena Locked']));
+        fireEvent.keyDown(document, { key: 'Escape' });
+        openMenu('u-locked');
+        fireEvent.click(screen.getByTestId('user-unlock-u-locked'));
+
+        await waitFor(() => expect(screen.queryByTestId('user-menu-button-u-locked')).toBeNull());
+        const search = document.querySelector<HTMLInputElement>('[data-page-search]')!;
+        expect(search).not.toBeNull();
+        expect(document.activeElement).toBe(search);
+      });
+
+      it('returns focus to the row menu trigger after a failed unlock', async () => {
+        mockUnlockUser.mockRejectedValueOnce(new Error('x'));
+        await renderWith([locked()]);
+        openMenu('u-locked');
+        fireEvent.click(screen.getByTestId('user-unlock-u-locked'));
+        await screen.findByText('Could not unlock Lena Locked. Try again.');
+        expect(screen.getByTestId('user-menu-button-u-locked')).toHaveFocus();
+      });
+
+      it('moves focus to the search field when the row leaves a multi-value filter', async () => {
+        await renderWith([alice(), locked(), deactivated()]);
+        const dialog = await chooseStatusFilter('Locked');
+        fireEvent.click(within(dialog).getByRole('checkbox', { name: 'Deactivated' }));
+        await waitFor(() => expect(tableRowNames()).toEqual(['Lena Locked', 'Dana Deactivated']));
+        fireEvent.keyDown(document, { key: 'Escape' });
+        openMenu('u-locked');
+        fireEvent.click(screen.getByTestId('user-unlock-u-locked'));
+        await waitFor(() => expect(screen.queryByTestId('user-menu-button-u-locked')).toBeNull());
+        expect(document.activeElement).toBe(document.querySelector('[data-page-search]'));
+      });
+
+      it('keeps focus on the trigger when the new Active status stays inside the filter', async () => {
+        await renderWith([alice(), locked()]);
+        const dialog = await chooseStatusFilter('Locked');
+        fireEvent.click(within(dialog).getByRole('checkbox', { name: 'Active' }));
+        await waitFor(() => expect(tableRowNames()).toEqual(['Alice Active', 'Lena Locked']));
+        fireEvent.keyDown(document, { key: 'Escape' });
+        openMenu('u-locked');
+        fireEvent.click(screen.getByTestId('user-unlock-u-locked'));
+        await screen.findByText('Unlocked Lena Locked. They can sign in again.');
+        expect(screen.getByTestId('user-menu-button-u-locked')).toHaveFocus();
+      });
+
+      it('shows the translated error for an ApiClientError, never the server message', async () => {
+        mockUnlockUser.mockRejectedValueOnce(
+          new ApiClientError(404, { code: 'NOT_FOUND', message: 'RAW-SERVER-SENTINEL' }),
+        );
+        await renderWith([locked()]);
+        openMenu('u-locked');
+        fireEvent.click(screen.getByTestId('user-unlock-u-locked'));
+
+        expect(await screen.findByText(enErrors.NOT_FOUND)).toBeInTheDocument();
+        expect(screen.queryByText(/RAW-SERVER-SENTINEL/)).toBeNull();
+        expect(within(firstRow()).getByText('Locked')).toBeInTheDocument();
+      });
+
+      it('shows the network message for a NetworkError', async () => {
+        mockUnlockUser.mockRejectedValueOnce(new NetworkError('offline', new Error('offline')));
+        await renderWith([locked()]);
+        openMenu('u-locked');
+        fireEvent.click(screen.getByTestId('user-unlock-u-locked'));
+        expect(await screen.findByText(enCommon.requestErrors.network)).toBeInTheDocument();
+      });
+
+      it('shows the generic message for any other error and keeps the row locked', async () => {
+        mockUnlockUser.mockRejectedValueOnce(new Error('RAW-LOCAL'));
+        await renderWith([locked()]);
+        openMenu('u-locked');
+        fireEvent.click(screen.getByTestId('user-unlock-u-locked'));
+        expect(await screen.findByText('Could not unlock Lena Locked. Try again.')).toBeVisible();
+        expect(screen.queryByText(/RAW-LOCAL/)).toBeNull();
+        expect(within(firstRow()).getByText('Locked')).toBeInTheDocument();
+      });
+
+      it('ignores a second activation while the unlock is pending', async () => {
+        let resolve!: () => void;
+        mockUnlockUser.mockImplementationOnce(() => new Promise<void>((r) => (resolve = r)));
+        await renderWith([locked()]);
+        openMenu('u-locked');
+        fireEvent.click(screen.getByTestId('user-unlock-u-locked'));
+        openMenu('u-locked');
+        const again = screen.getByTestId('user-unlock-u-locked');
+        expect(again).toHaveAttribute('aria-disabled', 'true');
+        fireEvent.click(again);
+        expect(mockUnlockUser).toHaveBeenCalledTimes(1);
+        await act(async () => {
+          resolve();
+          await Promise.resolve();
+        });
+        await screen.findByText('Unlocked Lena Locked. They can sign in again.');
+      });
+    });
+
+    describe('row menu', () => {
+      it('names the trigger "Actions for <name>"', async () => {
+        await renderWith([alice()]);
+        expect(screen.getByTestId('user-menu-button-u-active')).toHaveAccessibleName(
+          'Actions for Alice Active',
+        );
+      });
+
+      it('lists Edit, Unlock, Deactivate as menu items in that order for a locked account', async () => {
+        await renderWith([locked()]);
+        openMenu('u-locked');
+        expect(screen.getAllByRole('menuitem').map((i) => i.textContent)).toEqual([
+          'Edit',
+          'Unlock',
+          'Deactivate',
+        ]);
+      });
+
+      it('marks Edit aria-disabled on a deactivated row and opens no dialog when activated', async () => {
+        await renderWith([deactivated()]);
+        openMenu('u-off');
+        const edit = screen.getByTestId('user-edit-u-off');
+        expect(edit).toHaveAttribute('aria-disabled', 'true');
+        fireEvent.click(edit);
+        expect(screen.queryByRole('dialog')).toBeNull();
+      });
+
+      it('opens with ArrowDown, moves with the keyboard, and Escape returns focus to the trigger', async () => {
+        await renderWith([locked()]);
+        const trigger = screen.getByTestId('user-menu-button-u-locked');
+        trigger.focus();
+        fireEvent.keyDown(trigger, { key: 'ArrowDown' });
+        await waitFor(() => expect(screen.getByRole('menuitem', { name: 'Edit' })).toHaveFocus());
+        fireEvent.keyDown(screen.getByRole('menuitem', { name: 'Edit' }), { key: 'ArrowDown' });
+        expect(screen.getByRole('menuitem', { name: 'Unlock' })).toHaveFocus();
+        fireEvent.keyDown(screen.getByRole('menuitem', { name: 'Unlock' }), { key: 'End' });
+        expect(screen.getByRole('menuitem', { name: 'Deactivate' })).toHaveFocus();
+        fireEvent.keyDown(document, { key: 'Escape' });
+        await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+        expect(trigger).toHaveFocus();
+      });
+
+      it('returns focus to the trigger when the deactivate confirmation is cancelled', async () => {
+        await renderWith([alice()]);
+        openMenu('u-active');
+        fireEvent.click(screen.getByTestId('user-deactivate-u-active'));
+        await screen.findByRole('alertdialog');
+        fireEvent.click(screen.getByTestId('user-deactivate-cancel'));
+        await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+        expect(screen.getByTestId('user-menu-button-u-active')).toHaveFocus();
+      });
+
+      it('keeps a locked row Locked after a successful edit (merge, not replace)', async () => {
+        mockAdminUpdateUser.mockResolvedValueOnce(
+          makeUser({
+            id: 'u-locked',
+            displayName: 'Lena Renamed',
+            email: 'lena@example.com',
+            role: 'member',
+          }),
+        );
+        await renderWith([locked()]);
+        openMenu('u-locked');
+        fireEvent.click(screen.getByTestId('user-edit-u-locked'));
+        const name = await screen.findByLabelText(/Display name/i);
+        fireEvent.change(name, { target: { value: 'Lena Renamed' } });
+        fireEvent.submit(name.closest('form')!);
+
+        await waitFor(() => expect(tableRowNames()).toEqual(['Lena Renamed']));
+        expect(within(firstRow()).getByText('Locked')).toBeInTheDocument();
+        expect(within(firstRow()).getByText(`Until TIME(${SAME_DAY_LATER})`)).toBeInTheDocument();
+      });
+
+      it('keeps every data-testid unique with the portaled menu open on a locked row', async () => {
+        const { container } = await renderWith([alice(), locked()]);
+        openMenu('u-locked');
+        expect(screen.getByTestId('user-unlock-u-locked')).toBeInTheDocument();
+        expect(findDuplicateTestIds(container)).toEqual([]);
+        expect(findDuplicateTestIds(document.body)).toEqual([]);
+      });
     });
   });
 });

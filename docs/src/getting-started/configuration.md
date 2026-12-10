@@ -56,6 +56,8 @@ For `AUTH_RATE_LIMIT_MAX`, malformed means anything other than an optional minus
 For `AUTH_RATE_LIMIT_WINDOW`, malformed means it doesn't match the format shown above (a number, optional spaces, and a unit). A bare number like `900000` is rejected; so are unsupported units like `1y` or `1 msec`. Units are case-insensitive (e.g. `1H`, `15 Minutes` are valid). The duration must also be greater than zero -- a value like `0s` or `0 minutes` matches the format but fails at startup.
 :::
 
+`AUTH_RATE_LIMIT_MAX` and `AUTH_RATE_LIMIT_WINDOW` also limit failed API token attempts (requests with a `cst_` Bearer token that is wrong, expired, or revoked). These attempts have their own counter, separate from logins. Past the limit, further failed attempts get `429`. A valid token is never blocked by this limit, even when other clients have used up their failed attempts. See [Use the API with a token](/guides/users/api-tokens).
+
 ### Which direction to tune
 
 Which way to adjust `AUTH_RATE_LIMIT_MAX` depends on your deployment shape:
@@ -100,10 +102,9 @@ The OIDC callback URL is automatically derived as `<EXTERNAL_URL>/api/auth/oidc/
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `DIARY_AUTO_EVENTS` | `true` | Whether the construction diary automatically logs system events (status changes, invoice updates, etc.). Set to `false` to disable automatic entries. |
 | `DIARY_DRAFT_RETENTION_DAYS` | `30` | Days a draft diary entry can sit untouched before the daily orphan cleanup deletes it. Set to `0` to disable the cleanup and keep drafts forever. |
 | `PHOTO_STORAGE_PATH` | `<data-dir>/photos` | Directory where diary photos are stored (both originals and annotated copies). Defaults to a `photos` folder next to the database file. |
-| `PHOTO_MAX_FILE_SIZE_MB` | `20` | Maximum file size in megabytes for photo uploads |
+| `PHOTO_MAX_FILE_SIZE_MB` | `20` | Maximum photo upload size in MB (capped at 50; a higher value logs a startup warning) |
 
 :::note
 `PHOTO_STORAGE_PATH` defaults to a `photos` directory alongside your database file. If you use a custom `DATABASE_URL`, the photo directory is created relative to it. Make sure the path is within a persistent Docker volume so photos survive container restarts.
@@ -115,7 +116,8 @@ The OIDC callback URL is automatically derived as `<EXTERNAL_URL>/api/auth/oidc/
 |----------|---------|-------------|
 | `BACKUP_DIR` | `/backups` | Directory where backup archives are written. Must be outside the app data directory. |
 | `BACKUP_CADENCE` | -- | Cron expression for automatic scheduled backups (e.g., `0 2 * * *` for daily at 2 AM). If unset, only manual backups are available. |
-| `BACKUP_RETENTION` | -- | Maximum number of backup archives to keep. The oldest archives are deleted when the limit is exceeded. If unset, backups are kept indefinitely. |
+| `BACKUP_RETENTION` | -- | Maximum number of local backup archives to keep. The oldest local archives are deleted when the limit is exceeded. Uploaded backups are never counted or deleted. If unset, backups are kept indefinitely. |
+| `BACKUP_UPLOAD_MAX_SIZE_MB` | `20480` | Largest backup that can be uploaded, in MB (20480 MB = 20 GB). Larger uploads are refused. See [Large Uploads Behind a Reverse Proxy](/guides/backup#large-uploads-behind-a-reverse-proxy). |
 
 The backup feature is enabled whenever `BACKUP_DIR` resolves to a directory outside the app data directory -- which is true by default. See [Backups](/guides/backup) for setup, scheduling, and restore instructions.
 
@@ -132,9 +134,9 @@ The document integration is automatically enabled when both `PAPERLESS_URL` and 
 
 For detailed setup instructions, see [Documents Setup](/guides/documents/setup).
 
-## Auto-itemize Invoices (LLM)
+## Split with AI (LLM)
 
-The auto-itemize feature reads line items off invoice PDFs (via Paperless OCR) and proposes budget lines using any OpenAI-compatible LLM provider. It is **disabled by default** -- set all three required variables to enable it.
+The Split with AI feature reads line items off invoice PDFs (via Paperless OCR) and proposes cost lines using any OpenAI-compatible LLM provider. It is **disabled by default** -- set all three required variables to enable it.
 
 | Variable | Default | Description |
 |----------|---------|-------------|
@@ -145,4 +147,10 @@ The auto-itemize feature reads line items off invoice PDFs (via Paperless OCR) a
 | `LLM_MAX_TOKENS` | `16384` | Max output tokens per call. The default handles 100+ line invoices; increase if you see `LLM_INVALID_RESPONSE` errors with `finishReason="length"`. |
 | `LLM_PROVIDER` | -- | One of `openai`, `anthropic`, `gemini`, `ollama`, or `generic`. Auto-detected from `LLM_BASE_URL` when unset; override only if auto-detection misses your provider. |
 
-When all three required variables are set, the **Auto-itemize** button appears on invoice detail pages that have at least one Paperless document linked. See [Auto-itemize Invoices](/guides/budget/auto-itemize) for the full guide, provider examples, and what data leaves your host.
+When all three required variables are set, the **Split with AI** action appears on each linked Paperless document in the Documents panel of invoice detail pages. See [Split with AI](/guides/budget/auto-itemize) for the full guide, provider examples, and what data leaves your host.
+
+## Integration status
+
+Admins see the status of each connection under **Settings > Integrations**. The page is read-only. It shows the values set by the variables on this page, such as Paperless-ngx, AI, single sign-on, calendar and contact sync, backups, History, and currency and VAT.
+
+![Integrations settings page](/img/screenshots/integrations-light.png)

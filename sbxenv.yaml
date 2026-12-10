@@ -1,0 +1,10 @@
+schemaVersion: "1"
+name: cornerstone 
+agent: claude
+workspace: .
+
+kits:
+  - sbx/claude:latest
+  - git.steiler.dev/steilerdev/sbx-kit-session:latest
+  - git.steiler.dev/steilerdev/sbx-kit-gitea:latest
+  - git.steiler.dev/steilerdev/sbx-kit-ste:latest

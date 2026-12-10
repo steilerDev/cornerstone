@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { UnauthorizedError } from '../errors/AppError.js';
 import * as workItemService from '../services/workItemService.js';
+import { runUndoable, undoStore } from '../services/undoService.js';
 import * as householdItemWorkItemService from '../services/householdItemWorkItemService.js';
 import { autoReschedule, ensureDailyReschedule } from '../services/schedulingEngine.js';
 import type {
@@ -53,11 +54,26 @@ const listWorkItemsSchema = {
       q: { type: 'string' },
       budgetLinesMin: { type: 'number' },
       budgetLinesMax: { type: 'number' },
+      startDateFrom: { type: 'string', format: 'date' },
+      startDateTo: { type: 'string', format: 'date' },
+      endDateFrom: { type: 'string', format: 'date' },
+      endDateTo: { type: 'string', format: 'date' },
       sortBy: {
         type: 'string',
-        enum: ['title', 'status', 'start_date', 'end_date', 'created_at', 'updated_at'],
+        enum: [
+          'title',
+          'status',
+          'start_date',
+          'end_date',
+          'created_at',
+          'updated_at',
+          'expected_cost',
+        ],
       },
       sortOrder: { type: 'string', enum: ['asc', 'desc'] },
+      group: { type: 'string', enum: ['time'] },
+      milestoneId: { type: 'integer', minimum: 1 },
+      ids: { type: 'string', maxLength: 4000 },
     },
     additionalProperties: false,
   },
@@ -158,7 +174,9 @@ export default async function workItemRoutes(fastify: FastifyInstance) {
     const query = request.query as WorkItemListQuery;
 
     ensureDailyReschedule(fastify.db);
-    const result = workItemService.listWorkItems(fastify.db, query);
+    const result = workItemService.listWorkItemRows(fastify.db, query, {
+      vatRate: fastify.config.vatRate,
+    });
 
     return reply.status(200).send(result);
   });
@@ -176,7 +194,9 @@ export default async function workItemRoutes(fastify: FastifyInstance) {
 
     const { id } = request.params as { id: string };
 
-    const workItem = workItemService.getWorkItemDetail(fastify.db, id);
+    const workItem = workItemService.getWorkItemPageDetail(fastify.db, id, {
+      vatRate: fastify.config.vatRate,
+    });
 
     return reply.status(200).send(workItem);
   });
@@ -195,14 +215,15 @@ export default async function workItemRoutes(fastify: FastifyInstance) {
     const { id } = request.params as { id: string };
     const data = request.body as UpdateWorkItemRequest;
 
-    const workItem = workItemService.updateWorkItem(
+    const userId = request.user.id;
+    const { result: workItem, undo } = runUndoable(
       fastify.db,
-      id,
-      data,
-      fastify.config.diaryAutoEvents,
+      undoStore,
+      { userId, subject: { type: 'work_item', id }, reschedules: true },
+      () => workItemService.updateWorkItem(fastify.db, id, data, { userId, undoable: true }),
     );
 
-    return reply.status(200).send(workItem);
+    return reply.status(200).send(undo ? { ...workItem, undo } : workItem);
   });
 
   /**

@@ -1,6 +1,5 @@
 import { jest, describe, it, expect, beforeEach, afterEach } from '@jest/globals';
 import {
-  fetchInvoices,
   createInvoice,
   updateInvoice,
   deleteInvoice,
@@ -9,6 +8,12 @@ import {
   convertQuotation,
 } from './invoicesApi.js';
 import type { Invoice, InvoiceListPaginatedResponse } from '@cornerstone/shared';
+
+const EMPTY_CHIP_COUNTS = {
+  matching: { toPay: 0, offers: 0, paid: 0, submitted: 0, all: 0 },
+  outsideToPay: { offers: 0, paid: 0, submitted: 0, all: 0 },
+  totals: { toPay: 0, offers: 0, paid: 0, submitted: 0, all: 0 },
+};
 
 describe('invoicesApi', () => {
   let mockFetch: jest.MockedFunction<typeof globalThis.fetch>;
@@ -42,103 +47,6 @@ describe('invoicesApi', () => {
     updatedAt: '2026-02-01T00:00:00.000Z',
   };
 
-  // ─── fetchInvoices ─────────────────────────────────────────────────────────
-
-  describe('fetchInvoices', () => {
-    it('sends GET request to /api/vendors/:vendorId/invoices', async () => {
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        json: async () => ({ invoices: [] }),
-      } as Response);
-
-      await fetchInvoices('vendor-1');
-
-      expect(mockFetch).toHaveBeenCalledWith('/api/vendors/vendor-1/invoices', expect.any(Object));
-    });
-
-    it('returns an empty array when no invoices exist', async () => {
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        json: async () => ({ invoices: [] }),
-      } as Response);
-
-      const result = await fetchInvoices('vendor-1');
-
-      expect(result).toHaveLength(0);
-    });
-
-    it('returns an array of invoices', async () => {
-      const invoiceList = [sampleInvoice, { ...sampleInvoice, id: 'invoice-2', amount: 500 }];
-
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        json: async () => ({ invoices: invoiceList }),
-      } as Response);
-
-      const result = await fetchInvoices('vendor-1');
-
-      expect(result).toHaveLength(2);
-      expect(result[0]!.id).toBe('invoice-1');
-      expect(result[1]!.id).toBe('invoice-2');
-    });
-
-    it('unwraps the invoices array from the response envelope', async () => {
-      const envelope = { invoices: [sampleInvoice] };
-
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        json: async () => envelope,
-      } as Response);
-
-      const result = await fetchInvoices('vendor-1');
-
-      expect(Array.isArray(result)).toBe(true);
-      expect(result[0]!).toEqual(sampleInvoice);
-    });
-
-    it('uses the correct vendorId in the URL', async () => {
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        json: async () => ({ invoices: [] }),
-      } as Response);
-
-      await fetchInvoices('vendor-abc-123');
-
-      const call = mockFetch.mock.calls[0]!;
-      expect(call[0]!).toBe('/api/vendors/vendor-abc-123/invoices');
-    });
-
-    it('throws when server returns 401 UNAUTHORIZED', async () => {
-      mockFetch.mockResolvedValueOnce({
-        ok: false,
-        status: 401,
-        json: async () => ({ error: { code: 'UNAUTHORIZED', message: 'Unauthorized' } }),
-      } as Response);
-
-      await expect(fetchInvoices('vendor-1')).rejects.toThrow();
-    });
-
-    it('throws when server returns 404 NOT_FOUND', async () => {
-      mockFetch.mockResolvedValueOnce({
-        ok: false,
-        status: 404,
-        json: async () => ({ error: { code: 'NOT_FOUND', message: 'Vendor not found' } }),
-      } as Response);
-
-      await expect(fetchInvoices('non-existent-vendor')).rejects.toThrow();
-    });
-
-    it('throws when server returns 500 INTERNAL_ERROR', async () => {
-      mockFetch.mockResolvedValueOnce({
-        ok: false,
-        status: 500,
-        json: async () => ({ error: { code: 'INTERNAL_ERROR', message: 'Server error' } }),
-      } as Response);
-
-      await expect(fetchInvoices('vendor-1')).rejects.toThrow();
-    });
-  });
-
   // ─── createInvoice ─────────────────────────────────────────────────────────
 
   describe('createInvoice', () => {
@@ -159,6 +67,25 @@ describe('invoicesApi', () => {
           body: JSON.stringify(data),
         }),
       );
+    });
+
+    it('sends the optional cost line and document in the same request body (#2241)', async () => {
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        status: 201,
+        json: async () => ({ invoice: sampleInvoice }),
+      } as Response);
+
+      const data = {
+        amount: 1000,
+        date: '2026-01-15',
+        costLine: { targetType: 'household_item' as const, targetId: 'hi-1' },
+        paperlessDocumentId: 42,
+      };
+      await createInvoice('vendor-1', data);
+
+      const [, init] = mockFetch.mock.calls[0]!;
+      expect(JSON.parse((init as RequestInit).body as string)).toEqual(data);
     });
 
     it('returns the created invoice (unwrapped from envelope)', async () => {
@@ -466,9 +393,21 @@ describe('invoicesApi', () => {
   // ─── fetchAllInvoices ──────────────────────────────────────────────────────
 
   describe('fetchAllInvoices', () => {
+    const sampleRow = {
+      ...sampleInvoice,
+      openAmount: 2500.0,
+      paid: 0,
+      remainingOnOffer: null,
+      notYetSplit: false,
+    };
     const samplePaginatedResponse: InvoiceListPaginatedResponse = {
-      invoices: [sampleInvoice],
+      invoices: [sampleRow],
       pagination: { page: 1, pageSize: 25, totalItems: 1, totalPages: 1 },
+      chipCounts: EMPTY_CHIP_COUNTS,
+      listTotals: {
+        openPayable: { count: 0, totalAmount: 0 },
+        offers: { count: 0, amount: 0, paid: 0, stillToPay: 0, remainingOnOffer: 0 },
+      },
       summary: {
         pending: { count: 1, totalAmount: 2500.0 },
         paid: { count: 0, totalAmount: 0 },
@@ -544,7 +483,7 @@ describe('invoicesApi', () => {
       const result = await fetchAllInvoices();
 
       expect(result.invoices).toHaveLength(1);
-      expect(result.invoices[0]).toEqual(sampleInvoice);
+      expect(result.invoices[0]).toEqual(sampleRow);
       expect(result.pagination.page).toBe(1);
       expect(result.pagination.totalItems).toBe(1);
       expect(result.summary.pending.count).toBe(1);
@@ -654,6 +593,122 @@ describe('invoicesApi', () => {
       const url = call[0] as string;
       expect(url).toContain('openOnly=true');
       expect(url).toContain('vendorId=vendor-1');
+    });
+
+    function lastParams(): URLSearchParams {
+      const url = mockFetch.mock.calls.at(-1)![0] as string;
+      return new URL(url, 'http://localhost').searchParams;
+    }
+
+    it('serialises every param under the name the server accepts', async () => {
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: async () => samplePaginatedResponse,
+      } as Response);
+
+      await fetchAllInvoices({
+        page: 2,
+        pageSize: 50,
+        q: 'roof',
+        status: 'quotation',
+        vendorId: 'vendor-1',
+        amountMin: 10,
+        amountMax: 250.5,
+        dateFrom: '2026-01-01',
+        dateTo: '2026-02-01',
+        dueDateFrom: '2026-03-01',
+        dueDateTo: '2026-04-01',
+        sortBy: 'invoice_number',
+        sortOrder: 'desc',
+      });
+
+      expect(Object.fromEntries(lastParams())).toEqual({
+        page: '2',
+        pageSize: '50',
+        q: 'roof',
+        status: 'quotation',
+        vendorId: 'vendor-1',
+        amountMin: '10',
+        amountMax: '250.5',
+        dateFrom: '2026-01-01',
+        dateTo: '2026-02-01',
+        dueDateFrom: '2026-03-01',
+        dueDateTo: '2026-04-01',
+        sortBy: 'invoice_number',
+        sortOrder: 'desc',
+      });
+    });
+
+    it('sends a zero amount bound and the literal true for each flag only when true', async () => {
+      mockFetch.mockResolvedValue({
+        ok: true,
+        json: async () => samplePaginatedResponse,
+      } as Response);
+
+      await fetchAllInvoices({
+        amountMin: 0,
+        openOnly: true,
+        notYetSplit: true,
+        withoutDocument: true,
+        refundsDue: true,
+        due: true,
+      });
+      expect(Object.fromEntries(lastParams())).toEqual({
+        amountMin: '0',
+        openOnly: 'true',
+        notYetSplit: 'true',
+        withoutDocument: 'true',
+        refundsDue: 'true',
+        due: 'true',
+      });
+
+      await fetchAllInvoices({
+        openOnly: false,
+        notYetSplit: false,
+        withoutDocument: false,
+        refundsDue: false,
+        due: false,
+      });
+      expect([...lastParams().keys()]).toEqual([]);
+    });
+
+    it('joins ids with commas and sends none for an empty list', async () => {
+      mockFetch.mockResolvedValue({
+        ok: true,
+        json: async () => samplePaginatedResponse,
+      } as Response);
+
+      await fetchAllInvoices({ ids: ['a', 'b', 'c'] });
+      expect(lastParams().get('ids')).toBe('a,b,c');
+
+      await fetchAllInvoices({ ids: [] });
+      expect(lastParams().has('ids')).toBe(false);
+    });
+
+    it('no longer sends the raw amount, date or dueDate params', async () => {
+      mockFetch.mockResolvedValue({
+        ok: true,
+        json: async () => samplePaginatedResponse,
+      } as Response);
+
+      await fetchAllInvoices({
+        amount: 'min:1',
+        date: 'from:2026-01-01',
+        dueDate: 'to:2026-01-01',
+      } as never);
+
+      expect([...lastParams().keys()]).toEqual([]);
+    });
+
+    it('returns listTotals with the response', async () => {
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: async () => samplePaginatedResponse,
+      } as Response);
+
+      const result = await fetchAllInvoices();
+
+      expect(result.listTotals.offers.remainingOnOffer).toBe(0);
     });
   });
 
@@ -789,6 +844,34 @@ describe('invoicesApi', () => {
         statusCode: 409,
         error: { code: 'INVOICE_NOT_QUOTATION' },
       });
+    });
+  });
+
+  describe('fetchAllInvoices request options', () => {
+    it('forwards the abort signal to fetch for a search', async () => {
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({}),
+      } as Response);
+      const controller = new AbortController();
+
+      await fetchAllInvoices({ q: 'INV', pageSize: 50 }, { signal: controller.signal });
+
+      expect(mockFetch).toHaveBeenCalledWith(
+        '/api/invoices?pageSize=50&q=INV',
+        expect.objectContaining({ signal: controller.signal }),
+      );
+    });
+
+    it('sends no signal when no options are given', async () => {
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({}),
+      } as Response);
+
+      await fetchAllInvoices();
+
+      expect(mockFetch.mock.calls[0]![1]!.signal).toBeUndefined();
     });
   });
 });

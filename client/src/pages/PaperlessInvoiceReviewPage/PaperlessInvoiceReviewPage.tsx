@@ -1,47 +1,46 @@
-import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
-import { useLocation, useNavigate, Link } from 'react-router-dom';
+import { useState, useEffect, useMemo, useCallback } from 'react';
+import { useSearchParams, useNavigate, useLocation } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useLocale } from '../../contexts/LocaleContext.js';
-import { INVOICE_STATUSES } from '@cornerstone/shared';
+import {
+  INVOICE_STATUSES,
+  effectiveLineAmount,
+  foldSearchText,
+  routeUrl,
+} from '@cornerstone/shared';
 import type {
   PaperlessDocumentSearchResult,
   CreateInvoiceRequest,
-  Vendor,
   InvoiceStatus,
 } from '@cornerstone/shared';
 import { createWorkItemBudget } from '../../lib/workItemBudgetsApi.js';
 import { createHouseholdItemBudget } from '../../lib/householdItemBudgetsApi.js';
 import {
-  applyBudgetSourceToNewLines,
   buildCommitLines,
   effectiveRowAmount,
-  isNewBudgetLineRow,
-  materializeInlineDrafts,
-  mergeMaterializedLines,
+  materializeNewRows,
+  mergeMaterializedRows,
+  rowTarget,
 } from '../../lib/autoItemizeDraftUtils.js';
-import type { BadgeVariantMap } from '../../components/Badge/Badge.js';
 import { getPaperlessDocument, getPaperlessStatus } from '../../lib/paperlessApi.js';
 import { previewAutoItemize, commitAutoItemizeCreate } from '../../lib/invoiceAutoItemizeApi.js';
-import { fetchVendors } from '../../lib/vendorsApi.js';
+import { fetchVendor, fetchVendors } from '../../lib/vendorsApi.js';
+import { useCompanyCreateAction } from '../../objectForms/useCompanyCreateAction.js';
 import { ApiClientError } from '../../lib/apiClient.js';
 import { translateApiError } from '../../lib/errorTranslation.js';
-import { useFormatters } from '../../lib/formatters.js';
 import { I18N_UNION_KEYS } from '../../i18n/unionKeys.js';
+import { useDocumentTitle } from '../../hooks/useDocumentTitle.js';
+import { PageBreadcrumbs } from '../../navigation/PageBreadcrumbs.js';
+import { forwardOriginState, originHrefOr } from '../../navigation/origin.js';
 import { useAutoItemizeLines } from '../../hooks/useAutoItemizeLines.js';
-import { Modal } from '../../components/Modal/Modal.js';
-import { VendorCreateModal } from '../../components/VendorCreateModal/VendorCreateModal.js';
 import { Spinner } from '../../components/Spinner/Spinner.js';
 import { FormError } from '../../components/FormError/FormError.js';
 import { SuggestionBadge } from '../../components/SuggestionBadge/SuggestionBadge.js';
-import { SearchPicker } from '../../components/SearchPicker/SearchPicker.js';
-import badgeStyles from '../../components/Badge/Badge.module.css';
-import {
-  AutoItemizeLineList,
-  AutoItemizePdfPreview,
-  BudgetLinePickerModal,
-  type LineWithInclude,
-} from '../../components/autoItemize/index.js';
-import { effectiveLineAmount, CONFIDENCE_LABELS } from '../../lib/budgetConstants.js';
+import type { EntityCreate } from '../../components/EntityPicker/types.js';
+import { EntityPicker } from '../../components/EntityPicker/EntityPicker.js';
+import { AutoItemizePdfPreview } from '../../components/autoItemize/index.js';
+import { AutoItemizeLines } from '../../components/CostLineForm/AutoItemizeLines.js';
+import { isBlankRow } from '../../components/CostLineForm/costLineGridModel.js';
 import sharedStyles from '../../styles/shared.module.css';
 import styles from './PaperlessInvoiceReviewPage.module.css';
 
@@ -56,34 +55,26 @@ interface MetadataEdits {
   status: InvoiceStatus;
 }
 
-interface LocationState {
-  documentId: number;
-  documentTitle: string;
+/** Positive integer document id from `?documentId=`, else null. */
+function parseDocumentId(raw: string | null): number | null {
+  if (raw === null || !/^\d+$/.test(raw)) return null;
+  const id = Number(raw);
+  return Number.isSafeInteger(id) && id > 0 ? id : null;
 }
 
 export function PaperlessInvoiceReviewPage() {
-  const location = useLocation();
   const navigate = useNavigate();
   const { t } = useTranslation('budget');
   const { t: tErrors } = useTranslation('errors');
-  const { t: tSettings } = useTranslation('settings');
-  const { vatRate } = useLocale();
-  const vatRateRef = useRef(vatRate);
-  vatRateRef.current = vatRate;
-  const { formatCurrency } = useFormatters();
+  const { t: tc } = useTranslation('common');
+  const location = useLocation();
+  const pageTitle = tc('navigation.newInvoice');
+  useDocumentTitle(pageTitle);
+  const { vatRate, resolvedLocale } = useLocale();
+  const locale = resolvedLocale === 'de' ? 'de' : 'en';
 
-  const state = (location.state || {}) as LocationState;
-  const documentId = state.documentId;
-
-  const createdFromExtractionVariants = useMemo(
-    (): BadgeVariantMap => ({
-      true: {
-        label: t('autoItemize.createdFromAutoItemization'),
-        className: badgeStyles.info,
-      },
-    }),
-    [t],
-  );
+  const [searchParams] = useSearchParams();
+  const documentId = parseDocumentId(searchParams.get('documentId'));
 
   const [pageStatus, setPageStatus] = useState<PageStatus>('loading');
   const [document, setDocument] = useState<PaperlessDocumentSearchResult | null>(null);
@@ -104,30 +95,18 @@ export function PaperlessInvoiceReviewPage() {
   // Vendor selection
   const [vendorId, setVendorId] = useState<string>('');
   const [suggestedVendorId, setSuggestedVendorId] = useState<string | null>(null);
+  const [extractedVendorName, setExtractedVendorName] = useState<string | null>(null);
   const [suggestedVendorName, setSuggestedVendorName] = useState<string | null>(null);
   const [vendorError, setVendorError] = useState<string | null>(null);
-  const [vendors, setVendors] = useState<Array<{ id: string; name: string }>>([]);
+  // Whether a company with the extracted name exists (looked up on the server); null until known.
+  const [createdVendorName, setCreatedVendorName] = useState<string | null>(null);
+  const [extractedMatched, setExtractedMatched] = useState<boolean | null>(null);
 
   const [announceMessage, setAnnounceMessage] = useState('');
   const [defaultBudgetSourceId, setDefaultBudgetSourceId] = useState('');
-  const [extractedVendorName, setExtractedVendorName] = useState<string | null>(null);
-  const [vendorCreate, setVendorCreate] = useState<{ initialName: string } | null>(null);
-  const createResolverRef = useRef<((v: { id: string; name: string } | null) => void) | null>(null);
+  const { createAction: companyCreateAction } = useCompanyCreateAction();
 
-  const {
-    lines,
-    setLines,
-    picker,
-    handlers,
-    selectedRowIds,
-    onToggleSelect,
-    onClearSelection,
-    onMergeSelected,
-    onRetryMerge,
-    onUndoMerge,
-  } = useAutoItemizeLines({
-    invoiceId: '',
-    invoiceAmount: parseFloat(metadataEdits.amount) || 0,
+  const lineState = useAutoItemizeLines({
     document,
     documentSummary: metadataEdits.notes,
     onMergeStart: (count) => setAnnounceMessage(t('autoItemize.mergeAnnounceStart', { count })),
@@ -138,33 +117,52 @@ export function PaperlessInvoiceReviewPage() {
   const handleDefaultBudgetSourceChange = (sourceId: string) => {
     setDefaultBudgetSourceId(sourceId);
     if (!sourceId) return;
-    const appliedCount = lines.filter(isNewBudgetLineRow).length;
-    setLines((prev) => applyBudgetSourceToNewLines(prev, sourceId));
+    const appliedCount = lineState.applyBudgetSource(sourceId);
     if (appliedCount === 0) return;
-    const name =
-      (picker.pickerState.budgetSources ?? []).find((s) => s.id === sourceId)?.name ?? '';
+    const name = lineState.options.sources.find((source) => source.id === sourceId)?.name ?? '';
     setAnnounceMessage(t('autoItemize.budgetSourceApplied', { count: appliedCount, name }));
   };
 
-  // Load vendors for the SearchPicker on mount.
+  // Look up the suggested company by id, so it is found even outside the first page of results.
   useEffect(() => {
-    void fetchVendors({ pageSize: 100 }).then((res) =>
-      setVendors(res.vendors.map((v) => ({ id: v.id, name: v.name }))),
-    );
-  }, []);
+    if (!suggestedVendorId) return;
+    let cancelled = false;
+    fetchVendor(suggestedVendorId)
+      .then((found) => {
+        if (!cancelled) setSuggestedVendorName(found.name);
+      })
+      .catch(() => {
+        // Unknown company: the picker shows no title.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [suggestedVendorId]);
 
-  // Back-fill suggested vendor name from loaded vendors.
+  // Ask the server whether a company with the extracted name exists (same folded matcher as the picker).
   useEffect(() => {
-    if (suggestedVendorId && vendors.length > 0 && !suggestedVendorName) {
-      const match = vendors.find((v) => v.id === suggestedVendorId);
-      // eslint-disable-next-line @eslint-react/set-state-in-effect
-      if (match) setSuggestedVendorName(match.name);
-    }
-  }, [vendors, suggestedVendorId, suggestedVendorName]);
+    if (extractedVendorName === null) return;
+    let cancelled = false;
+    fetchVendors({ q: extractedVendorName, pageSize: 50 })
+      .then((res) => {
+        if (cancelled) return;
+        const wanted = foldSearchText(extractedVendorName);
+        const found = res.vendors.some((v) => foldSearchText(v.name) === wanted);
+        // Not among the first results of a longer list is unknown, not absent: no create row.
+        const truncated = res.pagination.totalItems > res.vendors.length;
+        setExtractedMatched(found ? true : truncated ? null : false);
+      })
+      .catch(() => {
+        if (!cancelled) setExtractedMatched(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [extractedVendorName]);
 
   // Load document and run preview on mount
   useEffect(() => {
-    if (!documentId) return;
+    if (documentId === null) return;
 
     const loadData = async () => {
       setPageStatus('loading');
@@ -195,30 +193,21 @@ export function PaperlessInvoiceReviewPage() {
           paperlessDocumentId: documentId,
         });
 
-        const linesWithInclude: LineWithInclude[] = previewResult.lines.map((line, idx) => ({
-          ...line,
-          included: true,
-          rowId: `row-${idx}-${Math.random().toString(36).slice(2, 9)}`,
-          budgetCategoryId: line.budgetCategoryId ?? null,
-          budgetSourceId: line.budgetSourceId ?? picker.pickerState.budgetSources?.[0]?.id ?? null,
-        }));
+        lineState.load(previewResult.lines);
 
-        setLines(linesWithInclude);
-
-        setExtractedVendorName(previewResult.extractedVendorName ?? null);
-
+        setExtractedVendorName(previewResult.extractedVendorName?.trim() || null);
         if (previewResult.suggestedVendorId) {
           setSuggestedVendorId(previewResult.suggestedVendorId);
           setVendorId(previewResult.suggestedVendorId);
         }
 
         // Compute total from extracted line amounts (accounting for VAT gross-up on net lines)
-        const computedTotal = linesWithInclude.reduce(
+        const computedTotal = previewResult.lines.reduce(
           (sum, line) =>
             sum +
             effectiveLineAmount(
               { amount: line.totalAmount ?? 0, includesVat: line.includesVat },
-              vatRateRef.current,
+              vatRate,
             ),
           0,
         );
@@ -227,7 +216,7 @@ export function PaperlessInvoiceReviewPage() {
           ...prev,
           invoiceNumber: previewResult.extractedInvoiceNumber ?? null,
           amount: computedTotal > 0 ? String(computedTotal) : '',
-          date: previewResult.extractedInvoiceDate ?? new Date().toISOString().split('T')[0] ?? '',
+          date: previewResult.extractedInvoiceDate ?? new Date().toISOString().split('T')[0]!,
           dueDate: previewResult.extractedDueDate ?? null,
           notes: previewResult.extractedNotes ?? null,
         }));
@@ -244,40 +233,41 @@ export function PaperlessInvoiceReviewPage() {
     };
 
     void loadData();
-    // eslint-disable-next-line @eslint-react/exhaustive-deps -- picker.pickerState identity changes each render
+    // eslint-disable-next-line @eslint-react/exhaustive-deps -- lineState.load is stable per locale; vatRate is read once at load
   }, [documentId, t, tErrors]);
 
   const handleCancel = useCallback(() => {
-    navigate('/budget/invoices');
-  }, [navigate]);
+    navigate(originHrefOr(location.state, routeUrl('invoices')), { replace: true });
+  }, [navigate, location.state]);
 
-  const settleCreate = (v: { id: string; name: string } | null) => {
-    const resolve = createResolverRef.current;
-    createResolverRef.current = null;
-    resolve?.(v);
-  };
-
-  const handleRequestCreateVendor = (query: string) =>
-    new Promise<{ id: string; name: string } | null>((resolve) => {
-      createResolverRef.current = resolve;
-      setVendorCreate({ initialName: extractedVendorName ?? query });
-    });
-
-  const handleVendorCreated = (vendor: Vendor) => {
-    const option = { id: vendor.id, name: vendor.name };
-    setVendors((prev) => [...prev, option]);
-    setVendorCreate(null);
-    setAnnounceMessage(t('autoItemize.vendorCreatedAnnounce', { name: vendor.name }));
-    settleCreate(option);
-  };
-
-  const handleVendorCreateClose = () => {
-    setVendorCreate(null);
-    settleCreate(null);
-  };
+  // An extracted company name that matches no company stays offered as a create row, prefilled
+  // with that name while the field is empty.
+  const extractedUnmatched = extractedVendorName !== null && extractedMatched === false;
+  const vendorCreate: EntityCreate = !companyCreateAction
+    ? 'off'
+    : {
+        show: 'noExactMatch',
+        showWhenEmpty: extractedUnmatched,
+        getLabel: (query: string) =>
+          companyCreateAction.getLabel(query || extractedVendorName || ''),
+        onCreate: async (query: string) => {
+          const company = await companyCreateAction.onCreate(query || extractedVendorName!);
+          if (company) {
+            setCreatedVendorName(company.name);
+            if (
+              extractedVendorName !== null &&
+              foldSearchText(company.name) === foldSearchText(extractedVendorName)
+            ) {
+              setExtractedMatched(true);
+            }
+            setAnnounceMessage(t('autoItemize.vendorCreatedAnnounce', { name: company.name }));
+          }
+          return company && { id: company.id, label: company.name, entityId: company.id };
+        },
+      };
 
   const handleSave = useCallback(async () => {
-    if (!documentId || !document) return;
+    if (documentId === null) return;
 
     if (!vendorId) {
       setVendorError(t('autoItemize.vendorRequired'));
@@ -289,11 +279,27 @@ export function PaperlessInvoiceReviewPage() {
     setPageError(null);
 
     try {
-      const includedLines = lines.filter((l) => l.included);
+      const includedRows = lineState.rows.filter((row) => row.included && !isBlankRow(row));
 
-      // Validate categories before materialization (lines with inline draft are exempt)
-      const missingCategories = includedLines.filter(
-        (l) => !l.assignedBudgetLineId && !l.inlineCreatedBudgetLineDraft && !l.budgetCategoryId,
+      // A merge that is running or failed cannot be saved: the row has no description yet.
+      const unmerged = includedRows.find((row) => row.notice !== undefined);
+      if (unmerged?.notice) {
+        setPageError(unmerged.notice.text);
+        setPageStatus('ready');
+        return;
+      }
+      if (!lineState.validate()) {
+        setPageStatus('ready');
+        return;
+      }
+
+      // Validate categories before materialization (rows that belong to a task or purchase are exempt)
+      const context = lineState.commitContext();
+      const missingCategories = includedRows.filter(
+        (row) =>
+          row.existingLine === null &&
+          rowTarget(row, context.assignAll) === null &&
+          !row.budgetCategoryId,
       );
       if (missingCategories.length > 0) {
         setPageError(t('autoItemize.categoryRequiredError'));
@@ -301,21 +307,22 @@ export function PaperlessInvoiceReviewPage() {
         return;
       }
 
-      const materialized = await materializeInlineDrafts(
-        includedLines,
+      const materialized = await materializeNewRows(
+        includedRows,
+        context,
+        lineState.data,
         { workItem: createWorkItemBudget, householdItem: createHouseholdItemBudget },
         { t, tErrors },
       );
 
+      // Keep the cost lines created so far: a retry must not create them again.
+      lineState.replaceRows(mergeMaterializedRows(lineState.rows, materialized.rows));
       if (!materialized.ok) {
-        setLines((prev) => mergeMaterializedLines(prev, materialized.lines));
         setPageError(materialized.error);
         setPageStatus('ready');
         return;
       }
-
-      setLines((prev) => mergeMaterializedLines(prev, materialized.lines));
-      const workingLines = materialized.lines;
+      const workingRows = materialized.rows;
 
       const invoice: CreateInvoiceRequest = {
         invoiceNumber: metadataEdits.invoiceNumber ?? null,
@@ -326,7 +333,7 @@ export function PaperlessInvoiceReviewPage() {
         notes: metadataEdits.notes ?? null,
       };
 
-      const linesPayload = buildCommitLines(workingLines, vatRate);
+      const linesPayload = buildCommitLines(workingRows, lineState.data, context);
 
       const result = await commitAutoItemizeCreate({
         paperlessDocumentId: documentId,
@@ -335,7 +342,10 @@ export function PaperlessInvoiceReviewPage() {
         lines: linesPayload,
       });
 
-      navigate(`/budget/invoices/${result.invoice.id}`);
+      navigate(routeUrl('invoice', { id: result.invoice.id }), {
+        replace: true,
+        state: forwardOriginState(location.state),
+      });
     } catch (err) {
       if (err instanceof ApiClientError) {
         setPageError(translateApiError(err.error.code, tErrors));
@@ -344,24 +354,15 @@ export function PaperlessInvoiceReviewPage() {
       }
       setPageStatus('ready');
     }
-  }, [
-    documentId,
-    document,
-    vendorId,
-    lines,
-    metadataEdits,
-    navigate,
-    setLines,
-    t,
-    tErrors,
-    vatRate,
-  ]);
+  }, [documentId, vendorId, lineState, metadataEdits, navigate, location.state, t, tErrors]);
 
   // Compute totals and variance (must be before any early returns for React rules)
   const computedTotal = useMemo(
     () =>
-      lines.filter((l) => l.included).reduce((sum, l) => sum + effectiveRowAmount(l, vatRate), 0),
-    [lines, vatRate],
+      lineState.rows
+        .filter((row) => row.included && !isBlankRow(row))
+        .reduce((sum, row) => sum + effectiveRowAmount(row, vatRate, locale), 0),
+    [lineState.rows, vatRate, locale],
   );
 
   const { variance, variancePercent } = useMemo(() => {
@@ -373,13 +374,11 @@ export function PaperlessInvoiceReviewPage() {
     };
   }, [computedTotal, metadataEdits.amount]);
 
-  if (!documentId) {
-    return <div>{t('autoItemize.error')}</div>;
-  }
+  const missingDocument = documentId === null;
 
   const isSaving = pageStatus === 'saving';
 
-  if (pageStatus === 'loading') {
+  if (!missingDocument && pageStatus === 'loading') {
     return (
       <div className={styles.pageContainer}>
         <div className={styles.pageHeader}>
@@ -390,34 +389,49 @@ export function PaperlessInvoiceReviewPage() {
               onClick={handleCancel}
               disabled
             >
-              {t('autoItemize.cancel')}
+              {t('common:button.cancel')}
             </button>
           </div>
-          <h1 className={styles.pageTitle}>{t('autoItemize.extractionStarted')}</h1>
+          <div className={styles.headerMain}>
+            <PageBreadcrumbs />
+            <h1 className={styles.pageTitle}>{pageTitle}</h1>
+            <p className={styles.statusLine} role="status" aria-atomic="true">
+              {t('autoItemize.extractionStarted')}
+            </p>
+          </div>
         </div>
         <div className={styles.loadingState}>
           <Spinner size="lg" />
-          <h2 className={styles.loadingMessage}>{t('autoItemize.extractingFromDocument')}</h2>
         </div>
       </div>
     );
   }
 
-  if (pageStatus === 'error' || !document) {
+  if (documentId === null || pageStatus === 'error' || !document) {
     return (
       <div className={styles.pageContainer}>
         <div className={styles.pageHeader}>
           <div>
             <button type="button" className={sharedStyles.btnSecondary} onClick={handleCancel}>
-              {t('autoItemize.cancel')}
+              {t('common:button.cancel')}
             </button>
           </div>
-          <h1 className={styles.pageTitle}>{t('autoItemize.error')}</h1>
+          <div className={styles.headerMain}>
+            <PageBreadcrumbs />
+            <h1 className={styles.pageTitle}>{pageTitle}</h1>
+          </div>
         </div>
         <div className={styles.errorState}>
-          <FormError variant="banner" message={pageError || t('autoItemize.loadError')} />
-          <button type="button" className={sharedStyles.btnPrimary} onClick={handleCancel}>
-            {t('autoItemize.backToInvoices')}
+          <FormError
+            variant="banner"
+            message={missingDocument ? t('autoItemize.missingDocument') : pageError!}
+          />
+          <button
+            type="button"
+            className={sharedStyles.btnPrimary}
+            onClick={() => navigate(routeUrl('invoices'), { replace: true })}
+          >
+            {tc('navigation.backTo', { origin: tc('navigation.invoices') })}
           </button>
         </div>
       </div>
@@ -428,12 +442,11 @@ export function PaperlessInvoiceReviewPage() {
     <>
       <div className={styles.pageContainer}>
         <div className={styles.pageHeader}>
-          <div>
-            <Link to="/budget/invoices" className={styles.breadcrumb}>
-              {t('autoItemize.backToInvoices')}
-            </Link>
+          <div className={styles.headerMain}>
+            <PageBreadcrumbs />
+            <h1 className={styles.pageTitle}>{pageTitle}</h1>
+            <p className={styles.statusLine}>{t('autoItemize.extractionComplete')}</p>
           </div>
-          <h1 className={styles.pageTitle}>{t('autoItemize.extractionComplete')}</h1>
         </div>
 
         <div className={styles.pageBody}>
@@ -459,32 +472,23 @@ export function PaperlessInvoiceReviewPage() {
                   </span>
                   <span className={sharedStyles.srOnly}>{t('common.required')}</span>
                 </label>
-                <SearchPicker
+                <EntityPicker
+                  kind="company"
                   id="vendor-picker"
                   value={vendorId}
-                  onChange={(id) => {
+                  onChange={(id, option) => {
                     setVendorId(id);
+                    setCreatedVendorName(option?.label ?? null);
                     setVendorError(null);
                   }}
-                  excludeIds={[]}
-                  searchFn={async (query) =>
-                    vendors.filter((v) => v.name.toLowerCase().includes(query.toLowerCase()))
-                  }
-                  renderItem={(vendor) => ({ id: vendor.id, label: vendor.name })}
+                  selectedLabel={createdVendorName ?? suggestedVendorName ?? undefined}
                   placeholder={t('autoItemize.vendorPlaceholder')}
-                  initialTitle={suggestedVendorName ?? undefined}
                   inputAriaProps={{
                     'aria-required': true,
                     'aria-invalid': vendorError ? true : undefined,
                     'aria-describedby': vendorError ? 'vendor-error' : undefined,
                   }}
-                  createAction={{
-                    getLabel: (q) =>
-                      q
-                        ? t('autoItemize.addNewVendorNamed', { name: q })
-                        : t('autoItemize.addNewVendor'),
-                    onCreate: handleRequestCreateVendor,
-                  }}
+                  create={vendorCreate}
                 />
                 {vendorError && (
                   <div id="vendor-error">
@@ -508,9 +512,7 @@ export function PaperlessInvoiceReviewPage() {
             <div className={styles.metadataCard}>
               <h2 className={styles.sectionTitle}>{t('autoItemize.invoiceMetadata')}</h2>
               <div className={styles.fieldRow}>
-                <label htmlFor="invoice-number" className={styles.label}>
-                  {t('autoItemize.invoiceNumber')}
-                </label>
+                <label htmlFor="invoice-number">{t('autoItemize.invoiceNumber')}</label>
                 <div className={styles.fieldControl}>
                   <input
                     id="invoice-number"
@@ -528,9 +530,7 @@ export function PaperlessInvoiceReviewPage() {
                 </div>
               </div>
               <div className={styles.fieldRow}>
-                <label htmlFor="amount" className={styles.label}>
-                  {t('autoItemize.amount')}
-                </label>
+                <label htmlFor="amount">{t('autoItemize.amount')}</label>
                 <div className={styles.fieldControl}>
                   <input
                     id="amount"
@@ -541,15 +541,12 @@ export function PaperlessInvoiceReviewPage() {
                     onChange={(e) =>
                       setMetadataEdits((prev) => ({ ...prev, amount: e.target.value }))
                     }
-                    placeholder="0.00"
                     disabled={isSaving}
                   />
                 </div>
               </div>
               <div className={styles.fieldRow}>
-                <label htmlFor="date" className={styles.label}>
-                  {t('autoItemize.date')}
-                </label>
+                <label htmlFor="date">{t('autoItemize.date')}</label>
                 <div className={styles.fieldControl}>
                   <input
                     id="date"
@@ -563,9 +560,7 @@ export function PaperlessInvoiceReviewPage() {
                 </div>
               </div>
               <div className={styles.fieldRow}>
-                <label htmlFor="due-date" className={styles.label}>
-                  {t('autoItemize.dueDate')}
-                </label>
+                <label htmlFor="due-date">{t('autoItemize.dueDate')}</label>
                 <div className={styles.fieldControl}>
                   <input
                     id="due-date"
@@ -579,9 +574,7 @@ export function PaperlessInvoiceReviewPage() {
                 </div>
               </div>
               <div className={styles.fieldRow}>
-                <label htmlFor="invoice-status" className={styles.label}>
-                  {t('autoItemize.status')}
-                </label>
+                <label htmlFor="invoice-status">{t('autoItemize.status')}</label>
                 <div className={styles.fieldControl}>
                   <select
                     id="invoice-status"
@@ -596,16 +589,16 @@ export function PaperlessInvoiceReviewPage() {
                   >
                     {INVOICE_STATUSES.map((s) => (
                       <option key={s} value={s}>
-                        {t(I18N_UNION_KEYS.invoiceStatus.key(s))}
+                        {t(I18N_UNION_KEYS.statusVocabularyInvoice.key(s), {
+                          ns: I18N_UNION_KEYS.statusVocabularyInvoice.ns,
+                        })}
                       </option>
                     ))}
                   </select>
                 </div>
               </div>
               <div className={styles.fieldRow}>
-                <label htmlFor="invoice-budget-source" className={styles.label}>
-                  {t('autoItemize.budgetSource')}
-                </label>
+                <label htmlFor="invoice-budget-source">{t('autoItemize.budgetSource')}</label>
                 <div className={styles.fieldControl}>
                   <select
                     id="invoice-budget-source"
@@ -614,18 +607,16 @@ export function PaperlessInvoiceReviewPage() {
                     onChange={(e) => handleDefaultBudgetSourceChange(e.target.value)}
                   >
                     <option value="">{t('autoItemize.budgetSourceNone')}</option>
-                    {(picker.pickerState.budgetSources ?? []).map((src) => (
-                      <option key={src.id} value={src.id}>
-                        {src.name}
+                    {lineState.options.sourceOptions.map((source) => (
+                      <option key={source.value} value={source.value}>
+                        {source.label}
                       </option>
                     ))}
                   </select>
                 </div>
               </div>
               <div className={styles.fieldRow}>
-                <label htmlFor="notes" className={styles.label}>
-                  {t('autoItemize.notes')}
-                </label>
+                <label htmlFor="notes">{t('autoItemize.notes')}</label>
                 <div className={styles.fieldControl}>
                   <textarea
                     id="notes"
@@ -642,34 +633,12 @@ export function PaperlessInvoiceReviewPage() {
             </div>
 
             {/* Line items */}
-            <AutoItemizeLineList
-              lines={lines}
-              onToggleInclude={handlers.onToggleInclude}
-              onFieldChange={handlers.onFieldChange}
-              onAssign={handlers.onAssign}
-              onClearAssign={handlers.onClearAssign}
-              onInlineDraftChange={handlers.onInlineDraftChange}
-              categories={picker.pickerState.categories ?? []}
-              budgetSources={picker.pickerState.budgetSources ?? []}
-              discretionarySourceId={
-                (picker.pickerState.budgetSources ?? []).find((s) => s.isDiscretionary)?.id
-              }
+            <AutoItemizeLines
+              state={lineState}
               computedTotal={computedTotal}
               variance={variance}
               variancePercent={variancePercent}
-              createdFromExtractionVariants={createdFromExtractionVariants}
-              formatCurrency={formatCurrency}
-              confidenceLabels={CONFIDENCE_LABELS}
-              vendors={picker.pickerState.vendors ?? []}
-              budgetCategories={picker.pickerState.categories ?? []}
-              t={t}
-              tSettings={tSettings}
-              selectedRowIds={selectedRowIds}
-              onToggleSelect={onToggleSelect}
-              onClearSelection={onClearSelection}
-              onMergeSelected={onMergeSelected}
-              onRetryMerge={onRetryMerge}
-              onUndoMerge={onUndoMerge}
+              onAnnounce={setAnnounceMessage}
             />
 
             {/* Actions */}
@@ -688,7 +657,7 @@ export function PaperlessInvoiceReviewPage() {
                 onClick={handleCancel}
                 disabled={isSaving}
               >
-                {t('autoItemize.cancel')}
+                {t('common:button.cancel')}
               </button>
             </div>
           </div>
@@ -703,65 +672,6 @@ export function PaperlessInvoiceReviewPage() {
           </div>
         </div>
       </div>
-
-      {vendorCreate && (
-        <VendorCreateModal
-          initialName={vendorCreate.initialName}
-          onCreated={handleVendorCreated}
-          onClose={handleVendorCreateClose}
-        />
-      )}
-
-      {/* Budget line picker modal */}
-      {picker.pickerState.isOpen && (
-        <Modal
-          title={
-            picker.pickerState.step === 1
-              ? t('autoItemize.pickerTitle')
-              : t('autoItemize.pickerStep2Title', {
-                  itemTitle: picker.pickerState.itemTitle,
-                })
-          }
-          onClose={picker.closePicker}
-        >
-          <BudgetLinePickerModal
-            pickerState={picker.pickerState}
-            handleSelectItem={picker.handleSelectItem}
-            createBudgetLineButtonRef={picker.createBudgetLineButtonRef}
-            onSelectBudgetLine={handlers.onSelectBudgetLine}
-            onCreateNewBudgetLine={handlers.onQueueNewBudgetLine}
-            onBackToStep1={() =>
-              picker.setPickerState((prev) => ({
-                ...prev,
-                step: 1,
-                budgetLines: [],
-                isLoading: false,
-              }))
-            }
-            onFormChange={(updates) =>
-              picker.setPickerState((prev) => ({
-                ...prev,
-                createForm: prev.createForm ? { ...prev.createForm, ...updates } : prev.createForm,
-              }))
-            }
-            onCancelCreateForm={() => {
-              picker.setPickerState((prev) => ({
-                ...prev,
-                showCreateForm: false,
-                createForm: undefined,
-                createError: null,
-              }));
-              setTimeout(() => {
-                picker.createBudgetLineButtonRef.current?.focus();
-              }, 0);
-            }}
-            onCreateBudgetLine={(e) => picker.handleCreateBudgetLine(e)}
-            t={t}
-            tSettings={tSettings}
-            formatCurrency={formatCurrency}
-          />
-        </Modal>
-      )}
     </>
   );
 }

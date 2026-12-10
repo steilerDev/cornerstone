@@ -5,55 +5,60 @@ title: Creating & Editing Items
 
 # Creating & Editing Items
 
-## Creating a Household Item
+## Creating a Purchase
 
-Navigate to **Household Items** in the sidebar and click **New Household Item**. The create form collects:
+Navigate to **Purchases** in the main navigation and click **New purchase**. The dialog shows these essential fields first:
 
-- **Name** (required) -- A descriptive name for the item (e.g., "Kitchen island pendant lights")
-- **Category** -- The item type: Furniture, Appliances, Fixtures, Decor, Electronics, Outdoor, Storage, or Other (defaults to Other)
-- **Status** -- Purchase lifecycle status: Planned, Purchased, Scheduled, or Arrived (defaults to Planned)
-- **Description** -- Optional longer description or notes about the item
-- **Room** -- Optional room or location where the item will be placed (e.g., "Kitchen", "Master bedroom")
+- **Name** (required) -- A descriptive name for the purchase (e.g., "Kitchen island pendant lights")
+- **Category** (required) -- The purchase category, such as Furniture or Appliances. Type to search, or choose **New category ‹text›** to create one. A small dialog asks only for the name. See [Categories](#categories) below
+- **Status** -- Planned, Ordered, Delivery scheduled, or Delivered (defaults to Planned)
 - **Quantity** -- Number of units (defaults to 1)
-- **Vendor** -- Optional vendor or retailer for this item
-- **URL** -- Optional product link for reference
-- **Order Date** -- When the item was or will be ordered
-- **Earliest Delivery Date** -- Start of the expected delivery window
-- **Latest Delivery Date** -- End of the expected delivery window
-- **Area** -- Optional location within your project (e.g., "Kitchen", "Master Bedroom")
+- **Area** -- Optional location within your project (e.g., "Kitchen", "Master bedroom"). Type to search, or choose **New area ‹text›** to create it
+- **Company** -- Optional company or retailer for this purchase. Type to search, or choose **New company ‹text›** to create it
+- **Waits for** -- Optional. The tasks and milestones this purchase must wait for, such as a delivery that comes after the installation milestone. Type to search and pick one or more. Each chosen item becomes a finish-to-start link with no lag
+- **Earliest delivery** and **Latest delivery** -- The start and end of the expected delivery window
 
-Click **Create** to save the new household item. You will be taken to the item's detail page where you can add budget lines, notes, dependencies, and more.
+Select **More details** to show the rest of the form:
 
-## Editing a Household Item
+- **Description** -- Optional longer description or notes about the purchase
+- **Product link** -- Optional link to the product for reference
+- **Ordered on** -- When the purchase was or will be ordered
+- **Delivered on** -- When the purchase arrived
 
-There are two ways to edit a household item:
+Select **Save** to create the purchase. The purchase is created first and the **Waits for** links are added after it. If a link cannot be saved, the purchase still exists, you are taken to its page, and a message on its **Timing** tab says which link failed. Add that link again on the **Timing** tab. Cost lines and diary entries are added on the purchase page's **Cost** and **Site diary** tabs.
 
-### Inline Editing
+## Editing a Purchase
 
-On the detail page, click any editable field to modify it directly. Changes are saved automatically when you click away or press Enter.
+The purchase page keeps each group of fields on a card, and you edit a card with its own **Edit** button. Changes are saved when you click **Save**. Each card uses the same fields and labels as the **New purchase** dialog. **Status** is changed from the header, and **Waits for** is managed on the **Timing** tab.
 
-### Edit Page
+### Details
 
-Click the **Edit** button on the detail page to open the full edit form. This is useful when you want to update multiple fields at once.
+On the **Overview** tab, select **Edit** in the **Details** card to change the name, description, category, quantity, company, product link, and area together. Press `e` on the purchase page to open the same card.
 
-## Notes
+### Dates
 
-Add timestamped notes to any household item from the detail page. Notes show the author and creation time, and are displayed newest-first.
+On the **Timing** tab, select **Edit** in the **Delivery** card to change the order date, the earliest and latest delivery dates, and the delivery date. The **Target delivery** date is calculated from the tasks and milestones the purchase waits for, so it cannot be edited. See [Delivery & Dependencies](delivery-and-dependencies).
 
-Click **Add Note** to expand the note editor, type your note, and click **Save**.
+### Status
 
-:::caution
-Deleting a note is permanent and cannot be undone.
+Use the **Mark ordered** and **Mark delivered** buttons in the header, or the status menu next to them, to change the status. Both ask for the date. See [the purchase page](/guides/household-items/#purchase-page).
+
+:::note Old edit links
+Links to the former edit page open the purchase page with the **Details** card already in edit mode.
 :::
 
 ## Areas
 
-Household items share the same area system as work items. You can assign any existing area to a household item to indicate where it belongs in your home. The area picker displays the full hierarchy so you can quickly find the right location.
+Purchases share the same area system as tasks. Type in the **Area** field to search. Results show the full path, such as *Ground floor › Kitchen*, so you can quickly find the right location. If no area matches, choose **New area ‹text›** to create it and select it.
 
-## Deleting a Household Item
+## Categories
 
-On the detail page, click the **Delete** button. A confirmation dialog will appear before the item is permanently removed.
+The category list is managed in **Settings > Project setup**, in the **Purchase categories** section. The app starts with eight defaults: Furniture, Appliances, Fixtures, Decor, Electronics, Outdoor, Storage, and Other. See [Categories](/guides/budget/categories) for how these lists are managed.
+
+## Deleting a Purchase
+
+Open the **⋯** menu in the purchase header and choose **Delete**, or press `Delete` on the purchase page. A confirmation dialog lists what goes with the purchase before anything is removed.
 
 :::caution
-Deleting a household item also removes all associated budget lines, notes, dependencies, subsidy links, and document links. This action cannot be undone.
+Deleting a purchase also removes its cost lines, its **Waits for** links, and its grant and document links. This action cannot be undone.
 :::

@@ -1,9 +1,8 @@
 {
   "browser": {
-    "title": "Document Browser",
     "checkingConnection": "Checking Paperless-ngx connection...",
-    "notConfigured": "Paperless-ngx Not Configured",
-    "notConfiguredMessage": "To use the document browser, configure your Paperless-ngx integration by setting the PAPERLESS_URL and PAPERLESS_API_TOKEN environment variables and restarting Cornerstone.",
+    "notConfigured": "Paperless is not connected",
+    "notConfiguredMessage": "Documents come from Paperless, which is not connected right now.",
     "unreachable": "Paperless-ngx Unreachable",
     "unreachableMessage": "Unable to connect to your Paperless-ngx instance. Please check your configuration and ensure Paperless-ngx is running.",
     "tryAgain": "Try Again",
@@ -11,7 +10,6 @@
       "loadingMore": "Loading more documents…",
       "loadingMoreAriaLabel": "Loading more documents",
       "loadMoreButton": "Load more",
-      "retryButton": "Retry",
       "errorMessage": "Failed to load more documents.",
       "endOfList": "You've reached the end — no more documents to load.",
       "initialLoadAnnouncement_one": "{{count}} document loaded",
@@ -33,65 +31,68 @@
     "documentsCount": "{{count}} documents",
     "filterBannerLabel": "Active document filter",
     "showingOnlyTag": "Showing only documents tagged",
-    "documentsGridLabel": "Documents",
-    "correspondentLabel": "Correspondent",
-    "correspondentPlaceholder": "Filter by correspondent…",
-    "correspondentEmptyHint": "Type to search correspondents",
-    "correspondentNoResults": "No correspondents found"
+    "documentsGridLabel": "Documents"
   },
-  "linkedDocuments": {
-    "title": "Documents",
-    "addDocumentButton": "+ Add Document",
-    "noDocumentsLinked": "No documents linked yet",
-    "documentCount": "{{count}} documents linked",
-    "linkedDocumentsLabel": "Linked documents",
-    "paperlessNotConfigured": "Paperless-ngx is not configured",
-    "configureMessage": "Set PAPERLESS_URL and PAPERLESS_API_TOKEN environment variables and restart Cornerstone to enable document linking.",
-    "retry": "Retry",
-    "dismiss": "Dismiss",
-    "documentLinked": "Document linked: {{title}}",
-    "documentUnlinked": "Document unlinked: {{title}}",
-    "failedToLink": "Failed to link document. Please try again.",
-    "failedToUnlink": "Failed to unlink document. Please try again.",
-    "duplicateLink": "This document is already linked to {{entity}}.",
-    "addDocumentModal": "Add Document",
-    "selectDocumentSubtitle": "Select a document from Paperless-ngx to link to {{entity}}.",
-    "closeDocumentPicker": "Close document picker",
-    "thisDocument": "This document",
-    "unnamedDocument": "document",
-    "unlinkDocument": "Unlink Document?",
-    "unlinkConfirmation": "\"{{title}}\" will be removed from {{entity}}. The document will remain in Paperless-ngx.",
-    "unlinkButton": "Unlink",
-    "unlinking": "Unlinking…",
-    "workItemEntity": "this work item",
-    "householdItemEntity": "this household item",
-    "invoiceEntity": "this invoice",
-    "budgetSourceEntity": "this budget source",
-    "subsidyProgramEntity": "this subsidy program",
-    "workItemEmpty": "Link receipts, contracts, and plans from Paperless-ngx to keep everything in one place.",
-    "householdItemEmpty": "Link receipts, warranties, and manuals from Paperless-ngx to keep everything in one place.",
-    "invoiceEmpty": "Link invoice PDFs, receipts, and related documents from Paperless-ngx to keep everything in one place.",
-    "budgetSourceEmpty": "Link contracts, warranties, and related documents from Paperless-ngx to keep everything in one place.",
-    "subsidyProgramEmpty": "Link application forms, approval letters, and related documents from Paperless-ngx to keep everything in one place.",
-    "attachmentTypeLabel": "Document Type (optional)",
+  "panel": {
+    "title": "Documents ({{count}})",
+    "factLabel": "Documents",
+    "buttonLabel": "Documents ({{count}})",
+    "buttonWithContext": "Documents ({{count}}) for {{name}}",
+    "linkDocument": "Link document",
+    "pickerTitle": "Link document",
+    "backToList": "Documents",
+    "browseAll": "Browse all",
+    "pickerSubtitle": "Choose a Paperless-ngx document to link to {{entity}}.",
+    "attachmentTypeLabel": "Document type (optional)",
     "attachmentTypeChanged": "{{title}} tagged as {{type}}",
-    "failedToUpdateAttachmentType": "Failed to update document type. Please try again."
+    "cardActions": "Actions for {{title}}",
+    "details": "Details",
+    "openInPaperless": "Open in Paperless",
+    "opensInNewTab": "(opens in a new tab)",
+    "itemize": "Split with AI",
+    "unlink": "Unlink",
+    "linked": "Linked {{title}}.",
+    "toast": {
+      "unlinked": "Unlinked {{title}}."
+    },
+    "empty": "No documents linked yet.",
+    "emptyBody": {
+      "work_item": "Link receipts, contracts and plans from Paperless-ngx to keep everything in one place.",
+      "household_item": "Link receipts, warranties and manuals from Paperless-ngx to keep everything in one place.",
+      "invoice": "Link invoice PDFs, receipts and related documents from Paperless-ngx to keep everything in one place.",
+      "budget_source": "Link contracts and related documents from Paperless-ngx to keep everything in one place.",
+      "subsidy_program": "Link application forms, approval letters and related documents from Paperless-ngx to keep everything in one place."
+    },
+    "entity": {
+      "work_item": "this task",
+      "household_item": "this purchase",
+      "invoice": "this invoice",
+      "budget_source": "this funding source",
+      "subsidy_program": "this grant"
+    },
+    "duplicateLink": "This document is already linked to {{entity}}.",
+    "failedToLink": "Couldn't link the document. Try again.",
+    "failedToUnlink": "Couldn't unlink the document. Try again.",
+    "failedToUpdateAttachmentType": "Couldn't change the document type. Try again.",
+    "paperlessOff_one": "Paperless is not connected. {{count}} link is kept.",
+    "paperlessOff_other": "Paperless is not connected. {{count}} links are kept.",
+    "paperlessUnreachable": "Paperless is unreachable.",
+    "retry": "Try again",
+    "link": "Link",
+    "linkFor": "Link a document to {{name}}"
   },
   "documentCard": {
     "documentLabel": "Document: {{title}}{{date}}",
-    "details": "Details",
-    "detailsAriaLabel": "View details: {{title}}",
-    "itemize": "Itemize",
     "openInPaperless": "Open in Paperless",
     "openInPaperlessAriaLabel": "Open '{{title}}' in Paperless",
-    "removeLink": "Remove document link",
     "attachmentType": {
       "none": "No tag",
-      "quotation": "Quotation",
-      "deposit": "Deposit",
+      "quotation": "Offer",
+      "deposit": "Progress payment",
       "invoice": "Invoice",
       "selectLabel": "Tag document type: {{title}}"
-    }
+    },
+    "fallbackTitle": "Document #{{id}}"
   },
   "documentDetail": {
     "detailsLabel": "Details for {{title}}",
@@ -103,6 +104,64 @@
     "pages": "Pages",
     "tags": "Tags",
     "contentPreview": "Content Preview",
-    "viewInPaperless": "View in Paperless-ngx ↗"
+    "viewInPaperless": "View in Paperless-ngx ↗",
+    "added": "Added",
+    "modified": "Last modified"
+  },
+  "page": {
+    "search": "Search documents",
+    "count_one": "{{count}} document",
+    "count_other": "{{count}} documents",
+    "empty": "No documents in Paperless yet.",
+    "noMatch": "No documents match.",
+    "loadFailed": "Documents could not be loaded.",
+    "unavailable": "That document is not available",
+    "tagsMore": "+{{count}}",
+    "filters": {
+      "type": "Type",
+      "anyType": "Any type",
+      "linkedLegend": "Linked",
+      "linkedAll": "All",
+      "alreadyLinked": "Already linked",
+      "notYetLinked": "Not yet linked",
+      "optionsFailed": "Couldn't load the choices."
+    },
+    "sort": {
+      "added": "Date added",
+      "created": "Document date",
+      "modified": "Last modified",
+      "title": "Title",
+      "archiveSerialNumber": "Archive number"
+    },
+    "columns": {
+      "title": "Title",
+      "type": "Type",
+      "tags": "Tags",
+      "created": "Document date",
+      "added": "Added",
+      "modified": "Last modified",
+      "archiveNumber": "Archive no.",
+      "linked": "Linked"
+    },
+    "badge": {
+      "linked": "Linked"
+    }
+  },
+  "sheet": {
+    "linkedTo": "Linked to",
+    "linkTo": "Link to…",
+    "notLinked": "Not linked to anything yet.",
+    "unlinked": "Unlinked from {{title}}",
+    "linked": "Linked to {{title}}",
+    "unavailableObject": "Record no longer exists",
+    "loadFailed": "The links could not be loaded.",
+    "detailFailed": "This document could not be loaded.",
+    "kind": {
+      "work_item": "Task",
+      "household_item": "Purchase",
+      "invoice": "Invoice",
+      "budget_source": "Funding source",
+      "subsidy_program": "Grant"
+    }
   }
 }

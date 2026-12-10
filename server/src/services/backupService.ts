@@ -8,12 +8,15 @@
  */
 
 import path from 'node:path';
-import { promises as fs } from 'node:fs';
+import { constants as fsConstants, promises as fs, type ReadStream } from 'node:fs';
+import { Readable } from 'node:stream';
+import zlib from 'node:zlib';
+import type { FileHandle } from 'node:fs/promises';
 import * as tar from 'tar';
 import cron, { type ScheduledTask } from 'node-cron';
 import type { FastifyBaseLogger, FastifyInstance } from 'fastify';
 import type { BetterSQLite3Database } from 'drizzle-orm/better-sqlite3';
-import Database from 'better-sqlite3';
+import type Database from 'better-sqlite3';
 import type { AppConfig } from '../plugins/config.js';
 import type { BackupMeta, BackupSchedulerStatus } from '@cornerstone/shared';
 import {
@@ -22,7 +25,19 @@ import {
   RestoreFailedError,
   BackupFailedError,
 } from '../errors/AppError.js';
-import { listMigrationFiles } from '../db/migrate.js';
+import {
+  ArchiveRejection,
+  createEntryChecker,
+  entryLinkTarget,
+  isDiskFullError,
+  localBackupName,
+  newestSnapshot,
+  parseArchiveName,
+  parseManifest,
+} from './backupArchive.js';
+import { prepareBackupDatabase, stripSnapshot } from './backupDatabase.js';
+import { runUntrustedDatabaseCheck } from './backupCheckRunner.js';
+import { UPLOAD_TMP_PREFIX } from './backupUploadService.js';
 import {
   BACKUP_MANIFEST_FILE,
   BACKUP_SNAPSHOT_PATTERN,
@@ -50,12 +65,6 @@ function getClient(db: BetterSQLite3Database<any>): Database.Database {
 }
 
 /**
- * Backup filename format: cornerstone-backup-YYYY-MM-DDTHHMMSSZ.tar.gz
- * Pattern validates UTC timestamp format.
- */
-const BACKUP_FILENAME_PATTERN = /^cornerstone-backup-\d{4}-\d{2}-\d{2}T\d{6}Z\.tar\.gz$/;
-
-/**
  * Singleton operation guard to prevent concurrent backups/restores.
  */
 let operationInProgress = false;
@@ -70,14 +79,7 @@ let cronTask: ScheduledTask | undefined;
  * Format: cornerstone-backup-YYYY-MM-DDTHHMMSSZ.tar.gz
  */
 export function generateBackupFilename(): string {
-  const now = new Date();
-  const year = now.getUTCFullYear();
-  const month = String(now.getUTCMonth() + 1).padStart(2, '0');
-  const day = String(now.getUTCDate()).padStart(2, '0');
-  const hours = String(now.getUTCHours()).padStart(2, '0');
-  const minutes = String(now.getUTCMinutes()).padStart(2, '0');
-  const seconds = String(now.getUTCSeconds()).padStart(2, '0');
-  return `cornerstone-backup-${year}-${month}-${day}T${hours}${minutes}${seconds}Z.tar.gz`;
+  return localBackupName(new Date());
 }
 
 /**
@@ -96,14 +98,14 @@ export function parseBackupFilename(filename: string): string | null {
 }
 
 /**
- * Validate that a filename matches the backup naming pattern and has no path traversal.
+ * Validate that a filename is a local or an uploaded backup name and has no path traversal.
  */
 export function validateBackupFilename(filename: string): boolean {
   // Reject if contains path separators (traversal attempt)
   if (filename.includes('/') || filename.includes('\\')) {
     return false;
   }
-  return BACKUP_FILENAME_PATTERN.test(filename);
+  return parseArchiveName(filename) !== null;
 }
 
 /**
@@ -120,16 +122,25 @@ export async function listBackups(backupDir: string): Promise<BackupMeta[]> {
         continue;
       }
 
-      const createdAt = parseBackupFilename(entry.name);
-      if (!createdAt) continue;
+      const parsed = parseArchiveName(entry.name);
+      if (!parsed) continue;
 
       const filePath = path.join(backupDir, entry.name);
-      const stats = await fs.stat(filePath);
+      let stats;
+      try {
+        stats = await fs.stat(filePath);
+      } catch (statErr) {
+        // Deleted since readdir (retention, a delete request): not part of the list any more
+        if ((statErr as { code?: string }).code === 'ENOENT') continue;
+        throw statErr;
+      }
 
       backups.push({
         filename: entry.name,
-        createdAt,
+        createdAt: parsed.createdAt,
         sizeBytes: stats.size,
+        source: parsed.source,
+        uploadedAt: parsed.uploadedAt,
       });
     }
 
@@ -179,21 +190,36 @@ export async function createBackup(
 
     const filename = generateBackupFilename();
     const backupPath = path.join(config.backupDir, filename);
+    const partialPath = path.join(config.backupDir, `.${filename.replace('.tar.gz', '.partial')}`);
     const dataDir = path.dirname(config.databaseUrl);
     const dbName = path.basename(config.databaseUrl);
     const archiveStem = filename.replace('.tar.gz', '');
     const snapshotName = `${archiveStem}.db`;
     const dbSnapshotPath = path.join(dataDir, snapshotName);
+    // Matches BACKUP_SNAPSHOT_PATTERN: kept out of the archive and swept at startup
+    const rawSnapshotPath = path.join(dataDir, `${archiveStem}.raw.db`);
     const manifestPath = path.join(dataDir, BACKUP_MANIFEST_FILE);
 
+    const removeRawSnapshot = async (): Promise<void> => {
+      for (const name of [
+        path.basename(rawSnapshotPath),
+        ...dbSidecars(path.basename(rawSnapshotPath)),
+      ]) {
+        await fs.rm(path.join(dataDir, name), { force: true }).catch(() => {});
+      }
+    };
+
     try {
-      // Use better-sqlite3's backup API to safely snapshot the live database
+      // Snapshot the live database with SQLite's backup API, then copy it without sessions:
+      // a downloaded file must not contain usable session ids (ADR-042 §6)
       try {
-        await getClient(db).backup(dbSnapshotPath);
-        await fs.chmod(dbSnapshotPath, 0o600);
+        await getClient(db).backup(rawSnapshotPath);
+        await fs.chmod(rawSnapshotPath, 0o600);
+        await stripSnapshot(rawSnapshotPath, dbSnapshotPath);
       } catch (dbErr) {
         throw new BackupFailedError('Database snapshot failed', dbErr);
       }
+      await removeRawSnapshot();
 
       try {
         await fs.writeFile(
@@ -202,6 +228,7 @@ export async function createBackup(
             formatVersion: 2,
             database: snapshotName,
             createdAt: parseBackupFilename(filename),
+            appVersion: process.env.APP_VERSION ?? null,
           }),
           { mode: 0o600 },
         );
@@ -209,47 +236,74 @@ export async function createBackup(
         throw new BackupFailedError('Backup archive could not be created', manifestErr);
       }
 
+      // The photo trash (#2221) lives under the photo storage dir; skip it when that dir is
+      // inside the data directory. Tar paths are cwd-relative: "<data dir name>/<rel>/.trash".
+      const relPhotos = path.relative(dataDir, config.photoStoragePath);
+      const trashArchivePath =
+        relPhotos.startsWith('..') || path.isAbsolute(relPhotos)
+          ? null
+          : [path.basename(dataDir), ...relPhotos.split(path.sep).filter(Boolean), '.trash'].join(
+              '/',
+            );
+
       // Archive the data directory, excluding the live DB, its sidecars and restore artifacts.
-      // In create, filter receives cwd-relative paths such as "data/x".
+      // In create, filter receives cwd-relative paths such as "data/x". The archive is written
+      // under a hidden .partial name and renamed when complete, so a half-written file is
+      // never listed, downloaded or restored.
       try {
         await tar.create(
           {
             gzip: true,
-            file: backupPath,
+            file: partialPath,
             mode: 0o600,
             cwd: path.dirname(dataDir),
             filter: (p) => {
               const parts = p.split('/').filter(Boolean);
+              if (trashArchivePath !== null) {
+                const normalized = parts.join('/');
+                if (
+                  normalized === trashArchivePath ||
+                  normalized.startsWith(`${trashArchivePath}/`)
+                ) {
+                  return false;
+                }
+              }
               return parts.length !== 2 || !isExcludedFromArchive(parts[1]!, dbName, snapshotName);
             },
           },
           [path.basename(dataDir)],
         );
+        await fs.rename(partialPath, backupPath);
       } catch (tarErr) {
-        await fs.unlink(backupPath).catch(() => {});
+        await fs.unlink(partialPath).catch(() => {});
         throw new BackupFailedError('Backup archive could not be created', tarErr);
       }
     } finally {
+      await removeRawSnapshot();
       await fs.unlink(dbSnapshotPath).catch(() => {});
       await fs.unlink(manifestPath).catch(() => {});
     }
 
     // Get metadata for the created backup
     const stats = await fs.stat(backupPath);
-    const createdAt = parseBackupFilename(filename);
+    const parsedName = parseArchiveName(filename)!;
 
     const backup: BackupMeta = {
       filename,
-      createdAt: createdAt!,
+      createdAt: parsedName.createdAt,
       sizeBytes: stats.size,
+      source: 'local',
+      uploadedAt: null,
     };
 
-    // Enforce retention policy
+    // Enforce retention policy: only local backups count and are deleted; uploads stay
     if (config.backupRetention) {
-      const allBackups = await listBackups(config.backupDir);
-      if (allBackups.length > config.backupRetention) {
+      const localBackups = (await listBackups(config.backupDir)).filter(
+        (b) => b.source === 'local',
+      );
+      if (localBackups.length > config.backupRetention) {
         // Delete oldest archives to meet retention limit
-        const toDelete = allBackups.slice(config.backupRetention);
+        const toDelete = localBackups.slice(config.backupRetention);
         for (const oldBackup of toDelete) {
           await fs.unlink(path.join(config.backupDir, oldBackup.filename)).catch(() => {});
         }
@@ -282,6 +336,78 @@ export async function deleteBackup(backupDir: string, filename: string): Promise
   }
 }
 
+/** An open backup file ready to be streamed to a download. */
+export interface OpenBackup {
+  handle: FileHandle;
+  sizeBytes: number;
+}
+
+/**
+ * Open a backup for download. The name is validated, the file is opened without following
+ * links and must be a regular file; the size comes from the open handle, so a delete or a
+ * retention run during the download does not break it. Anything else is `BackupNotFoundError`.
+ */
+export async function openBackup(backupDir: string, filename: string): Promise<OpenBackup> {
+  if (!validateBackupFilename(filename)) {
+    throw new BackupNotFoundError();
+  }
+  let handle: FileHandle;
+  try {
+    handle = await fs.open(
+      path.join(backupDir, filename),
+      fsConstants.O_RDONLY | fsConstants.O_NOFOLLOW | fsConstants.O_NONBLOCK,
+    );
+  } catch (error) {
+    const code = (error as { code?: string }).code;
+    if (code === 'ENOENT' || code === 'ELOOP') {
+      throw new BackupNotFoundError();
+    }
+    throw error;
+  }
+  try {
+    const stats = await handle.stat();
+    if (!stats.isFile()) {
+      throw new BackupNotFoundError();
+    }
+    return { handle, sizeBytes: stats.size };
+  } catch (error) {
+    await handle.close().catch(() => {});
+    throw error;
+  }
+}
+
+/**
+ * Remove what an interrupted backup or upload left in the backup directory: hidden
+ * `.cornerstone-backup-*.partial` files and `.cornerstone-upload-*` directories.
+ * Never throws; problems are logged.
+ */
+export async function sweepBackupDir(backupDir: string, logger: FastifyBaseLogger): Promise<void> {
+  let names: string[];
+  try {
+    names = await fs.readdir(backupDir);
+  } catch (error) {
+    if ((error as { code?: string }).code !== 'ENOENT') {
+      logger.warn({ err: error }, 'Backup directory could not be checked for leftovers');
+    }
+    return;
+  }
+  for (const name of names) {
+    const leftover =
+      (name.startsWith('.cornerstone-backup-') && name.endsWith('.partial')) ||
+      name.startsWith(UPLOAD_TMP_PREFIX);
+    if (!leftover) continue;
+    try {
+      await fs.rm(path.join(backupDir, name), { recursive: true, force: true });
+      logger.info('Removed a leftover of an interrupted backup or upload');
+    } catch (error) {
+      logger.warn(
+        { err: error },
+        'A leftover of an interrupted backup or upload could not be removed',
+      );
+    }
+  }
+}
+
 /**
  * Validate a restore request and take the operation lock.
  * Runs before the HTTP reply so 404/409/500 errors reach the client.
@@ -296,13 +422,12 @@ export async function beginRestore(config: AppConfig, filename: string): Promise
     throw new BackupInProgressError();
   }
 
-  const backupPath = path.join(config.backupDir, filename);
+  // The same checks as a download: no symbolic link, a regular file, readable
   try {
-    await fs.access(backupPath, fs.constants.R_OK);
+    const { handle } = await openBackup(config.backupDir, filename);
+    await handle.close().catch(() => {});
   } catch (error) {
-    if ((error as unknown as { code: string }).code === 'ENOENT') {
-      throw new BackupNotFoundError();
-    }
+    if (error instanceof BackupNotFoundError) throw error;
     throw new RestoreFailedError('Backup archive could not be read', error);
   }
 
@@ -347,80 +472,258 @@ export const PER_ENTRY_OVERHEAD_BYTES = 4096; // filesystem block per file/dir
 export const restoreLimits = {
   maxEntries: RESTORE_MAX_ENTRIES,
   freeSpaceMarginBytes: RESTORE_FREE_SPACE_MARGIN_BYTES,
+  /** Reading or extracting an archive that makes no progress for this long is failed */
+  stallTimeoutMs: 120_000,
 };
 
 /**
- * List the archive (nothing is written) and reject it when the entry count is excessive or the
+ * Open a backup file for reading without following links (checked again here: the file may
+ * change after `beginRestore`). The stream closes the handle when it ends or is destroyed.
+ */
+async function openArchiveStream(file: string): Promise<ReadStream> {
+  const handle = await fs.open(file, fsConstants.O_RDONLY | fsConstants.O_NOFOLLOW);
+  return handle.createReadStream();
+}
+
+/**
+ * Fail an archive read that makes no progress for `restoreLimits.stallTimeoutMs`, so that a
+ * restore never waits for ever (it holds the operation lock). Progress is bytes read from the
+ * file or `touch()`: a slow disk with a large backup keeps going. On a stall the stream is
+ * destroyed and `stalled` rejects; race the work against it.
+ */
+function watchStall(stream: ReadStream): {
+  stalled: Promise<never>;
+  touch: () => void;
+  stop: () => void;
+} {
+  const stallMs = restoreLimits.stallTimeoutMs;
+  let lastBytes = -1;
+  let last = Date.now();
+  let timer: NodeJS.Timeout | undefined;
+  const stalled = new Promise<never>((_, reject) => {
+    timer = setInterval(
+      () => {
+        if (stream.bytesRead !== lastBytes) {
+          lastBytes = stream.bytesRead;
+          last = Date.now();
+        } else if (Date.now() - last > stallMs) {
+          clearInterval(timer);
+          stream.destroy();
+          reject(new Error('Backup archive extraction made no progress'));
+        }
+      },
+      Math.max(10, Math.min(1000, Math.floor(stallMs / 4))),
+    );
+    timer.unref();
+  });
+  stalled.catch(() => {});
+  return {
+    stalled,
+    touch: () => {
+      last = Date.now();
+    },
+    stop: () => clearInterval(timer),
+  };
+}
+
+/**
+ * The bytes of the tar inside a local backup: gunzipped when the file is gzip (what
+ * `createBackup` writes), passed on as they are when it is a plain tar.
+ */
+async function* tarChunks(source: AsyncIterable<Uint8Array>): AsyncGenerator<Uint8Array> {
+  const iterator = source[Symbol.asyncIterator]();
+  const first = await iterator.next();
+  if (first.done) return;
+  const all = (async function* () {
+    yield first.value;
+    for (let next = await iterator.next(); !next.done; next = await iterator.next()) {
+      yield next.value;
+    }
+  })();
+  if (first.value[0] !== 0x1f || first.value[1] !== 0x8b) {
+    yield* all;
+    return;
+  }
+  const gunzip = zlib.createGunzip();
+  const input = Readable.from(all);
+  input.on('error', (e) => gunzip.destroy(e));
+  input.pipe(gunzip);
+  try {
+    yield* gunzip;
+  } finally {
+    input.destroy();
+    gunzip.destroy();
+  }
+}
+
+/**
+ * Read the archive (nothing is written) and reject it when the entry count is excessive or the
  * data volume cannot hold the extracted size declared by the tar headers.
  */
 async function preflightArchive(backupPath: string, dataDir: string): Promise<void> {
   let count = 0;
   let bytes = 0;
+  const check = createEntryChecker();
+  let rejected: unknown;
+  let ended = false;
+  const stream = await openArchiveStream(backupPath);
+  const watch = watchStall(stream);
   try {
-    // Only count inside the callback; node-tar resumes the entry afterwards.
-    await tar.list({
-      file: backupPath,
-      onReadEntry: (entry) => {
+    // The parser is a state machine: give it input, ask for events until it needs more
+    const parser = new tar.Parser({ strict: true });
+    const drain = (): void => {
+      for (let event = parser.next(); event; event = parser.next()) {
+        if (event.type === 'end') ended = true;
+        if (event.type !== 'entry') continue;
+        const entry = event.entry;
         count += 1;
         bytes += entry.size ?? 0;
-      },
-    });
+        // Unknown entry types are skipped by node-tar without any other signal: refuse
+        if (entry.ignore) {
+          rejected ??= new ArchiveRejection(
+            'invalid',
+            'Backup archive entry type is not supported',
+          );
+          continue;
+        }
+        try {
+          check(entry.path, entry.type, entryLinkTarget(entry));
+        } catch (e) {
+          rejected ??= e;
+        }
+      }
+    };
+    await Promise.race([
+      watch.stalled,
+      (async () => {
+        for await (const chunk of tarChunks(stream)) {
+          parser.push(chunk);
+          drain();
+          watch.touch();
+        }
+        parser.end();
+        drain();
+      })(),
+    ]);
   } catch (e) {
     throw new StageError('Backup archive could not be extracted', e);
+  } finally {
+    watch.stop();
+    stream.destroy();
   }
-  // tar.list resolves without error on non-tar input, yielding zero entries
-  if (count === 0 || count > restoreLimits.maxEntries) {
+  if (rejected !== undefined) {
+    throw new StageError('Backup archive could not be extracted', rejected);
+  }
+  // A text file or an empty input gives no entries (and no end of archive)
+  if (!ended || count === 0 || count > restoreLimits.maxEntries) {
     throw new StageError('Backup archive could not be extracted');
   }
   const required = bytes + count * PER_ENTRY_OVERHEAD_BYTES + restoreLimits.freeSpaceMarginBytes;
-  const { bavail, bsize } = await fs.statfs(dataDir);
-  if (required > bavail * bsize) {
+  const { bavail, bsize, blocks, ffree, files } = await fs.statfs(dataDir);
+  // Every entry needs an inode, and the rest of the system needs some too: keep a margin of
+  // the larger of 1000 and 5% of all. A file system that reports none (0) cannot be checked.
+  if (ffree > 0 && count + Math.max(1000, Math.floor(files * 0.05)) > ffree) {
+    throw new StageError('Not enough free disk space to restore this backup');
+  }
+  // A file system that reports no blocks (some network mounts) cannot be checked
+  if (blocks > 0 && required > bavail * bsize) {
     throw new StageError('Not enough free disk space to restore this backup');
   }
 }
 
 /** Extract the archive into staging, rejecting unsafe or oddly shaped entries. */
 async function extractToStaging(backupPath: string, staging: string): Promise<void> {
-  let root: string | undefined;
+  const check = createEntryChecker();
   let layoutError = false;
-  await tar.extract({
-    file: backupPath,
-    cwd: staging,
-    strip: 1,
-    // In extract, filter receives the pre-strip path (e.g. "data/x")
-    filter: (p, entry) => {
-      // Only a trailing slash (directory entries) is dropped; '.', '..' and empty segments are
-      // not normalised, matching tar's strip, which removes exactly the first path component.
-      const parts = p.replace(/\/+$/, '').split('/');
-      const type = (entry as { type?: string }).type;
-      if (root === undefined) root = parts[0];
-      if (
-        parts.some((seg) => seg === '' || seg === '.' || seg === '..') ||
-        parts[0] !== root ||
-        type === 'SymbolicLink' ||
-        type === 'Link'
-      ) {
-        layoutError = true;
-        return false;
-      }
-      if (parts.length < 2) {
-        // The archive's root directory entry itself is expected; anything else is malformed
-        if (type !== 'Directory') layoutError = true;
-        return false;
-      }
-      return true;
-    },
-  });
+  let failure: unknown;
+  const stream = await openArchiveStream(backupPath);
+  const watch = watchStall(stream);
+  try {
+    // Raced against the watchdog: an extraction that waits for ever is failed before the swap
+    const extraction = tar.extract({
+      input: stream,
+      cwd: staging,
+      strip: 1,
+      // Not strict: strict mode stops at the first error, but cleanup must not race with
+      // writes still running. Instead the first problem is recorded, filter then skips every
+      // later entry, and tar settles before the restore fails (the originals are replaced
+      // afterwards, so a failed write must fail it). The cause keeps its code (ENOSPC).
+      onwarn: (code, message, data) => {
+        failure ??= data instanceof Error ? data : new Error(`${code}: ${message}`);
+      },
+      preserveOwner: false,
+      // Nothing needs the times; a failing utimes (CIFS, NFS) would abort a good restore.
+      noMtime: true,
+      // In extract, filter receives the pre-strip path (e.g. "data/x")
+      filter: (p, entry) => {
+        if (failure !== undefined || layoutError) return false;
+        let info;
+        try {
+          info = check(p, entry.type, entryLinkTarget(entry));
+        } catch {
+          layoutError = true;
+          return false;
+        }
+        // The archive's root directory entry itself is expected and carries nothing
+        if (info.depth < 2) return false;
+        // Owner-only, whatever the archive says (group and other bits, setuid): the data
+        // directory is the app's alone, and a read-only directory must not block extraction.
+        entry.mode = entry.type === 'Directory' ? 0o700 : 0o600;
+        return true;
+      },
+    });
+    extraction.catch(() => {});
+    await Promise.race([extraction, watch.stalled]);
+  } finally {
+    watch.stop();
+    stream.destroy();
+  }
+  if (failure !== undefined) {
+    throw new StageError('Backup archive could not be extracted', failure);
+  }
   if (layoutError) {
     throw new StageError('Backup archive could not be extracted');
   }
 }
 
-/** Pick the snapshot to restore (manifest, then v1 precedence) and normalize it to dbName. */
+/** Map a database or manifest refusal to the path-free restore message. */
+function toStageError(e: unknown): StageError {
+  if (e instanceof StageError) return e;
+  // The check could not run at all (e.g. the compiled script is missing): its own fixed
+  // message, not "integrity check", so the log says what happened
+  if (e instanceof BackupFailedError) return new StageError(e.message, e);
+  if (isDiskFullError(e) || isDiskFullError((e as { cause?: unknown } | null)?.cause)) {
+    return new StageError('Not enough free disk space to restore this backup', e);
+  }
+  if (e instanceof ArchiveRejection) {
+    if (e.message === 'Backup database could not be finalized') {
+      // Same wording as when the staged database cannot be upgraded
+      return new StageError('Backup database could not be upgraded', e.cause ?? e);
+    }
+    if (e.reason === 'newer') {
+      return new StageError('Backup is from a newer version of Cornerstone', e);
+    }
+    return new StageError(
+      e.message === 'Backup manifest is invalid' ||
+        e.message === 'Backup database could not be upgraded'
+        ? e.message
+        : 'Backup database failed the integrity check',
+      e.cause ?? e,
+    );
+  }
+  return new StageError('Backup database failed the integrity check', e);
+}
+
+/**
+ * Pick the snapshot to restore (manifest, then v1 precedence) and normalize it to dbName.
+ * An uploaded archive (`untrusted`) without a manifest takes its newest snapshot, as its
+ * original file name is unknown; a bare database file is not accepted (R18).
+ */
 async function resolveStagedDatabase(
   staging: string,
   dbName: string,
   archiveStem: string,
+  untrusted: boolean,
 ): Promise<void> {
   const entries = await fs.readdir(staging);
   const snapshots = entries.filter((e) => BACKUP_SNAPSHOT_PATTERN.test(e));
@@ -428,29 +731,15 @@ async function resolveStagedDatabase(
 
   const manifestPath = path.join(staging, BACKUP_MANIFEST_FILE);
   if (entries.includes(BACKUP_MANIFEST_FILE)) {
-    let manifest: { formatVersion?: unknown; database?: unknown };
     try {
-      manifest = JSON.parse(await fs.readFile(manifestPath, 'utf-8'));
+      chosen = parseManifest(await fs.readFile(manifestPath, 'utf-8'), snapshots).database;
     } catch (e) {
-      throw new StageError('Backup manifest is invalid', e);
+      throw toStageError(e);
     }
-    const database = manifest?.database;
-    if (
-      typeof manifest !== 'object' ||
-      manifest === null ||
-      typeof manifest.formatVersion !== 'number' ||
-      typeof database !== 'string' ||
-      !BACKUP_SNAPSHOT_PATTERN.test(database) ||
-      database.includes('/') ||
-      database.includes('\\') ||
-      !entries.includes(database)
-    ) {
-      throw new StageError('Backup manifest is invalid');
-    }
-    if (manifest.formatVersion > 2) {
-      throw new StageError('Backup is from a newer version of Cornerstone');
-    }
-    chosen = database;
+  } else if (untrusted) {
+    const newest = newestSnapshot(snapshots);
+    if (newest === null) throw new StageError('Backup archive contains no database');
+    chosen = newest;
   } else if (entries.includes(`${archiveStem}.db`)) {
     chosen = `${archiveStem}.db`;
   } else if (snapshots.length === 1) {
@@ -469,40 +758,6 @@ async function resolveStagedDatabase(
     await fs.rm(path.join(staging, snapshot), { force: true });
   }
   await fs.rm(manifestPath, { force: true });
-}
-
-/** Open the staged database read-write, check integrity and migration compatibility. */
-function validateStagedDatabase(stagedDb: string): void {
-  let v: Database.Database;
-  try {
-    v = new Database(stagedDb, { fileMustExist: true });
-  } catch (e) {
-    throw new StageError('Backup database failed the integrity check', e);
-  }
-  try {
-    if (v.pragma('quick_check', { simple: true }) !== 'ok') {
-      throw new StageError('Backup database failed the integrity check');
-    }
-    const hasTable = v
-      .prepare(`SELECT 1 FROM sqlite_master WHERE type='table' AND name='_migrations'`)
-      .get();
-    if (!hasTable) {
-      throw new StageError('Backup database failed the integrity check');
-    }
-    const maxApplied = (
-      v.prepare('SELECT MAX(name) AS m FROM _migrations').get() as { m: string | null }
-    ).m;
-    const maxBundled = listMigrationFiles().at(-1) ?? null;
-    if (maxApplied !== null && (maxBundled === null || maxApplied > maxBundled)) {
-      throw new StageError('Backup is from a newer version of Cornerstone');
-    }
-  } catch (e) {
-    throw e instanceof StageError
-      ? e
-      : new StageError('Backup database failed the integrity check', e);
-  } finally {
-    v.close();
-  }
 }
 
 /**
@@ -531,6 +786,8 @@ export async function executeRestore(
     const dataDir = path.dirname(config.databaseUrl);
     const dbName = path.basename(config.databaseUrl);
     const archiveStem = filename.replace('.tar.gz', '');
+    // An uploaded archive is untrusted input (ADR-042)
+    const untrusted = parseArchiveName(filename)?.source === 'upload';
     const ts = Date.now();
     const stagingName = RESTORE_STAGING_PREFIX + ts;
     const preName = PRE_RESTORE_PREFIX + ts;
@@ -548,10 +805,23 @@ export async function executeRestore(
         }
       }
 
-      await resolveStagedDatabase(staging, dbName, archiveStem);
-      validateStagedDatabase(path.join(staging, dbName));
+      await resolveStagedDatabase(staging, dbName, archiveStem, untrusted);
+      try {
+        const stagedDb = path.join(staging, dbName);
+        if (untrusted) {
+          // An uploaded database is checked in a child process with a time and memory limit,
+          // here in Phase A before the marker: startup recovery never starts it
+          await runUntrustedDatabaseCheck(stagedDb, { log: (message) => logger.warn(message) });
+        } else {
+          prepareBackupDatabase(stagedDb, { untrusted: false });
+        }
+      } catch (e) {
+        throw toStageError(e);
+      }
     } catch (error) {
-      await fs.rm(staging, { recursive: true, force: true }).catch(() => {});
+      await fs
+        .rm(staging, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 })
+        .catch(() => {});
       if (error instanceof StageError) {
         throw new RestoreFailedError(error.userMessage, error.cause ?? error);
       }

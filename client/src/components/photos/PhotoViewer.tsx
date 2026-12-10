@@ -1,10 +1,14 @@
-import { useState, useEffect, useCallback, useRef } from 'react';
-import { createPortal } from 'react-dom';
+import { useState, useEffect, useCallback, useId, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { Photo } from '@cornerstone/shared';
 import { PhotoAnnotator } from './PhotoAnnotator/PhotoAnnotator.js';
-import { PhotoMetadataSidepanel } from './PhotoMetadataSidepanel.js';
+import { PhotoDetailsPanel } from './PhotoDetailsPanel.js';
 import { Modal } from '../Modal/Modal.js';
+import { Sheet } from '../Modal/Sheet.js';
+import { useMediaQuery } from '../../hooks/useMediaQuery.js';
+import { ApiClientError } from '../../lib/apiClient.js';
+import { translateApiError } from '../../lib/errorTranslation.js';
+import { ConfirmDialog } from '../ConfirmDialog/ConfirmDialog.js';
 import { clearAnnotation } from '../../lib/photoApi.js';
 import styles from './PhotoViewer.module.css';
 
@@ -15,7 +19,10 @@ export interface PhotoViewerProps {
   onPhotoChanged?: (photo: Photo) => void;
   editable?: boolean;
   startInAnnotator?: boolean;
-  onDelete?: (photoId: string) => void;
+  /** Rejects when the delete fails; the viewer then stays open with the error. */
+  onDelete?: (photoId: string) => void | Promise<void>;
+  /** Diary date (YYYY-MM-DD) of the entry the photos belong to, shown in the details. */
+  diaryDate?: string | null;
 }
 
 export function PhotoViewer({
@@ -26,19 +33,28 @@ export function PhotoViewer({
   editable = true,
   startInAnnotator = false,
   onDelete,
+  diaryDate = null,
 }: PhotoViewerProps) {
-  const { t } = useTranslation(['photoViewer', 'common']);
+  const { t } = useTranslation(['photoViewer', 'common', 'photos']);
+  const { t: tErrors } = useTranslation('errors');
   const [currentIndex, setCurrentIndex] = useState(initialIndex);
+  const isPhone = useMediaQuery('(max-width: 767px)');
+  const [editing, setEditing] = useState(false);
+  const [detailsOpen, setDetailsOpen] = useState(false);
   const [isAnnotating, setIsAnnotating] = useState(startInAnnotator && editable);
   const [showingOriginal, setShowingOriginal] = useState(false);
   const [showClearConfirm, setShowClearConfirm] = useState(false);
   const [isClearingAnnotation, setIsClearingAnnotation] = useState(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [isDeletingPhoto, setIsDeletingPhoto] = useState(false);
+  const [deletePhotoError, setDeletePhotoError] = useState<string | null>(null);
   const [currentPhoto, setCurrentPhoto] = useState(photos[initialIndex]!);
 
-  const previousFocusRef = useRef<HTMLElement | null>(null);
+  const closeBtnRef = useRef<HTMLButtonElement>(null);
   const annotateBtnRef = useRef<HTMLButtonElement>(null);
+  const annotateReasonId = useId();
+  const detailsBtnRef = useRef<HTMLButtonElement>(null);
+  const detailsSheetId = useId();
   const clearBtnRef = useRef<HTMLButtonElement>(null);
   const deleteBtnRef = useRef<HTMLButtonElement>(null);
 
@@ -49,27 +65,25 @@ export function PhotoViewer({
     /* eslint-enable @eslint-react/set-state-in-effect */
   }, [currentIndex, photos]);
 
-  // Store previous focus and restore on close
-  useEffect(() => {
-    previousFocusRef.current = document.activeElement as HTMLElement;
-    document.body.style.overflow = 'hidden';
-
-    return () => {
-      document.body.style.overflow = '';
-      previousFocusRef.current?.focus();
-    };
-  }, []);
+  // Modal's focus trap owns Escape: while annotating it cancels the annotator, otherwise it closes.
+  const handleModalClose = useCallback(() => {
+    if (isAnnotating) {
+      setIsAnnotating(false);
+      annotateBtnRef.current?.focus();
+      return;
+    }
+    onClose();
+  }, [isAnnotating, onClose]);
 
   // Handle keyboard navigation
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      // When annotating, Escape cancels the annotator (does NOT close the viewer)
-      if (isAnnotating && e.key === 'Escape') {
-        e.preventDefault();
-        setIsAnnotating(false);
-        annotateBtnRef.current?.focus();
-        return;
-      }
+      // A dialog or sheet above the viewer already handled this key
+      if (e.defaultPrevented) return;
+      // A confirmation dialog owns the keyboard (Escape cancels it, not the viewer)
+      if (showClearConfirm || showDeleteConfirm) return;
+      // The tag editor and the details sheet own the keyboard
+      if (editing || detailsOpen) return;
 
       switch (e.key) {
         case 'ArrowLeft':
@@ -84,18 +98,12 @@ export function PhotoViewer({
             setCurrentIndex((prev) => (prev < photos.length - 1 ? prev + 1 : 0));
           }
           break;
-        case 'Escape':
-          if (!isAnnotating) {
-            e.preventDefault();
-            onClose();
-          }
-          break;
       }
     };
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [photos.length, onClose, isAnnotating]);
+  }, [photos.length, isAnnotating, showClearConfirm, showDeleteConfirm, editing, detailsOpen]);
 
   const handlePrevious = useCallback(() => {
     setCurrentIndex((prev) => (prev > 0 ? prev - 1 : photos.length - 1));
@@ -104,12 +112,6 @@ export function PhotoViewer({
   const handleNext = useCallback(() => {
     setCurrentIndex((prev) => (prev < photos.length - 1 ? prev + 1 : 0));
   }, [photos.length]);
-
-  const handleBackdropClick = (e: React.MouseEvent) => {
-    if (e.target === e.currentTarget) {
-      onClose();
-    }
-  };
 
   const handleAnnotationSave = useCallback(
     (updatedPhoto: Photo) => {
@@ -124,7 +126,7 @@ export function PhotoViewer({
 
   const handleAnnotationCancel = useCallback(() => {
     setIsAnnotating(false);
-    annotateBtnRef.current?.focus();
+    annotateBtnRef.current!.focus();
   }, []);
 
   const handleClearAnnotation = useCallback(async () => {
@@ -148,27 +150,30 @@ export function PhotoViewer({
   }, [currentPhoto, onPhotoChanged]);
 
   const handlePhotoUpdated = useCallback(
-    (updatedPhoto: Photo) => {
-      setCurrentPhoto(updatedPhoto);
-      onPhotoChanged?.(updatedPhoto);
+    (result: { photo: Photo }) => {
+      setCurrentPhoto(result.photo);
+      onPhotoChanged?.(result.photo);
     },
     [onPhotoChanged],
   );
 
   const handleDeletePhoto = useCallback(async () => {
-    if (!onDelete) return;
     setIsDeletingPhoto(true);
+    setDeletePhotoError(null);
     try {
-      onDelete(currentPhoto.id);
-      // Close the viewer after deletion
+      await onDelete!(currentPhoto.id);
+      // Close the viewer only after the delete succeeded
       onClose();
     } catch (err) {
-      // Error handling — could show a toast here
-      console.error('Failed to delete photo:', err);
+      setDeletePhotoError(
+        err instanceof ApiClientError
+          ? translateApiError(err.error.code, tErrors)
+          : t('photoViewer:deleteFailed'),
+      );
     } finally {
       setIsDeletingPhoto(false);
     }
-  }, [currentPhoto.id, onDelete, onClose]);
+  }, [currentPhoto.id, onDelete, onClose, t, tErrors]);
 
   const buildPhotoUrl = (photo: Photo, showOriginal: boolean): string => {
     if (showOriginal) {
@@ -177,14 +182,26 @@ export function PhotoViewer({
     return photo.annotatedAt ? `${photo.fileUrl}?v=${photo.annotatedAt}` : photo.fileUrl;
   };
 
-  const viewer = (
-    <div className={styles.modal} data-testid="photo-viewer">
-      <div className={styles.backdrop} onClick={handleBackdropClick} />
+  const missingDimensions = !currentPhoto.width || !currentPhoto.height;
+  const annotateDisabled = !editable || missingDimensions;
+  const annotateReason = !editable
+    ? t('photoViewer:annotateDisabledSigned')
+    : missingDimensions
+      ? t('photoViewer:annotateDisabledMissingDimensions')
+      : null;
 
-      <div className={styles.container}>
+  const viewer = (
+    <Modal
+      variant="viewer"
+      title={t('photoViewer:viewerTitle')}
+      onClose={handleModalClose}
+      initialFocusRef={closeBtnRef}
+    >
+      <div className={styles.container} data-testid="photo-viewer">
         <div className={styles.mainViewer}>
           {/* Close button */}
           <button
+            ref={closeBtnRef}
             type="button"
             onClick={onClose}
             className={styles.closeButton}
@@ -240,33 +257,29 @@ export function PhotoViewer({
           <div className={styles.infoBar} style={{ display: isAnnotating ? 'none' : undefined }}>
             <div className={styles.infoLeft}>
               {currentPhoto.caption && <p className={styles.caption}>{currentPhoto.caption}</p>}
+              {annotateReason && (
+                <p id={annotateReasonId} className={styles.annotateReason}>
+                  {annotateReason}
+                </p>
+              )}
             </div>
             <div className={styles.infoRight}>
-              {/* Annotate button */}
+              {/* Annotate button: aria-disabled (not disabled) so the reason stays reachable */}
               <button
                 ref={annotateBtnRef}
                 type="button"
-                className={`${styles.iconButton} ${
-                  !editable || !currentPhoto.width || !currentPhoto.height
-                    ? styles.iconButtonDisabled
-                    : ''
-                }`}
-                disabled={!editable || !currentPhoto.width || !currentPhoto.height}
-                aria-label={t('photoViewer:annotate')}
-                title={
-                  !editable
-                    ? t('photoViewer:annotateDisabledSigned')
-                    : !currentPhoto.width || !currentPhoto.height
-                      ? t('photoViewer:annotateDisabledMissingDimensions')
-                      : undefined
-                }
+                className={styles.textButton}
+                aria-disabled={annotateDisabled || undefined}
+                aria-describedby={annotateReason ? annotateReasonId : undefined}
                 data-testid="photo-viewer-annotate"
                 onClick={() => {
+                  if (annotateDisabled) return;
                   setIsAnnotating(true);
                   setShowingOriginal(false);
                 }}
               >
                 <PencilIcon />
+                <span>{t('photoViewer:annotateLabel')}</span>
               </button>
 
               {/* View Original toggle — only when annotatedAt is set */}
@@ -307,11 +320,27 @@ export function PhotoViewer({
                   className={styles.iconButtonDanger}
                   aria-label={t('photoViewer:delete')}
                   data-testid="photo-viewer-delete"
-                  onClick={() => setShowDeleteConfirm(true)}
+                  onClick={() => {
+                    setDeletePhotoError(null);
+                    setShowDeleteConfirm(true);
+                  }}
                 >
                   <TrashIcon />
                 </button>
               )}
+
+              {isPhone ? (
+                <button
+                  ref={detailsBtnRef}
+                  type="button"
+                  className={styles.textButton}
+                  aria-haspopup="dialog"
+                  onClick={() => setDetailsOpen(true)}
+                  data-testid="photo-viewer-details"
+                >
+                  {t('photos:viewer.details')}
+                </button>
+              ) : null}
 
               <span className={styles.counter}>
                 {currentIndex + 1} / {photos.length}
@@ -320,87 +349,80 @@ export function PhotoViewer({
           </div>
         </div>
 
-        {/* Clear Annotations confirmation modal */}
+        {/* Clear Annotations confirmation */}
         {showClearConfirm && (
-          <Modal
+          <ConfirmDialog
             title={t('photoViewer:clearConfirmTitle')}
-            onClose={() => {
-              setShowClearConfirm(false);
-              clearBtnRef.current?.focus();
-            }}
-            footer={
-              <>
-                <button
-                  type="button"
-                  className={styles.modalButtonSecondary}
-                  onClick={() => {
-                    setShowClearConfirm(false);
-                    clearBtnRef.current?.focus();
-                  }}
-                >
-                  {t('common:button.cancel')}
-                </button>
-                <button
-                  type="button"
-                  className={styles.modalButtonDanger}
-                  onClick={handleClearAnnotation}
-                  disabled={isClearingAnnotation}
-                >
-                  {t('photoViewer:clearConfirmAction')}
-                </button>
-              </>
-            }
-          >
-            <p>{t('photoViewer:clearConfirmBody')}</p>
-          </Modal>
+            lead={t('photoViewer:clearConfirmBody')}
+            irreversible
+            confirmLabel={t('photoViewer:clearConfirmAction')}
+            busyLabel={t('photoViewer:clearing')}
+            busy={isClearingAnnotation}
+            onConfirm={() => void handleClearAnnotation()}
+            onCancel={() => setShowClearConfirm(false)}
+            returnFocusRef={clearBtnRef}
+            restoreToOpenerOnConfirm
+            testIdPrefix="photo-markup-clear"
+          />
         )}
 
-        {/* Delete Photo confirmation modal */}
+        {/* Delete Photo confirmation */}
         {showDeleteConfirm && (
-          <Modal
+          <ConfirmDialog
             title={t('photoViewer:deleteConfirmTitle')}
-            onClose={() => {
+            lead={t('photoViewer:deleteConfirmBody')}
+            irreversible
+            confirmLabel={t('photoViewer:deleteConfirmAction')}
+            busyLabel={t('common:confirmDialog.deleting')}
+            busy={isDeletingPhoto}
+            error={deletePhotoError}
+            onConfirm={() => void handleDeletePhoto()}
+            onCancel={() => {
               setShowDeleteConfirm(false);
-              deleteBtnRef.current?.focus();
+              setDeletePhotoError(null);
             }}
-            footer={
-              <>
-                <button
-                  type="button"
-                  className={styles.modalButtonSecondary}
-                  onClick={() => {
-                    setShowDeleteConfirm(false);
-                    deleteBtnRef.current?.focus();
-                  }}
-                >
-                  {t('common:button.cancel')}
-                </button>
-                <button
-                  type="button"
-                  className={styles.modalButtonDanger}
-                  onClick={handleDeletePhoto}
-                  disabled={isDeletingPhoto}
-                >
-                  {t('photoViewer:deleteConfirmAction')}
-                </button>
-              </>
-            }
-          >
-            <p>{t('photoViewer:deleteConfirmBody')}</p>
-          </Modal>
+            testIdPrefix="photo-delete"
+          />
         )}
 
-        {/* Metadata sidepanel */}
-        <PhotoMetadataSidepanel
-          photo={currentPhoto}
-          onPhotoUpdated={handlePhotoUpdated}
-          isAnnotating={isAnnotating}
-        />
+        {/* Photo details: a side column from 768px, a bottom sheet below */}
+        {isPhone ? (
+          <Sheet
+            id={detailsSheetId}
+            open={detailsOpen}
+            onClose={() => setDetailsOpen(false)}
+            title={t('photos:viewer.detailsLabel')}
+            returnFocusRef={detailsBtnRef}
+            testId="photo-viewer-details-sheet"
+          >
+            {detailsOpen ? (
+              <div className={styles.detailsPanel}>
+                <PhotoDetailsPanel
+                  photo={currentPhoto}
+                  diaryDate={diaryDate}
+                  locked={!editable}
+                  onSaved={handlePhotoUpdated}
+                  onEditingChange={setEditing}
+                />
+              </div>
+            ) : null}
+          </Sheet>
+        ) : isAnnotating ? null : (
+          <div className={`${styles.detailsPanel} ${styles.detailsColumn}`}>
+            <PhotoDetailsPanel
+              photo={currentPhoto}
+              diaryDate={diaryDate}
+              locked={!editable}
+              onSaved={handlePhotoUpdated}
+              onEditingChange={setEditing}
+            />
+          </div>
+        )}
       </div>
-    </div>
+    </Modal>
   );
 
-  return createPortal(viewer, document.body);
+  return viewer;
 }
 
 function PencilIcon() {

@@ -3,12 +3,13 @@
  *
  * Coverage:
  * 1. [smoke] Admin can navigate to Backups page and see the heading
- * 2. Backups tab is not visible in SettingsSubNav for non-admin (member) users
+ * 2. Backups view is not offered in the sidebar Settings group for non-admin (member) users
  * 3. Create backup — covered via mocked API responses
  * 4. Delete backup confirmation modal — cancel closes without deleting; delete removes row
  * 5. Restore confirmation modal shows warning text; cancel closes modal
  * 6. Scheduler status section (Issue #1804):
- *    6a. Real (unmocked) environment shows Disabled state with hint (no BACKUP_CADENCE configured)
+ *    6a. Real (unmocked) environment shows the Off chip with the off hint and the admin
+ *        Integrations link (no backup schedule configured)
  *    6b. Mocked enabled + successful last run + two next runs
  *    6c. Mocked enabled + failed last run shows Failed badge
  *    6d. Mocked enabled + lastRun null shows "no runs yet" message
@@ -19,24 +20,28 @@
  */
 
 import { test, expect } from '../../fixtures/auth.js';
-import { BackupsPage } from '../../pages/BackupsPage.js';
-import { API } from '../../fixtures/testData.js';
+import { AppShellPage } from '../../pages/AppShellPage.js';
+import { BackupsPage, MOCK_UPLOAD_MAX_BYTES, mockBackupMeta } from '../../pages/BackupsPage.js';
+import { API, ROUTES } from '../../fixtures/testData.js';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Shared mock backup data
 // ─────────────────────────────────────────────────────────────────────────────
 
-const MOCK_BACKUP_1 = {
+const MOCK_BACKUP_1 = mockBackupMeta({
   filename: 'cornerstone-backup-2026-03-22T100000Z.tar.gz',
   createdAt: '2026-03-22T10:00:00.000Z',
   sizeBytes: 1048576, // 1 MB
-};
+});
 
-const MOCK_BACKUP_2 = {
+const MOCK_BACKUP_2 = mockBackupMeta({
   filename: 'cornerstone-backup-2026-03-21T083000Z.tar.gz',
   createdAt: '2026-03-21T08:30:00.000Z',
   sizeBytes: 512000, // 500 KB
-};
+});
+
+/** Every list response now carries the upload limit (#2405). */
+const UPLOAD = { maxBytes: MOCK_UPLOAD_MAX_BYTES };
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Scenario 1: Admin navigation and page heading [smoke]
@@ -54,30 +59,31 @@ test.describe('Backups page — admin access', () => {
       // When: Admin navigates to /settings/backups
       await page.goto('/settings/backups');
 
-      // Then: "Backup & Restore" heading is visible
+      // Then: "Backups" heading is visible
       await expect(backupsPage.heading).toBeVisible();
     },
   );
 
-  test('Backups nav tab is visible in SettingsSubNav for admin', async ({ page }) => {
+  test('Backups view is listed in the sidebar Settings group for admin', async ({ page }) => {
+    const shell = new AppShellPage(page);
     // Given: Authenticated admin user on the profile page
     await page.goto('/settings/profile');
 
-    // Then: The "Backups" tab is visible in the sub-nav.
-    const subNav = page.getByRole('navigation', { name: 'Settings section navigation' });
-    await expect(subNav).toBeVisible();
-    await expect(subNav.getByRole('link', { name: 'Backups' })).toBeVisible();
+    // Then: The "Backups" view is listed in the sidebar Settings group (#2205: no in-page tab row)
+    await expect(shell.viewLink('settingsBackups')).toHaveText('Backups');
+    await expect(shell.settingsNav.getByRole('link', { name: 'Backups' })).toHaveCount(1);
   });
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Scenario 2: Member user cannot see Backups tab
+// Scenario 2: Member user is not offered Backups
 // ─────────────────────────────────────────────────────────────────────────────
 
-test.describe('Backups tab — member access control', () => {
-  test('Backups tab is not visible in SettingsSubNav for member role', async ({ page }) => {
+test.describe('Backups view — member access control', () => {
+  test('Backups view is not offered in the sidebar for member role', async ({ page }) => {
+    const shell = new AppShellPage(page);
     // Mock the /api/auth/me endpoint to return a member role.
-    // The SettingsSubNav reads from AuthContext (which uses /api/auth/me via useAuth),
+    // The sidebar reads the role from AuthContext (which uses /api/auth/me via useAuth),
     // so mocking the auth endpoint is the correct E2E approach for role-based UI tests
     // when no member storage state exists.
     // Mock format: { user: { ... }, setupRequired, oidcEnabled }
@@ -110,20 +116,16 @@ test.describe('Backups tab — member access control', () => {
     // Wait for the profile page heading to confirm the page has rendered.
     // Use the page heading rather than the settings nav because the auth mock
     // triggers an AuthContext re-render that can delay nav rendering briefly.
-    await expect(page.getByRole('heading', { level: 1, name: 'Profile' })).toBeVisible();
+    await expect(
+      page.getByRole('heading', { level: 1, name: 'Account', exact: true }),
+    ).toBeVisible();
 
-    // Then: The "Backups" tab is NOT visible (admin-only).
-    const subNav = page.getByRole('navigation', { name: 'Settings section navigation' });
-    // Use not.toBeVisible() rather than not.toBeHidden() — admin-only tabs are not
-    // rendered at all for member role (conditional render), so the element is absent
-    // from the DOM entirely, not merely CSS-hidden.
-    await expect(subNav.getByText('Backups', { exact: true })).not.toBeVisible();
+    // Then: The admin-only views are not rendered at all for the member role
+    await expect(shell.viewLink('settingsBackups')).toHaveCount(0);
+    await expect(shell.viewLink('settingsUsers')).toHaveCount(0);
 
-    // And: The "User Management" tab is also not visible for members
-    await expect(subNav.getByText('User Management', { exact: true })).not.toBeVisible();
-
-    // And: The shared tabs (Profile, Manage) remain visible
-    await expect(subNav.getByText('Profile', { exact: true })).toBeVisible();
+    // And: The shared view (Account) remains in the Settings group
+    await expect(shell.viewLink('settingsProfile')).toHaveText('Account');
   });
 });
 
@@ -139,7 +141,7 @@ test.describe('Backups page — mocked API responses', () => {
         await route.fulfill({
           status: 200,
           contentType: 'application/json',
-          body: JSON.stringify({ backups: [MOCK_BACKUP_1, MOCK_BACKUP_2] }),
+          body: JSON.stringify({ backups: [MOCK_BACKUP_1, MOCK_BACKUP_2], upload: UPLOAD }),
         });
       } else {
         await route.continue();
@@ -150,11 +152,11 @@ test.describe('Backups page — mocked API responses', () => {
   // ─── Scenario 3: Create backup ────────────────────────────────────────────
 
   test('Create backup adds new entry to the list', async ({ page }) => {
-    const newBackup = {
+    const newBackup = mockBackupMeta({
       filename: 'cornerstone-backup-2026-03-22T120000Z.tar.gz',
       createdAt: '2026-03-22T12:00:00.000Z',
       sizeBytes: 2097152, // 2 MB
-    };
+    });
 
     // Mock POST /api/backups to return a new backup.
     // Use route.fallback() (not route.continue()) for non-POST requests so they
@@ -251,7 +253,7 @@ test.describe('Backups page — mocked API responses', () => {
         await route.fulfill({
           status: 200,
           contentType: 'application/json',
-          body: JSON.stringify({ backups: remaining }),
+          body: JSON.stringify({ backups: remaining, upload: UPLOAD }),
         });
       } else {
         await route.continue();
@@ -348,7 +350,7 @@ test.describe('Backups page — mocked API responses', () => {
 test.describe('Backups page — scheduler status section', () => {
   // ─── 6a: Real (unmocked) default environment ──────────────────────────────
 
-  test('Scheduler section shows Disabled state by default (no BACKUP_CADENCE configured)', async ({
+  test('Scheduler section shows the Off state by default (no backup schedule configured)', async ({
     page,
   }) => {
     // No mock — exercises the real GET /api/backups/scheduler-status endpoint against
@@ -359,8 +361,12 @@ test.describe('Backups page — scheduler status section', () => {
     await backupsPage.waitForSchedulerLoaded();
 
     await expect(backupsPage.schedulerHeading).toBeVisible();
-    await expect(backupsPage.schedulerStatusValue).toContainText('Disabled');
-    await expect(backupsPage.schedulerDisabledHint).toBeVisible();
+    await expect(backupsPage.schedulerStatusValue).toContainText('Off');
+    await expect(backupsPage.schedulerDisabledHint).toContainText('Automatic backups are off.');
+    await expect(backupsPage.schedulerIntegrationsLink).toHaveAttribute(
+      'href',
+      `${ROUTES.integrations}#automatic-backups`,
+    );
 
     // The last-run/next-run rows only render when enabled — must not be present
     await expect(backupsPage.schedulerLastRunValue).not.toBeVisible();
@@ -382,7 +388,7 @@ test.describe('Backups page — scheduler status section', () => {
     await backupsPage.goto();
     await backupsPage.waitForSchedulerLoaded();
 
-    await expect(backupsPage.schedulerStatusValue).toContainText('Enabled');
+    await expect(backupsPage.schedulerStatusValue).toContainText('On');
     await expect(backupsPage.schedulerDisabledHint).not.toBeVisible();
 
     // Last run row: succeeded badge + formatted timestamp (assert the year rather than

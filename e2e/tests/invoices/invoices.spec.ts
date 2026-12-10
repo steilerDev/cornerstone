@@ -2,7 +2,7 @@
  * E2E tests for Invoice Management
  *
  * UAT Scenarios covered:
- * - Scenario 1: Invoices list page loads and shows summary cards
+ * - Scenario 1: Invoices list page loads and shows the status chips
  * - Scenario 2: Create invoice — happy path (all required fields)
  * - Scenario 3: Create invoice with optional fields (invoice number, due date, notes)
  * - Scenario 4: Create invoice fails — missing required vendor
@@ -14,16 +14,19 @@
  * - Scenario 10: Delete invoice — happy path
  * - Scenario 11: Invoice detail page back button navigates to list
  * - Scenario 12: Empty state shown when no invoices exist
- * - Scenario 13: Status filter changes visible invoices
+ * - Scenario 13: Status chip / URL param changes visible invoices
  * - Responsive layout (@responsive tag)
  * - Dark mode
  */
 
 import { test, expect } from '../../fixtures/isolatedUser.js';
+import { AppShellPage } from '../../pages/AppShellPage.js';
 import type { Page } from '@playwright/test';
 import { InvoicesPage } from '../../pages/InvoicesPage.js';
 import { InvoiceDetailPage } from '../../pages/InvoiceDetailPage.js';
 import { API } from '../../fixtures/testData.js';
+import { emptyInvoiceListResponse } from '../../fixtures/invoiceListMocks.js';
+import { parseMoney } from '../../fixtures/figureSurfaces.js';
 import {
   createWorkItemViaApi,
   deleteWorkItemViaApi,
@@ -31,10 +34,10 @@ import {
   deleteBudgetSourceViaApi,
 } from '../../fixtures/apiHelpers.js';
 
-// Issue #1876: "Effective Amount" column — hidden by default (defaultVisible: false),
-// toggled via the DataTable column settings gear, same as "Remaining Amount". Bound to
-// invoice.finalPaymentAmount (deposit/refund-aware), which is a DIFFERENT figure from
-// "Remaining Amount" (itemization-based: amount − Σ budgetLines[].itemizedAmount).
+// Issue #1876 (reshaped by #2238): the hidden-by-default columns of the Invoices table are
+// "Split" (the itemized share of the amount) and "Notes", toggled in ⋯ › Columns…; "Still to pay"
+// is a default column and shows the deposit/refund-aware open amount that replaced the retired
+// "Effective Amount" / "Remaining Amount" pair.
 // Note: this file already has its own "Scenario 7" (row click navigation, above) —
 // this addition is labeled by Issue number to avoid colliding with that numbering.
 
@@ -116,32 +119,41 @@ test.describe('Invoices list — empty state (Scenario 12)', { tag: '@responsive
         await route.fulfill({
           status: 200,
           contentType: 'application/json',
-          body: JSON.stringify({
-            invoices: [],
-            pagination: { page: 1, pageSize: 25, totalItems: 0, totalPages: 0 },
-            summary: {
-              pending: { count: 0, totalAmount: 0 },
-              paid: { count: 0, totalAmount: 0 },
-              claimed: { count: 0, totalAmount: 0 },
-              quotation: { count: 0, totalAmount: 0 },
-              overdue: { count: 0, totalAmount: 0 },
-              claimable: { count: 0, totalAmount: 0 },
-              quotationCoveredByDeposits: 0,
-              openPayable: { count: 0, totalAmount: 0 },
-              refundsDue: { count: 0, totalAmount: 0 },
-            },
-          }),
+          body: JSON.stringify(emptyInvoiceListResponse()),
         });
       } else {
         await route.continue();
       }
     });
 
+    // To pay is the default chip: nothing to pay, said positively, with no "add" call to action
     await invoicesPage.goto();
+    await invoicesPage.waitForLoaded();
 
-    // Empty state renders with message
     await expect(invoicesPage.emptyState).toBeVisible();
-    await expect(invoicesPage.emptyState).toContainText('No invoices yet');
+    await expect(invoicesPage.emptyState).toContainText('Nothing to pay right now');
+  });
+
+  test('Empty state on the All chip says "No invoices match." with Clear filters', async ({
+    page,
+  }) => {
+    const invoicesPage = new InvoicesPage(page);
+    await page.route('/api/invoices*', async (route) => {
+      if (route.request().method() === 'GET') {
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify(emptyInvoiceListResponse()),
+        });
+      } else {
+        await route.continue();
+      }
+    });
+    await invoicesPage.gotoChip('all');
+    await expect(invoicesPage.emptyState).toContainText('No invoices match.');
+    await expect(
+      invoicesPage.emptyState.getByRole('button', { name: /clear filters/i }),
+    ).toBeVisible();
   });
 });
 
@@ -151,7 +163,7 @@ test.describe('Invoices list — empty state (Scenario 12)', { tag: '@responsive
 
 test.describe('Invoices list page load (Scenario 1)', { tag: '@responsive' }, () => {
   test(
-    'Invoices list page loads with heading, summary cards, and Add Invoice button',
+    'Invoices list page loads with heading, status chips, and the New invoice button',
     { tag: '@smoke' },
     async ({ page }) => {
       const invoicesPage = new InvoicesPage(page);
@@ -160,31 +172,31 @@ test.describe('Invoices list page load (Scenario 1)', { tag: '@responsive' }, ()
 
       // Page heading
       await expect(invoicesPage.heading).toBeVisible();
-      await expect(invoicesPage.heading).toHaveText('Budget');
+      await expect(invoicesPage.heading).toContainText('Invoices');
 
-      // Summary cards render (at least the containers)
-      await expect(invoicesPage.summaryGrid).toBeVisible();
-      await expect(invoicesPage.pendingSummary).toBeVisible();
-      await expect(invoicesPage.claimableSummary).toBeVisible();
-      await expect(invoicesPage.quotationSummary).toBeVisible();
+      // The status chips render; To pay is pressed by default (#2238)
+      for (const chip of ['pending', 'quotation', 'paid', 'claimed', 'all'] as const) {
+        await expect(invoicesPage.chip(chip)).toBeVisible();
+      }
+      await expect(invoicesPage.chip('pending')).toHaveAttribute('aria-pressed', 'true');
 
-      // Add Invoice button is visible
+      // The New invoice button is visible
       await expect(invoicesPage.newInvoiceButton).toBeVisible();
+      await expect(invoicesPage.newInvoiceButton).toHaveText('New invoice');
     },
   );
 
-  test('Budget subnav tabs are visible', async ({ page }) => {
+  test('Money views are listed in the sidebar with Invoices highlighted', async ({ page }) => {
     const invoicesPage = new InvoicesPage(page);
+    const appShell = new AppShellPage(page);
     await invoicesPage.goto();
 
-    // SubNav renders the Budget section tabs. Scope to the Budget <nav> landmark
-    // so labels like "Overview" don't collide with the project-logo link's
-    // aria-label ("Go to project overview").
-    const subNav = page.getByRole('navigation', { name: 'Budget section navigation' });
-    await expect(subNav.getByRole('link', { name: 'Overview' })).toBeVisible();
-    await expect(subNav.getByRole('link', { name: 'Invoices' })).toBeVisible();
-    await expect(subNav.getByRole('link', { name: 'Sources' })).toBeVisible();
-    await expect(subNav.getByRole('link', { name: 'Subsidies' })).toBeVisible();
+    // #2205: the Money views live in the sidebar, not in an in-page tab row
+    // Below 1024px the views live in the title menu (open it; the current row carries a check mark)
+    await appShell.revealViews();
+    await expect(appShell.viewLinks).toContainText(['Invoices', 'Financing']);
+    await expect(appShell.viewLink('invoices')).toHaveAttribute('aria-current', 'page');
+    await expect(appShell.activeEntries).toHaveCount(1);
   });
 });
 
@@ -212,33 +224,27 @@ test.describe('Create invoice (Scenarios 2 & 3)', { tag: '@responsive' }, () => 
       await invoicesPage.openCreateModal();
       await expect(invoicesPage.createModal).toBeVisible();
 
-      // Fill required fields. Default status on the form is 'quotation'; the test
-      // asserts the pending summary count so we must explicitly set pending here.
-      await invoicesPage.createVendorSelect.selectOption({ label: vendorName });
-      await invoicesPage.createAmountInput.fill('1500.00');
-      await invoicesPage.createDateInput.fill('2026-01-15');
-      await invoicesPage.createStatusSelect.selectOption('pending');
+      // Fill required fields. The default status on the form is 'pending' (To pay, D-17); it is
+      // still set explicitly so this test does not depend on the form default. Save lands on
+      // the new invoice's page.
+      await invoicesPage.createDialog.fill({
+        company: vendorName,
+        amount: '1500.00',
+        date: '2026-01-15',
+        status: 'pending',
+      });
+      await invoicesPage.createDialog.saveAndGetId();
+      await expect(page).toHaveURL(/\/budget\/invoices\/[^/?]+/);
 
-      // Register response listener BEFORE submit
-      const responsePromise = page.waitForResponse(
-        (resp) =>
-          resp.url().includes('/invoices') &&
-          resp.request().method() === 'POST' &&
-          resp.status() === 201,
-      );
-      await invoicesPage.createSubmitButton.click();
-      await responsePromise;
-      await invoicesPage.createModal.waitFor({ state: 'hidden' });
-
-      // Wait for list to reload and show data
+      // Back on the list: wait for it and show data
+      await invoicesPage.goto();
       await invoicesPage.waitForLoaded();
 
-      // Verify summary cards update (pending count increased since new invoice is pending by default).
-      // Summary and list share one API response but the list render can show stale rows during
-      // the re-fetch; poll the count so the retry covers the brief interleaving window.
+      // The To pay chip counts the new pending invoice. The counts and the rows share one API
+      // response, but the list can show the previous batch during the re-fetch; poll the count.
       await expect
-        .poll(() => invoicesPage.getSummaryCount('pending'), {
-          message: 'pending summary count did not update after invoice creation',
+        .poll(() => invoicesPage.chipCount('pending'), {
+          message: 'To pay chip count did not update after invoice creation',
           timeout: 10_000,
         })
         .toBeGreaterThanOrEqual(1);
@@ -247,7 +253,7 @@ test.describe('Create invoice (Scenarios 2 & 3)', { tag: '@responsive' }, () => 
     }
   });
 
-  test('Create invoice with all optional fields — invoice number and notes visible in list', async ({
+  test('Create an offer with all optional fields — number visible in the Offers list', async ({
     page,
     testPrefix,
   }) => {
@@ -261,36 +267,30 @@ test.describe('Create invoice (Scenarios 2 & 3)', { tag: '@responsive' }, () => 
       const vendor = await createVendorViaApi(page, vendorName);
       vendorId = vendor.id;
 
-      await invoicesPage.goto();
-      await invoicesPage.openCreateModal();
-      await expect(invoicesPage.createModal).toBeVisible();
+      // An offer is created from the Offers chip (its primary reads "New offer"): it has no Status
+      await invoicesPage.gotoChip('quotation');
+      await invoicesPage.clickNewInvoice();
+      await invoicesPage.offerDialog.waitForOpen();
+      await expect(invoicesPage.offerDialog.status).toHaveCount(0);
 
-      await invoicesPage.createVendorSelect.selectOption({ label: vendorName });
-      await invoicesPage.createNumberInput.fill(invoiceNumber);
-      await invoicesPage.createAmountInput.fill('750.50');
-      await invoicesPage.createDateInput.fill('2026-02-01');
-      await invoicesPage.createDueDateInput.fill('2026-03-01');
-      await invoicesPage.createStatusSelect.selectOption('quotation');
-      await invoicesPage.createNotesInput.fill(`Notes for ${testPrefix}`);
+      await invoicesPage.offerDialog.fill({
+        company: vendorName,
+        number: invoiceNumber,
+        amount: '750.50',
+        date: '2026-02-01',
+        dueDate: '2026-03-01',
+        notes: `Notes for ${testPrefix}`,
+      });
+      invoiceId = await invoicesPage.offerDialog.saveAndGetId();
+      await expect(page).toHaveURL(new RegExp(`/budget/invoices/${invoiceId}`));
 
-      const responsePromise = page.waitForResponse(
-        (resp) =>
-          resp.url().includes('/invoices') &&
-          resp.request().method() === 'POST' &&
-          resp.status() === 201,
-        { timeout: 15000 },
-      );
-      await invoicesPage.createSubmitButton.click();
-      const response = await responsePromise;
-      const body = (await response.json()) as { invoice: InvoiceApiResponse };
-      invoiceId = body.invoice.id;
-      await invoicesPage.createModal.waitFor({ state: 'hidden' });
-
+      await invoicesPage.goto('status=quotation');
       await invoicesPage.waitForLoaded();
 
-      // The invoice number should appear in the list
-      const numbers = await invoicesPage.getInvoiceNumbers();
-      expect(numbers).toContain(invoiceNumber);
+      // The invoice number should appear in the list. Search for it first: the shared database
+      // holds more invoices than one page, so an unfiltered first page may not show it.
+      await invoicesPage.typeSearch(invoiceNumber);
+      await expect.poll(() => invoicesPage.getInvoiceNumbers()).toContain(invoiceNumber);
     } finally {
       // No separate delete for invoice needed since deleting the vendor cascades
       if (vendorId) await deleteVendorViaApi(page, vendorId);
@@ -304,43 +304,43 @@ test.describe('Create invoice (Scenarios 2 & 3)', { tag: '@responsive' }, () => 
 // ─────────────────────────────────────────────────────────────────────────────
 
 test.describe('Create invoice validation (Scenarios 4–6)', { tag: '@responsive' }, () => {
-  test('Create invoice fails — vendor not selected shows validation error', async ({ page }) => {
+  test('Create invoice fails — company not selected shows a field error', async ({ page }) => {
     const invoicesPage = new InvoicesPage(page);
+    const dialog = invoicesPage.createDialog;
 
     await invoicesPage.goto();
     await invoicesPage.openCreateModal();
 
-    // Fill amount and date but no vendor
-    await invoicesPage.createAmountInput.fill('500.00');
-    await invoicesPage.createDateInput.fill('2026-01-15');
+    // Amount and date but no company: Save is enabled and reports the Company error
+    await dialog.fill({ amount: '500.00', date: '2026-01-15' });
+    await dialog.save();
+    await expect(dialog.fieldError('vendorId')).toBeVisible();
+    await expect(dialog.dialog).toBeVisible();
 
-    // The submit button is disabled when no vendor is selected
-    await expect(invoicesPage.createSubmitButton).toBeDisabled();
-
-    // Close modal
     await invoicesPage.closeCreateModal();
   });
 
-  test('Create invoice fails — amount not filled shows submit disabled', async ({ page }) => {
+  test('Create invoice fails — amount not filled shows a field error', async ({ page }) => {
     const invoicesPage = new InvoicesPage(page);
+    const dialog = invoicesPage.createDialog;
 
     await invoicesPage.goto();
     await invoicesPage.openCreateModal();
 
-    // Fill date only (no vendor, no amount)
-    await invoicesPage.createDateInput.fill('2026-01-15');
-
-    // Submit button disabled: requires vendorId, amount, AND date
-    await expect(invoicesPage.createSubmitButton).toBeDisabled();
+    await dialog.fill({ date: '2026-01-15' });
+    await dialog.save();
+    await expect(dialog.fieldError('amount')).toBeVisible();
+    await expect(dialog.fieldError('vendorId')).toBeVisible();
 
     await invoicesPage.closeCreateModal();
   });
 
-  test('Create invoice fails — date not filled shows submit disabled', async ({
+  test('Create invoice fails — date not filled shows a field error', async ({
     page,
     testPrefix,
   }) => {
     const invoicesPage = new InvoicesPage(page);
+    const dialog = invoicesPage.createDialog;
     const vendorName = `${testPrefix} NoDate Vendor`;
     let vendorId = '';
 
@@ -351,13 +351,11 @@ test.describe('Create invoice validation (Scenarios 4–6)', { tag: '@responsive
       await invoicesPage.goto();
       await invoicesPage.openCreateModal();
 
-      // Fill vendor and amount but not date
-      await invoicesPage.createVendorSelect.selectOption({ label: vendorName });
-      await invoicesPage.createAmountInput.fill('200.00');
-      // Deliberately omit createDateInput
-
-      // Submit button is disabled when date is empty
-      await expect(invoicesPage.createSubmitButton).toBeDisabled();
+      // Company and amount, then clear the date (it defaults to today)
+      await dialog.fill({ company: vendorName, amount: '200.00' });
+      await dialog.date.fill('');
+      await dialog.save();
+      await expect(dialog.fieldError('date')).toBeVisible();
 
       await invoicesPage.closeCreateModal();
     } finally {
@@ -381,8 +379,8 @@ test.describe('Create invoice validation (Scenarios 4–6)', { tag: '@responsive
       await invoicesPage.openCreateModal();
       await expect(invoicesPage.createModal).toBeVisible();
 
-      // Start filling form then cancel
-      await invoicesPage.createAmountInput.fill('999.99');
+      // Start filling the form, then cancel (and discard the edit)
+      await invoicesPage.createDialog.amount.fill('999.99');
       await invoicesPage.closeCreateModal();
 
       await expect(invoicesPage.createModal).not.toBeVisible();
@@ -415,24 +413,12 @@ test.describe('Invoice row click navigation (Scenario 7)', { tag: '@responsive' 
         date: '2026-01-10',
       });
 
-      // Search by this test's own unique invoice number rather than an unfiltered
-      // goto(). With 8 parallel workers all creating invoices concurrently, the
-      // default date-desc sort can easily push this test's row past page 1 (25/page)
-      // before its own invoice gets there, making the row unclickable/not-found. The
-      // server-side search matches invoiceNumber, so this scopes the table to (at
-      // most) this test's own row regardless of how many other invoices exist.
+      // Search by this test's own unique invoice number: the shared database holds more
+      // invoices than the first batch, and a search covers every status.
       await invoicesPage.search(`${testPrefix}-ROW-001`);
 
-      // Click the invoice number link — on both desktop table and mobile cards.
-      // DataTable renders both the table AND the mobile cards simultaneously and uses
-      // CSS media queries to toggle visibility, so we must pick the visible one.
-      const invoiceLink = page
-        .locator('[class*="invoiceLink"]', {
-          hasText: `${testPrefix}-ROW-001`,
-        })
-        .visible()
-        .first();
-      await invoiceLink.click();
+      // The title link navigates in place on both surfaces (table and cards)
+      await invoicesPage.title(invoice.id).click();
 
       // Should navigate to the detail page
       await page.waitForURL(`**/budget/invoices/${invoice.id}`);
@@ -475,20 +461,21 @@ test.describe('Invoice detail page (Scenario 8)', { tag: '@responsive' }, () => 
 
         // Status badge is visible
         await expect(detailPage.statusBadge).toBeVisible();
-        await expect(detailPage.statusBadge).toContainText('Pending');
+        await expect(detailPage.statusBadge).toContainText('To pay');
 
-        // Detail fields are populated
-        const fields = await detailPage.getDetailFields();
-        expect(fields['Invoice #']).toBe(`${testPrefix}-DET-001`);
-        expect(fields['Vendor']).toBe(vendorName);
-        expect(fields['Status']).toContain('Pending');
+        // The header description carries the company link and the notes; the strip the figures
+        await expect(detailPage.companyLink).toHaveText(vendorName);
+        await expect(detailPage.header.description).toContainText(`Test notes for ${testPrefix}`);
+        await expect(detailPage.summary.fact('amount')).toContainText(/3[.,\s\u00a0\u202f]?500/);
 
-        // Edit and Delete buttons visible in the page actions
-        await expect(detailPage.editButton).toBeVisible();
-        await expect(detailPage.deleteButton).toBeVisible();
+        // Edit details and Delete live in the ⋯ menu
+        await detailPage.header.openMenu();
+        await expect(detailPage.header.menuItem('invoice-menu-edit')).toBeVisible();
+        await expect(detailPage.header.menuItem('object-header-delete')).toBeVisible();
+        await page.keyboard.press('Escape');
 
-        // Back button visible
-        await expect(detailPage.backButton).toBeVisible();
+        // Breadcrumb trail "Money › Invoices" (the old Back button is retired)
+        await detailPage.breadcrumbs.expectTrail(['Money', 'Invoices']);
       } finally {
         if (vendorId) await deleteVendorViaApi(page, vendorId);
       }
@@ -509,7 +496,7 @@ test.describe('Invoice detail page (Scenario 8)', { tag: '@responsive' }, () => 
       });
 
       await detailPage.goto(invoice.id);
-      await expect(detailPage.backButton).toBeVisible();
+      await expect(detailPage.breadcrumbs.trailLink('Invoices')).toBeVisible();
 
       await detailPage.goBackToInvoices();
       // URL should be the invoices list
@@ -519,7 +506,7 @@ test.describe('Invoice detail page (Scenario 8)', { tag: '@responsive' }, () => 
     }
   });
 
-  test('Invoice detail page shows "Invoice Details" heading when no invoice number', async ({
+  test('Invoice detail page heading is "‹company› · Invoice" when there is no invoice number', async ({
     page,
     testPrefix,
   }) => {
@@ -538,8 +525,8 @@ test.describe('Invoice detail page (Scenario 8)', { tag: '@responsive' }, () => 
 
       await detailPage.goto(invoice.id);
 
-      // Heading falls back to "Invoice Details"
-      await expect(detailPage.heading).toHaveText('Invoice Details');
+      // Heading falls back to "‹company› · Invoice" (#2203)
+      await expect(detailPage.heading).toHaveText(`${vendorName} · Invoice`);
     } finally {
       if (vendorId) await deleteVendorViaApi(page, vendorId);
     }
@@ -550,8 +537,9 @@ test.describe('Invoice detail page (Scenario 8)', { tag: '@responsive' }, () => 
 
     await page.goto('/budget/invoices/non-existent-invoice-id-12345');
 
-    // Error state should render
+    // Error state should render; the 404 h1 is "Invoice not found" (#2203)
     await expect(detailPage.errorCard).toBeVisible();
+    await expect(detailPage.heading).toHaveText('Invoice not found');
   });
 });
 
@@ -619,7 +607,7 @@ test.describe('Edit invoice (Scenario 9)', { tag: '@responsive' }, () => {
 
       // Modal closes; status still pending
       await expect(detailPage.editModal).not.toBeVisible();
-      await expect(detailPage.statusBadge).toContainText('Pending');
+      await expect(detailPage.statusBadge).toContainText('To pay');
     } finally {
       if (vendorId) await deleteVendorViaApi(page, vendorId);
     }
@@ -678,15 +666,17 @@ test.describe('Edit invoice (Scenario 9)', { tag: '@responsive' }, () => {
       await detailPage.editSaveButton.click();
       await errorResponsePromise;
 
-      // Error banner shows the itemized total (600, formatting-agnostic) and the modal stays open
-      await expect(detailPage.editErrorBanner).toBeVisible();
-      await expect(detailPage.editErrorBanner).toContainText('600');
+      // The error sits under Amount (the ObjectForm maps ITEMIZED_SUM_EXCEEDS_INVOICE) and the
+      // dialog stays open
+      await expect(detailPage.editDialog.fieldError('amount')).toContainText(
+        /can.t be lower than .*600.*cost lines/i,
+      );
       await expect(detailPage.editModal).toBeVisible();
 
       // Cancel — the invoice amount is unchanged
       await detailPage.closeEditModal();
       await expect(detailPage.editModal).not.toBeVisible();
-      await expect(detailPage.infoList).toContainText(/1[.,\s\u00a0\u202f]?000/);
+      await expect(detailPage.summary.fact('amount')).toContainText(/1[.,\s\u00a0\u202f]?000/);
     } finally {
       if (vendorId) await deleteVendorViaApi(page, vendorId);
       if (workItemId) await deleteWorkItemViaApi(page, workItemId);
@@ -761,8 +751,8 @@ test.describe('Delete invoice (Scenario 10)', { tag: '@responsive' }, () => {
 // Scenario 13: Status filter
 // ─────────────────────────────────────────────────────────────────────────────
 
-test.describe('Invoice status filter (Scenario 13)', { tag: '@responsive' }, () => {
-  test('Filter by status URL param shows only invoices with matching status', async ({
+test.describe('Invoice status chips (Scenario 13)', { tag: '@responsive' }, () => {
+  test('The status URL param presses its chip and shows only invoices with matching status', async ({
     page,
     testPrefix,
   }) => {
@@ -788,10 +778,9 @@ test.describe('Invoice status filter (Scenario 13)', { tag: '@responsive' }, () 
         status: 'paid',
       });
 
-      // Navigate with status=paid filter via URL
-      await page.goto('/budget/invoices?status=paid');
-      await invoicesPage.heading.waitFor({ state: 'visible' });
-      await invoicesPage.waitForLoaded();
+      // Navigate with the Paid chip via URL, scoped to this test's company
+      await invoicesPage.gotoChip('paid', `vendorId=${vendorId}`);
+      await expect(invoicesPage.chip('paid')).toHaveAttribute('aria-pressed', 'true');
 
       // Only paid invoice should appear
       const numbers = await invoicesPage.getInvoiceNumbers();
@@ -866,10 +855,10 @@ test.describe('Dark mode', () => {
 
       await expect(invoicesPage.heading).toBeVisible();
       await expect(invoicesPage.newInvoiceButton).toBeVisible();
-      await expect(invoicesPage.summaryGrid).toBeVisible();
+      await expect(invoicesPage.chip('pending')).toBeVisible();
 
       // No error banners visible
-      await expect(invoicesPage.errorBanner).not.toBeVisible();
+      await expect(invoicesPage.retryButton).not.toBeVisible();
     } finally {
       await context.close();
     }
@@ -898,7 +887,7 @@ test.describe('Dark mode', () => {
       try {
         await detailPage.goto(invoice.id);
         await expect(detailPage.heading).toBeVisible();
-        await expect(detailPage.editButton).toBeVisible();
+        await expect(detailPage.header.menuTrigger).toBeVisible();
       } finally {
         await context.close();
       }
@@ -912,7 +901,7 @@ test.describe('Dark mode', () => {
 // "Effective Amount" column (Issue #1876)
 // ─────────────────────────────────────────────────────────────────────────────
 
-test.describe('"Effective Amount" column (Issue #1876)', { tag: '@responsive' }, () => {
+test.describe('Split and Still to pay columns (Issue #1876, #2238)', { tag: '@responsive' }, () => {
   // This is the only test in the suite that asserts against `table.invoices.columns`,
   // a per-user singleton preference that `useColumnPreferences` writes (debounced) for
   // every visitor of the invoices table. On the shared admin, any concurrently running
@@ -926,7 +915,7 @@ test.describe('"Effective Amount" column (Issue #1876)', { tag: '@responsive' },
     isolatedUserPerTest: { emailPrefix: 'inv-columns', displayName: 'E2E Invoices User' },
   });
 
-  test('Toggling "Effective Amount" shows a deposit/refund-aware value distinct from "Remaining Amount"', async ({
+  test('The hidden Split column can be shown, and Still to pay is the deposit/refund-aware open amount', async ({
     page,
     testPrefix,
   }) => {
@@ -955,9 +944,8 @@ test.describe('"Effective Amount" column (Issue #1876)', { tag: '@responsive' },
         date: '2026-01-01',
       });
 
-      // Itemize part of the invoice via a budget line — this drives "Remaining Amount"
-      // (calculateRemaining = amount − Σ budgetLines[].itemizedAmount), which is
-      // UNRELATED to deposits/refunds.
+      // Itemize part of the invoice via a budget line — this drives the "Split" column
+      // (itemized share of the amount: 300 of 1000 = 30%).
       workItemId = await createWorkItemViaApi(page, { title: `${testPrefix} EffAmt WI` });
       budgetSourceId = await createBudgetSourceViaApi(page, {
         name: `${testPrefix} EffAmt Source`,
@@ -977,11 +965,8 @@ test.describe('"Effective Amount" column (Issue #1876)', { tag: '@responsive' },
         data: { workItemBudgetId: budgetBody.budget.id, itemizedAmount: 300 },
       });
       expect(linkResp.ok(), `POST invoice budget-line failed: ${linkResp.status()}`).toBeTruthy();
-      // Remaining Amount = 1000 − 300 = 700
 
-      // Add a refund and mark it paid — this drives "Effective Amount"
-      // (finalPaymentAmount = amount − deposits − received refunds), independent of
-      // itemization.
+      // Add a refund and mark it paid — this drives the deposit/refund-aware open amount
       const depositResp = await page.request.post(`/api/invoices/${invoice.id}/deposits`, {
         data: { entryType: 'refund', amount: 150, dueDate: '2026-02-01', status: 'pending' },
       });
@@ -993,63 +978,43 @@ test.describe('"Effective Amount" column (Issue #1876)', { tag: '@responsive' },
         { data: { status: 'paid', paidDate: today } },
       );
       expect(paidResp.ok(), `PATCH deposit pending→paid failed: ${paidResp.status()}`).toBeTruthy();
-      // Effective Amount = 1000 − 150 (paid refund) = 850
 
-      // Reset the "table.invoices.columns" preference before asserting the
-      // hidden-by-default baseline. Since this test now runs as a freshly created
-      // dedicated user (see test.use above), the row cannot pre-exist — not even on a
-      // retry, which provisions a new user. Kept as an explicit precondition so the
-      // baseline assertion below cannot silently depend on account history.
+      // The server's open amount for this record is the truth the Still to pay cell must show
+      const listResp = await page.request.get(
+        `/api/invoices?q=${encodeURIComponent(invoiceNumber)}&pageSize=10`,
+      );
+      expect(listResp.ok()).toBeTruthy();
+      const listed = (
+        (await listResp.json()) as { invoices: Array<{ id: string; openAmount: number }> }
+      ).invoices.find((row) => row.id === invoice.id);
+      expect(listed, 'the seeded invoice is in the list response').toBeDefined();
+      const openCents = Math.round((listed?.openAmount ?? -1) * 100);
+
+      // Reset the "table.invoices.columns" preference before asserting the hidden-by-default
+      // baseline. Since this test runs as a freshly created dedicated user (see test.use above),
+      // the row cannot pre-exist; kept as an explicit precondition.
       await page.request.delete('/api/users/me/preferences/table.invoices.columns');
 
-      await invoicesPage.goto();
-      await invoicesPage.waitForLoaded();
-
-      // Positive control before the two not.toBeVisible() checks below: prove the table
-      // itself actually rendered (via a known always-visible column) first. Otherwise
-      // `getByRole('columnheader', {name}).not.toBeVisible()` against a zero-element
-      // locator passes vacuously — indistinguishable from "the column exists but is
-      // hidden" if the table never rendered at all.
-      await expect(page.getByRole('columnheader', { name: 'Invoice #' })).toBeVisible();
-
-      // Before enabling: neither hidden-by-default column header is rendered
-      await expect(page.getByRole('columnheader', { name: 'Effective Amount' })).not.toBeVisible();
-      await expect(page.getByRole('columnheader', { name: 'Remaining Amount' })).not.toBeVisible();
-
-      // Both "Remaining Amount" and "Effective Amount" are hidden by default
-      // (defaultVisible: false) — enable both so we can compare their values.
-      await invoicesPage.enableColumn('Remaining Amount');
-      await invoicesPage.enableColumn('Effective Amount');
-      await expect(page.getByRole('columnheader', { name: 'Effective Amount' })).toBeVisible();
-      await expect(page.getByRole('columnheader', { name: 'Remaining Amount' })).toBeVisible();
-
-      // Read this test's own row deterministically instead of assuming it's on page 1:
-      // the invoice is created with a fixed 2026-01-01 date, and with 25 invoices/page
-      // and every worker creating invoices concurrently, an older-dated invoice can
-      // easily be pushed past page 1 by the time this runs. `search()` does a full
-      // page.goto() to a filtered URL, which re-mounts the table and re-fetches column
-      // preferences from the server — since `table.invoices.columns` is a server-
-      // persisted preference (not client/session-only state), it should survive that
-      // navigation. Re-assert rather than assume: confirm both columns are still
-      // visible on the freshly-mounted, filtered page before reading cells off it.
+      // Search by the number: a search covers every status, so the row is found wherever it is
       await invoicesPage.search(invoiceNumber);
-      await expect(page.getByRole('columnheader', { name: 'Effective Amount' })).toBeVisible();
-      await expect(page.getByRole('columnheader', { name: 'Remaining Amount' })).toBeVisible();
 
-      const remainingText = await invoicesPage.getColumnCellText(invoiceNumber, 'Remaining Amount');
-      const effectiveText = await invoicesPage.getColumnCellText(invoiceNumber, 'Effective Amount');
+      // Positive control before the not.toBeVisible() checks: the table rendered, with its
+      // default Still to pay column and no Split column yet
+      await expect(invoicesPage.columnHeader(/^Still to pay/)).toBeVisible();
+      await expect(invoicesPage.columnHeader(/^Split/)).toHaveCount(0);
+      await expect(invoicesPage.columnHeader(/^Notes/)).toHaveCount(0);
 
-      // Remaining Amount = 1000 (invoice total) − 300 (itemized budget line) = 700, per
-      // remainingAmount = invoice.amount − Σ budgetLines[].itemizedAmount
-      // (invoiceBudgetLineService.ts) — confirmed against current code, unrelated to
-      // deposits/refunds.
-      expect(remainingText).toContain('700');
-      // Effective Amount = 1000 (invoice total) − 150 (received refund) = 850, per
-      // computeFinalPaymentAmount() (depositAggregateUtils.ts): invoiceAmount minus
-      // deposit-type entries minus refund-type entries whose status is 'paid'/'claimed'
-      // — confirmed against current code (post the #1922 claim/deposit-scope split).
-      expect(effectiveText).toContain('850');
-      expect(effectiveText).not.toBe(remainingText);
+      await invoicesPage.enableColumn('Split');
+      await expect(invoicesPage.columnHeader(/^Split/)).toBeVisible();
+
+      // The column choice is a server-saved preference: it survives a reload
+      await page.reload();
+      await invoicesPage.waitForLoaded();
+      await expect(invoicesPage.columnHeader(/^Split/)).toBeVisible();
+
+      expect(await invoicesPage.cellText(invoice.id, 'Split')).toBe('30% split');
+      const stillToPay = parseMoney(await invoicesPage.cellText(invoice.id, 'Still to pay'));
+      expect(stillToPay).toBe(openCents);
     } finally {
       // Column visibility/order is a per-user server-side SINGLETON preference
       // (`table.invoices.columns`, see useColumnPreferences), not a per-test entity.

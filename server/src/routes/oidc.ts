@@ -1,5 +1,6 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import type { OidcLoginErrorCode } from '@cornerstone/shared';
+import { buildOidcRedirectUri, requestOrigin } from '../services/publicAddress.js';
+import { routeUrl, safeAppPath, type OidcLoginErrorCode } from '@cornerstone/shared';
 import {
   AppError,
   OidcEmailUnverifiedError,
@@ -14,37 +15,32 @@ import { COOKIE_NAME } from '../constants.js';
 /**
  * Validates that a redirect path is safe to use.
  * Prevents open redirect vulnerabilities by ensuring the path is relative
- * and doesn't attempt protocol-based or host-based redirects.
+ * and doesn't attempt protocol-based or host-based redirects. Backslashes and control
+ * characters are rejected too: browsers read `/\evil.example` (or a tab inside `//`) as
+ * `//evil.example`, an off-site redirect.
  *
  * @param redirect - The redirect path to validate
  * @returns true if the redirect is safe, false otherwise
  */
 function isSafeRedirect(redirect: string): boolean {
-  return redirect.startsWith('/') && !redirect.startsWith('//') && !redirect.includes('://');
+  return safeAppPath(redirect) !== null;
 }
-
-/** Builds the `/login?error=<code>` redirect target; the code set is a compile-time contract with the client. */
-function loginErrorPath(code: OidcLoginErrorCode): string {
-  return `/login?error=${code}`;
-}
-
-export const OIDC_CALLBACK_PATH = '/api/auth/oidc/callback';
 
 /**
- * Single source of the OIDC redirect_uri for BOTH legs (RFC 6749 §4.1.3):
- * the authorization request and the token exchange must send the identical value.
- *
- * @param externalUrl - Configured EXTERNAL_URL, if any
- * @param requestOrigin - Origin derived from the incoming request (protocol://host)
- * @returns The callback URL (without query string)
+ * Builds the `/login?error=<code>[&next=<path>]` redirect target; the code set is a compile-time
+ * contract with the client. `next` is kept only when it is a safe app path other than Home.
  */
-export function buildOidcRedirectUri(externalUrl: string | undefined, requestOrigin: string): URL {
-  return new URL(`${externalUrl || requestOrigin}${OIDC_CALLBACK_PATH}`);
+function loginErrorPath(code: OidcLoginErrorCode, next?: string | null): string {
+  const safeNext = safeAppPath(next);
+  return routeUrl('login', undefined, {
+    error: code,
+    next: safeNext !== null && safeNext !== routeUrl('home') ? safeNext : undefined,
+  });
 }
 
 export default async function oidcRoutes(fastify: FastifyInstance) {
   const redirectUriFor = (request: FastifyRequest): URL =>
-    buildOidcRedirectUri(fastify.config.externalUrl, `${request.protocol}://${request.host}`);
+    buildOidcRedirectUri(fastify.config.externalUrl, requestOrigin(request));
 
   /**
    * GET /api/auth/oidc/login
@@ -59,8 +55,8 @@ export default async function oidcRoutes(fastify: FastifyInstance) {
     }
 
     // Read optional redirect query parameter and validate it
-    const { redirect = '/' } = request.query as { redirect?: string };
-    const safeRedirect = isSafeRedirect(redirect) ? redirect : '/';
+    const { redirect = routeUrl('home') } = request.query as { redirect?: string };
+    const safeRedirect = isSafeRedirect(redirect) ? redirect : routeUrl('home');
 
     // Discover OIDC configuration
     const config = await oidcService.discoverOidcConfig(
@@ -104,7 +100,8 @@ export default async function oidcRoutes(fastify: FastifyInstance) {
     // Handle OIDC provider error
     if (query.error) {
       fastify.log.warn({ error: query.error }, 'OIDC provider returned an error');
-      return reply.redirect(loginErrorPath('oidc_error'));
+      const providerErrorRedirect = query.state ? oidcService.consumeState(query.state) : null;
+      return reply.redirect(loginErrorPath('oidc_error', providerErrorRedirect));
     }
 
     // Validate state parameter
@@ -166,7 +163,7 @@ export default async function oidcRoutes(fastify: FastifyInstance) {
       // Check if user is deactivated
       if (user.deactivatedAt) {
         fastify.log.warn({ userId: user.id }, 'Deactivated user attempted OIDC login');
-        return reply.redirect(loginErrorPath('account_deactivated'));
+        return reply.redirect(loginErrorPath('account_deactivated', appRedirect));
       }
 
       // Create session
@@ -190,18 +187,18 @@ export default async function oidcRoutes(fastify: FastifyInstance) {
     } catch (error) {
       if (error instanceof OidcNoMatchingAccountError) {
         fastify.log.warn({ error, sub }, 'OIDC login rejected: no matching account for email');
-        return reply.redirect(loginErrorPath('oidc_no_matching_account'));
+        return reply.redirect(loginErrorPath('oidc_no_matching_account', appRedirect));
       }
       if (error instanceof OidcMissingEmailError) {
         fastify.log.warn({ sub }, 'OIDC user missing email claim');
-        return reply.redirect(loginErrorPath('missing_email'));
+        return reply.redirect(loginErrorPath('missing_email', appRedirect));
       }
       if (error instanceof OidcEmailUnverifiedError) {
         fastify.log.warn({ sub }, 'OIDC login rejected: email not verified by IdP');
-        return reply.redirect(loginErrorPath('oidc_email_unverified'));
+        return reply.redirect(loginErrorPath('oidc_email_unverified', appRedirect));
       }
       fastify.log.error({ error }, 'OIDC callback error');
-      return reply.redirect(loginErrorPath('oidc_error'));
+      return reply.redirect(loginErrorPath('oidc_error', appRedirect));
     }
   });
 }

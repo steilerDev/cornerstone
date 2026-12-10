@@ -6,8 +6,42 @@ import { eq, and } from 'drizzle-orm';
 import { runMigrations } from '../db/migrate.js';
 import * as schema from '../db/schema.js';
 import * as milestoneService from './milestoneService.js';
-import { NotFoundError, ValidationError, DuplicateDependencyError } from '../errors/AppError.js';
+import {
+  NotFoundError,
+  ValidationError,
+  DuplicateDependencyError,
+  CircularDependencyError,
+} from '../errors/AppError.js';
 import type { CreateMilestoneRequest } from '@cornerstone/shared';
+
+// Only Date is faked: timers, microtasks and nextTick stay real so async hooks (app.close) still run.
+const DO_NOT_FAKE_TIMERS: Array<
+  | 'setTimeout'
+  | 'clearTimeout'
+  | 'setInterval'
+  | 'clearInterval'
+  | 'setImmediate'
+  | 'clearImmediate'
+  | 'nextTick'
+  | 'queueMicrotask'
+  | 'performance'
+  | 'hrtime'
+> = [
+  'setTimeout',
+  'clearTimeout',
+  'setInterval',
+  'clearInterval',
+  'setImmediate',
+  'clearImmediate',
+  'nextTick',
+  'queueMicrotask',
+  'performance',
+  'hrtime',
+];
+
+afterEach(() => {
+  jest.useRealTimers();
+});
 
 describe('Milestone Service', () => {
   let sqlite: Database.Database;
@@ -76,6 +110,116 @@ describe('Milestone Service', () => {
 
   afterEach(() => {
     sqlite.close();
+  });
+
+  // ─── getAllMilestones: projectedDate and holdsUp (#2246) ─────────────────────
+
+  describe('getAllMilestones — projectedDate and holdsUp', () => {
+    const NOW = '2026-03-10T09:00:00.000Z';
+
+    function datedWorkItem(
+      id: string,
+      startDate: string,
+      endDate: string,
+      status: 'not_started' | 'completed' = 'not_started',
+    ): string {
+      db.insert(schema.workItems)
+        .values({ id, title: id, status, startDate, endDate, createdAt: NOW, updatedAt: NOW })
+        .run();
+      return id;
+    }
+
+    function makeMilestone(title: string, isCompleted = false): number {
+      const created = milestoneService.createMilestone(
+        db,
+        { title, targetDate: '2026-03-15' },
+        createTestUser(`${title}@example.test`, title),
+      );
+      if (isCompleted) {
+        db.update(schema.milestones)
+          .set({ isCompleted: true, completedAt: NOW })
+          .where(eq(schema.milestones.id, created.id))
+          .run();
+      }
+      return created.id;
+    }
+
+    /** M is required by D1; D2 finishes-to-start after D1: the chain M -> D1 -> D2. */
+    function seedChain(milestoneId: number): void {
+      datedWorkItem('d1', '2026-03-16', '2026-03-18');
+      datedWorkItem('d2', '2026-03-19', '2026-03-22');
+      db.insert(schema.workItemMilestoneDeps).values({ workItemId: 'd1', milestoneId }).run();
+      db.insert(schema.workItemDependencies)
+        .values({
+          predecessorId: 'd1',
+          successorId: 'd2',
+          dependencyType: 'finish_to_start',
+          leadLagDays: 0,
+        })
+        .run();
+    }
+
+    beforeEach(() => {
+      jest.useFakeTimers({ now: new Date(NOW), doNotFake: DO_NOT_FAKE_TIMERS });
+    });
+
+    it('counts every unfinished task waiting on the milestone, transitively (M -> D1 -> D2 is 2)', () => {
+      const id = makeMilestone('Roof closed');
+      seedChain(id);
+
+      const row = milestoneService.getAllMilestones(db).milestones[0]!;
+
+      expect(row.holdsUp).toEqual({ count: 2, startingWithin14Days: 2 });
+    });
+
+    it('counts only the tasks starting within 14 days in startingWithin14Days', () => {
+      const id = makeMilestone('Roof closed');
+      seedChain(id);
+      db.update(schema.workItems)
+        .set({ startDate: '2026-06-01', endDate: '2026-06-05' })
+        .where(eq(schema.workItems.id, 'd2'))
+        .run();
+
+      const row = milestoneService.getAllMilestones(db).milestones[0]!;
+
+      expect(row.holdsUp?.count).toBe(2);
+      expect(row.holdsUp?.startingWithin14Days).toBe(1);
+    });
+
+    it('is null for a reached milestone even when tasks still wait on it', () => {
+      const id = makeMilestone('Reached', true);
+      seedChain(id);
+
+      expect(milestoneService.getAllMilestones(db).milestones[0]!.holdsUp).toBeNull();
+    });
+
+    it('is null when nothing waits for the milestone', () => {
+      makeMilestone('Alone');
+
+      expect(milestoneService.getAllMilestones(db).milestones[0]!.holdsUp).toBeNull();
+    });
+
+    it('does not count a finished task waiting on the milestone', () => {
+      const id = makeMilestone('Roof closed');
+      datedWorkItem('done', '2026-03-01', '2026-03-05', 'completed');
+      db.insert(schema.workItemMilestoneDeps).values({ workItemId: 'done', milestoneId: id }).run();
+
+      expect(milestoneService.getAllMilestones(db).milestones[0]!.holdsUp).toBeNull();
+    });
+
+    it('projects the latest end of the contributing tasks, null when none contribute', () => {
+      const withTasks = makeMilestone('With tasks');
+      const empty = makeMilestone('Empty');
+      datedWorkItem('c1', '2026-03-12', '2026-03-20');
+      datedWorkItem('c2', '2026-03-12', '2026-03-28');
+      milestoneService.linkWorkItem(db, withTasks, 'c1');
+      milestoneService.linkWorkItem(db, withTasks, 'c2');
+
+      const rows = new Map(milestoneService.getAllMilestones(db).milestones.map((m) => [m.id, m]));
+
+      expect(rows.get(withTasks)!.projectedDate).toBe('2026-03-28');
+      expect(rows.get(empty)!.projectedDate).toBeNull();
+    });
   });
 
   // ─── getAllMilestones ─────────────────────────────────────────────────────────
@@ -689,8 +833,11 @@ describe('Milestone Service', () => {
       );
       const originalUpdatedAt = created.updatedAt;
 
-      // Small delay to ensure timestamp changes
-      await new Promise((resolve) => setTimeout(resolve, 10));
+      // Deterministic clock: ms-precision ISO timestamps can collide on a fast runner, so jump the
+
+      // system time forward instead of sleeping (restored by the file-level afterEach).
+
+      jest.useFakeTimers({ now: Date.now() + 60_000, doNotFake: DO_NOT_FAKE_TIMERS });
 
       const updated = milestoneService.updateMilestone(db, created.id, { title: 'New Title' });
       expect(updated.updatedAt).not.toBe(originalUpdatedAt);
@@ -1042,9 +1189,9 @@ describe('Milestone Service', () => {
     });
   });
 
-  // ─── unlinkWorkItem ───────────────────────────────────────────────────────────
+  // ─── unlinkWorkItemWithSnapshot ───────────────────────────────────────────────────────────
 
-  describe('unlinkWorkItem', () => {
+  describe('unlinkWorkItemWithSnapshot', () => {
     it('should unlink a work item from a milestone', () => {
       const userId = createTestUser('user@example.com', 'Test User');
       const workItem = createTestWorkItem(userId, 'Pour Foundation');
@@ -1061,7 +1208,7 @@ describe('Milestone Service', () => {
       expect(before.workItems).toHaveLength(1);
 
       // Unlink
-      milestoneService.unlinkWorkItem(db, milestone.id, workItem);
+      milestoneService.unlinkWorkItemWithSnapshot(db, milestone.id, workItem);
 
       // Verify it's unlinked
       const after = milestoneService.getMilestoneById(db, milestone.id);
@@ -1081,7 +1228,7 @@ describe('Milestone Service', () => {
       milestoneService.linkWorkItem(db, milestone.id, workItemA);
       milestoneService.linkWorkItem(db, milestone.id, workItemB);
 
-      milestoneService.unlinkWorkItem(db, milestone.id, workItemA);
+      milestoneService.unlinkWorkItemWithSnapshot(db, milestone.id, workItemA);
 
       const after = milestoneService.getMilestoneById(db, milestone.id);
       expect(after.workItems).toHaveLength(1);
@@ -1092,8 +1239,10 @@ describe('Milestone Service', () => {
       const userId = createTestUser('user@example.com', 'Test User');
       const workItem = createTestWorkItem(userId, 'Work Item');
 
-      expect(() => milestoneService.unlinkWorkItem(db, 99999, workItem)).toThrow(NotFoundError);
-      expect(() => milestoneService.unlinkWorkItem(db, 99999, workItem)).toThrow(
+      expect(() => milestoneService.unlinkWorkItemWithSnapshot(db, 99999, workItem)).toThrow(
+        NotFoundError,
+      );
+      expect(() => milestoneService.unlinkWorkItemWithSnapshot(db, 99999, workItem)).toThrow(
         'Milestone not found',
       );
     });
@@ -1106,12 +1255,12 @@ describe('Milestone Service', () => {
         userId,
       );
 
-      expect(() => milestoneService.unlinkWorkItem(db, milestone.id, 'nonexistent-id')).toThrow(
-        NotFoundError,
-      );
-      expect(() => milestoneService.unlinkWorkItem(db, milestone.id, 'nonexistent-id')).toThrow(
-        'Work item not found',
-      );
+      expect(() =>
+        milestoneService.unlinkWorkItemWithSnapshot(db, milestone.id, 'nonexistent-id'),
+      ).toThrow(NotFoundError);
+      expect(() =>
+        milestoneService.unlinkWorkItemWithSnapshot(db, milestone.id, 'nonexistent-id'),
+      ).toThrow('Work item not found');
     });
 
     it('should throw NotFoundError when work item is not linked to the milestone', () => {
@@ -1124,12 +1273,411 @@ describe('Milestone Service', () => {
       );
 
       // Never linked — should throw NotFoundError
-      expect(() => milestoneService.unlinkWorkItem(db, milestone.id, workItem)).toThrow(
+      expect(() => milestoneService.unlinkWorkItemWithSnapshot(db, milestone.id, workItem)).toThrow(
         NotFoundError,
       );
-      expect(() => milestoneService.unlinkWorkItem(db, milestone.id, workItem)).toThrow(
+      expect(() => milestoneService.unlinkWorkItemWithSnapshot(db, milestone.id, workItem)).toThrow(
         'not linked',
       );
+    });
+  });
+
+  describe('getMilestoneById — linked work item schedule projection (contract 4, #2199)', () => {
+    beforeEach(() => {
+      jest.useFakeTimers({ now: new Date('2026-03-10T12:00:00.000Z') });
+    });
+
+    afterEach(() => {
+      jest.useRealTimers();
+    });
+
+    it('returns linked work items with planned dates, forecast dates and flags', () => {
+      const userId = createTestUser('proj@example.com', 'Proj');
+      const now = '2026-03-01T00:00:00.000Z';
+      db.insert(schema.workItems)
+        .values({
+          id: 'late-wi',
+          title: 'Late',
+          status: 'not_started',
+          startDate: '2026-03-05',
+          endDate: '2026-03-08',
+          durationDays: 3,
+          createdBy: userId,
+          createdAt: now,
+          updatedAt: now,
+        })
+        .run();
+      const milestone = milestoneService.createMilestone(
+        db,
+        { title: 'Roof', targetDate: '2026-03-30' },
+        userId,
+      );
+      milestoneService.linkWorkItem(db, milestone.id, 'late-wi');
+
+      const linked = milestoneService.getMilestoneById(db, milestone.id).workItems[0]!;
+
+      expect(linked.startDate).toBe('2026-03-05');
+      expect(linked.endDate).toBe('2026-03-08');
+      expect(linked.projectedStartDate).toBe('2026-03-10');
+      expect(linked.projectedEndDate).toBe('2026-03-13');
+      expect(linked.isLate).toBe(true);
+      expect(linked.lateDays).toBe(5);
+      expect(linked.isHeldUp).toBe(false);
+    });
+  });
+
+  // ─── getMilestoneById: the milestone page's second list and projected date (#2250) ──────
+
+  describe('getMilestoneById — waiting-for list and projected date (#2250)', () => {
+    const NOW = '2026-03-10T09:00:00.000Z';
+
+    beforeEach(() => {
+      jest.useFakeTimers({ now: new Date(NOW), doNotFake: DO_NOT_FAKE_TIMERS });
+    });
+
+    function datedItem(
+      id: string,
+      startDate: string,
+      endDate: string,
+      durationDays: number | null = null,
+    ): void {
+      db.insert(schema.workItems)
+        .values({
+          id,
+          title: `Task ${id}`,
+          status: 'not_started',
+          startDate,
+          endDate,
+          durationDays,
+          createdAt: NOW,
+          updatedAt: NOW,
+        })
+        .run();
+    }
+
+    function purchase(id: string, name: string, targetDeliveryDate: string | null): void {
+      db.insert(schema.householdItems)
+        .values({
+          id,
+          name,
+          categoryId: 'hic-furniture',
+          status: 'purchased',
+          quantity: 1,
+          targetDeliveryDate,
+          createdAt: NOW,
+          updatedAt: NOW,
+        })
+        .run();
+    }
+
+    function waitFor(purchaseId: string, milestoneId: number): void {
+      db.insert(schema.householdItemDeps)
+        .values({
+          householdItemId: purchaseId,
+          predecessorType: 'milestone',
+          predecessorId: String(milestoneId),
+        })
+        .run();
+    }
+
+    function newMilestone(title: string): number {
+      return milestoneService.createMilestone(
+        db,
+        { title, targetDate: '2026-03-30' },
+        createTestUser(`${title}@example.test`, title),
+      ).id;
+    }
+
+    // Mutation: mapping dependentWorkItems back to the slim {id,title} shape drops these fields.
+    it('gives dependent tasks full summaries with status, planned and forecast start', () => {
+      const id = newMilestone('Shell');
+      datedItem('waiter', '2026-03-05', '2026-03-08', 3);
+      db.insert(schema.workItemMilestoneDeps)
+        .values({ workItemId: 'waiter', milestoneId: id })
+        .run();
+
+      const dependent = milestoneService.getMilestoneById(db, id).dependentWorkItems;
+
+      expect(dependent).toHaveLength(1);
+      expect(dependent[0]!.id).toBe('waiter');
+      expect(dependent[0]!.title).toBe('Task waiter');
+      expect(dependent[0]!.status).toBe('not_started');
+      expect(dependent[0]!.startDate).toBe('2026-03-05');
+      // The fixture skips autoReschedule, so the stored start is stale; planned and forecast runs
+      // agree (both start after the milestone), so the projection keeps the stored start. The
+      // point here is that the field is filled.
+      expect(dependent[0]!.projectedStartDate).toBe('2026-03-05');
+    });
+
+    // Mutation: dropping the predecessor_id filter lists purchases waiting for other milestones.
+    it('lists the purchases waiting for this milestone and not those waiting for another', () => {
+      const mine = newMilestone('Mine');
+      const other = newMilestone('Other');
+      purchase('hi-a', 'Sample sofa', '2026-05-01');
+      purchase('hi-b', 'Sample table', null);
+      purchase('hi-c', 'Sample lamp', '2026-06-01');
+      waitFor('hi-a', mine);
+      waitFor('hi-b', mine);
+      waitFor('hi-c', other);
+
+      const detail = milestoneService.getMilestoneById(db, mine);
+
+      expect(detail.dependentHouseholdItems).toHaveLength(2);
+      expect(detail.dependentHouseholdItems.map((h) => h.id).sort()).toEqual(['hi-a', 'hi-b']);
+      const sofa = detail.dependentHouseholdItems.find((h) => h.id === 'hi-a')!;
+      expect(sofa.name).toBe('Sample sofa');
+      expect(sofa.status).toBe('purchased');
+      expect(sofa.targetDeliveryDate).toBe('2026-05-01');
+      const otherDetail = milestoneService.getMilestoneById(db, other);
+      expect(otherDetail.dependentHouseholdItems.map((h) => h.id)).toEqual(['hi-c']);
+    });
+
+    it('has no waiting purchases for a milestone nothing waits for', () => {
+      const id = newMilestone('Alone');
+      purchase('hi-a', 'Sample sofa', null);
+
+      expect(milestoneService.getMilestoneById(db, id).dependentHouseholdItems).toEqual([]);
+    });
+
+    // Mutation: computing the projection separately (or not at all) breaks list/detail parity.
+    it('carries the same projectedDate as the list row for the same milestone', () => {
+      const id = newMilestone('With tasks');
+      datedItem('c1', '2026-03-12', '2026-03-20');
+      datedItem('c2', '2026-03-12', '2026-03-28');
+      milestoneService.linkWorkItem(db, id, 'c1');
+      milestoneService.linkWorkItem(db, id, 'c2');
+
+      const row = milestoneService.getAllMilestones(db).milestones.find((m) => m.id === id)!;
+      const detail = milestoneService.getMilestoneById(db, id);
+
+      expect(detail.projectedDate).toBe('2026-03-28');
+      expect(detail.projectedDate).toBe(row.projectedDate);
+    });
+
+    it('has a null projectedDate when no task contributes', () => {
+      const id = newMilestone('Empty');
+
+      expect(milestoneService.getMilestoneById(db, id).projectedDate).toBeNull();
+    });
+  });
+
+  // ─── updateMilestone: completedAt handling ─────────────────────────────────
+
+  describe('updateMilestone completedAt', () => {
+    it('uses the supplied completedAt when completing a milestone', () => {
+      const userId = createTestUser('user@example.com', 'Test User');
+      const created = milestoneService.createMilestone(
+        db,
+        { title: 'Walls', targetDate: '2026-04-15' },
+        userId,
+      );
+
+      const updated = milestoneService.updateMilestone(db, created.id, {
+        isCompleted: true,
+        completedAt: '2026-04-01',
+      });
+
+      expect(updated.isCompleted).toBe(true);
+      expect(updated.completedAt).toBe('2026-04-01');
+    });
+
+    it('updates completedAt on its own, and clears it with null', () => {
+      const userId = createTestUser('user@example.com', 'Test User');
+      const created = milestoneService.createMilestone(
+        db,
+        { title: 'Walls', targetDate: '2026-04-15' },
+        userId,
+      );
+      milestoneService.updateMilestone(db, created.id, { isCompleted: true });
+
+      const moved = milestoneService.updateMilestone(db, created.id, { completedAt: '2026-04-02' });
+      expect(moved.completedAt).toBe('2026-04-02');
+
+      const cleared = milestoneService.updateMilestone(db, created.id, { completedAt: null });
+      expect(cleared.completedAt).toBeNull();
+    });
+  });
+
+  // ─── Dependent work items (milestone page) ─────────────────────────────────
+
+  describe('dependent work items', () => {
+    function setup() {
+      const userId = createTestUser('user@example.com', 'Test User');
+      const workItem = createTestWorkItem(userId, 'Install windows');
+      const milestone = milestoneService.createMilestone(
+        db,
+        { title: 'Roof complete', targetDate: '2026-04-15' },
+        userId,
+      );
+      return { userId, workItem, milestone };
+    }
+
+    it('getDependentWorkItems lists the work items that require the milestone', () => {
+      const { workItem, milestone } = setup();
+      milestoneService.addDependentWorkItem(db, milestone.id, workItem);
+
+      const result = milestoneService.getDependentWorkItems(db, milestone.id);
+
+      expect(result.map((w) => w.id)).toEqual([workItem]);
+    });
+
+    it('getDependentWorkItems throws NotFoundError for an unknown milestone', () => {
+      expect(() => milestoneService.getDependentWorkItems(db, 9999)).toThrow(NotFoundError);
+    });
+
+    it('addDependentWorkItem throws NotFoundError for an unknown milestone or work item', () => {
+      const { workItem, milestone } = setup();
+
+      expect(() => milestoneService.addDependentWorkItem(db, 9999, workItem)).toThrow(
+        'Milestone not found',
+      );
+      expect(() => milestoneService.addDependentWorkItem(db, milestone.id, 'nope')).toThrow(
+        'Work item not found',
+      );
+    });
+
+    it('addDependentWorkItem rejects a duplicate and a work item that already contributes', () => {
+      const { userId, workItem, milestone } = setup();
+      milestoneService.addDependentWorkItem(db, milestone.id, workItem);
+      expect(() => milestoneService.addDependentWorkItem(db, milestone.id, workItem)).toThrow(
+        DuplicateDependencyError,
+      );
+
+      const contributor = createTestWorkItem(userId, 'Frame roof');
+      milestoneService.linkWorkItem(db, milestone.id, contributor);
+      expect(() => milestoneService.addDependentWorkItem(db, milestone.id, contributor)).toThrow(
+        CircularDependencyError,
+      );
+    });
+
+    it('linkWorkItem rejects a work item that already requires the milestone', () => {
+      const { workItem, milestone } = setup();
+      milestoneService.addDependentWorkItem(db, milestone.id, workItem);
+
+      expect(() => milestoneService.linkWorkItem(db, milestone.id, workItem)).toThrow(
+        CircularDependencyError,
+      );
+    });
+
+    it('removeDependentWorkItemWithSnapshot returns the deleted row', () => {
+      const { workItem, milestone } = setup();
+      milestoneService.addDependentWorkItem(db, milestone.id, workItem);
+
+      const snapshot = milestoneService.removeDependentWorkItemWithSnapshot(
+        db,
+        milestone.id,
+        workItem,
+      );
+
+      expect(snapshot.row).toEqual({ workItemId: workItem, milestoneId: milestone.id });
+      expect(milestoneService.getDependentWorkItems(db, milestone.id)).toEqual([]);
+    });
+
+    it('removeDependentWorkItemWithSnapshot throws NotFoundError for unknown ids and no dependency', () => {
+      const { workItem, milestone } = setup();
+
+      expect(() =>
+        milestoneService.removeDependentWorkItemWithSnapshot(db, 9999, workItem),
+      ).toThrow('Milestone not found');
+      expect(() =>
+        milestoneService.removeDependentWorkItemWithSnapshot(db, milestone.id, 'nope'),
+      ).toThrow('Work item not found');
+      expect(() =>
+        milestoneService.removeDependentWorkItemWithSnapshot(db, milestone.id, workItem),
+      ).toThrow('Work item does not depend on this milestone');
+    });
+  });
+
+  // ─── Milestone-page link and unlink reschedule (#2236) ─────────────────────
+
+  describe('linkWorkItem reschedules; unlinkWorkItemWithSnapshot leaves it to the route', () => {
+    it('moves a dependent work item on link, and the service unlink writes no dates', () => {
+      const userId = createTestUser('user@example.com', 'Test User');
+      const now = new Date().toISOString();
+      const insert = (id: string, startDate: string, endDate: string, durationDays: number) =>
+        db
+          .insert(schema.workItems)
+          .values({
+            id,
+            title: id,
+            status: 'not_started',
+            startDate,
+            endDate,
+            durationDays,
+            createdBy: userId,
+            createdAt: now,
+            updatedAt: now,
+          })
+          .run();
+      insert('contributor', '2026-03-01', '2026-03-20', 19);
+      insert('dependent', '2026-03-01', '2026-03-06', 5);
+      const milestone = milestoneService.createMilestone(
+        db,
+        { title: 'Roof complete', targetDate: '2026-03-05' },
+        userId,
+      );
+      milestoneService.addDependentWorkItem(db, milestone.id, 'dependent');
+      const startOfDependent = () =>
+        db.select().from(schema.workItems).where(eq(schema.workItems.id, 'dependent')).get()!
+          .startDate;
+
+      milestoneService.linkWorkItem(db, milestone.id, 'contributor');
+      expect(startOfDependent()).toBe('2026-03-20');
+
+      // The route reschedules after issuing the Undo token (relationUnlink.undo.test.ts)
+      milestoneService.unlinkWorkItemWithSnapshot(db, milestone.id, 'contributor');
+      expect(startOfDependent()).toBe('2026-03-20');
+    });
+  });
+
+  // ─── updateMilestone: null and undefined values ─────────────────────────────
+
+  describe('updateMilestone null and undefined values', () => {
+    it('clears the description with null and treats an undefined description as null', () => {
+      const userId = createTestUser('user@example.com', 'Test User');
+      const created = milestoneService.createMilestone(
+        db,
+        { title: 'Walls', targetDate: '2026-04-15', description: 'Brick walls' },
+        userId,
+      );
+
+      const cleared = milestoneService.updateMilestone(db, created.id, { description: null });
+      expect(cleared.description).toBeNull();
+
+      milestoneService.updateMilestone(db, created.id, { description: 'Again' });
+      const undef = milestoneService.updateMilestone(db, created.id, { description: undefined });
+      expect(undef.description).toBeNull();
+    });
+
+    it('treats an explicit undefined isCompleted as not completed and leaves completedAt alone', () => {
+      const userId = createTestUser('user@example.com', 'Test User');
+      const created = milestoneService.createMilestone(
+        db,
+        { title: 'Walls', targetDate: '2026-04-15' },
+        userId,
+      );
+      milestoneService.updateMilestone(db, created.id, { isCompleted: true });
+
+      const completedAt = milestoneService.getMilestoneById(db, created.id).completedAt;
+      const updated = milestoneService.updateMilestone(db, created.id, { isCompleted: undefined });
+
+      expect(updated.isCompleted).toBe(false);
+      expect(updated.completedAt).toBe(completedAt);
+    });
+
+    it('shows no creator for a milestone whose creator is NULL', () => {
+      const userId = createTestUser('user@example.com', 'Test User');
+      const created = milestoneService.createMilestone(
+        db,
+        { title: 'Walls', targetDate: '2026-04-15' },
+        userId,
+      );
+      db.update(schema.milestones)
+        .set({ createdBy: null })
+        .where(eq(schema.milestones.id, created.id))
+        .run();
+
+      expect(milestoneService.getMilestoneById(db, created.id).createdBy).toBeNull();
     });
   });
 });

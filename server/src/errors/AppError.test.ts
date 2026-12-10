@@ -20,8 +20,19 @@ import {
   OidcEmailUnverifiedError,
   OidcMissingEmailError,
   BackupNotFoundError,
+  BackupInvalidError,
+  BackupDamagedError,
+  BackupNewerVersionError,
+  BackupUploadInProgressError,
+  BackupUploadTooLargeError,
+  BackupUploadNoSpaceError,
   BackupFailedError,
   RestoreFailedError,
+  ReorderSetMismatchError,
+  SubmissionAlreadyRevertedError,
+  SubmissionChangedError,
+  SessionRequiredError,
+  ApiTokenLimitReachedError,
 } from './AppError.js';
 
 describe('AppError', () => {
@@ -74,6 +85,55 @@ describe('BackupNotFoundError', () => {
     expect(error.statusCode).toBe(404);
     expect(error.message).toBe('Backup not found');
     expect(error.details).toBeUndefined();
+  });
+});
+
+describe.each([
+  ['BackupInvalidError', new BackupInvalidError(), 'BACKUP_INVALID', 400, undefined],
+  ['BackupDamagedError', new BackupDamagedError(), 'BACKUP_DAMAGED', 400, undefined],
+  [
+    'BackupNewerVersionError',
+    new BackupNewerVersionError({ backupVersion: '9.9.9', currentVersion: '1.0.0' }),
+    'BACKUP_NEWER_VERSION',
+    400,
+    { backupVersion: '9.9.9', currentVersion: '1.0.0' },
+  ],
+  [
+    'BackupNewerVersionError (versions unknown)',
+    new BackupNewerVersionError({ backupVersion: null, currentVersion: null }),
+    'BACKUP_NEWER_VERSION',
+    400,
+    { backupVersion: null, currentVersion: null },
+  ],
+  [
+    'BackupUploadInProgressError',
+    new BackupUploadInProgressError(),
+    'BACKUP_UPLOAD_IN_PROGRESS',
+    409,
+    undefined,
+  ],
+  [
+    'BackupUploadTooLargeError',
+    new BackupUploadTooLargeError({ maxBytes: 1024 }),
+    'BACKUP_UPLOAD_TOO_LARGE',
+    413,
+    { maxBytes: 1024 },
+  ],
+  [
+    'BackupUploadNoSpaceError',
+    new BackupUploadNoSpaceError(),
+    'BACKUP_UPLOAD_NO_SPACE',
+    507,
+    undefined,
+  ],
+] as const)('%s (backup upload, #2405)', (_name, error, code, status, details) => {
+  it('has its code and status, a fixed message and only the documented details', () => {
+    expect(error).toBeInstanceOf(AppError);
+    expect(error.code).toBe(code);
+    expect(error.statusCode).toBe(status);
+    expect(error.details).toEqual(details);
+    // Messages are fixed strings: no path, no archive content
+    expect(error.message).toMatch(/^[A-Za-z ]+$/);
   });
 });
 
@@ -347,6 +407,62 @@ describe('CircularDependencyError', () => {
   });
 });
 
+describe('ReorderSetMismatchError', () => {
+  it('is a 409 REORDER_SET_MISMATCH carrying both id lists and exposing details', () => {
+    const details = { missingIds: ['a'], unknownIds: ['z'] };
+    const error = new ReorderSetMismatchError(details);
+
+    expect(error).toBeInstanceOf(AppError);
+    expect(error.name).toBe('ReorderSetMismatchError');
+    expect(error.code).toBe('REORDER_SET_MISMATCH');
+    expect(error.statusCode).toBe(409);
+    expect(error.details).toEqual(details);
+    expect(error.suppressDetails).toBe(false);
+  });
+});
+
+describe('submission revert errors (#2243)', () => {
+  it('SubmissionAlreadyRevertedError is a 409 SUBMISSION_ALREADY_REVERTED with details', () => {
+    const e = new SubmissionAlreadyRevertedError(undefined, { a: 1 });
+    expect(e).toBeInstanceOf(AppError);
+    expect(e.statusCode).toBe(409);
+    expect(e.code).toBe('SUBMISSION_ALREADY_REVERTED');
+    expect(e.name).toBe('SubmissionAlreadyRevertedError');
+    expect(e.details).toEqual({ a: 1 });
+  });
+
+  it('SubmissionChangedError is a 409 SUBMISSION_CHANGED carrying details.items', () => {
+    const items = [{ type: 'invoice', id: 'i', status: null }];
+    const e = new SubmissionChangedError(undefined, { items });
+    expect(e.statusCode).toBe(409);
+    expect(e.code).toBe('SUBMISSION_CHANGED');
+    expect(e.name).toBe('SubmissionChangedError');
+    expect(e.details).toEqual({ items });
+    expect(new SubmissionChangedError('custom').message).toBe('custom');
+  });
+
+  it('SessionRequiredError is a 403 SESSION_REQUIRED with an overridable message and details', () => {
+    const e = new SessionRequiredError();
+    expect(e).toBeInstanceOf(AppError);
+    expect(e.statusCode).toBe(403);
+    expect(e.code).toBe('SESSION_REQUIRED');
+    expect(e.name).toBe('SessionRequiredError');
+    expect(e.details).toBeUndefined();
+    const custom = new SessionRequiredError('custom', { a: 1 });
+    expect(custom.message).toBe('custom');
+    expect(custom.details).toEqual({ a: 1 });
+  });
+
+  it('ApiTokenLimitReachedError is a 409 API_TOKEN_LIMIT_REACHED carrying details.limit', () => {
+    const e = new ApiTokenLimitReachedError(20);
+    expect(e).toBeInstanceOf(AppError);
+    expect(e.statusCode).toBe(409);
+    expect(e.code).toBe('API_TOKEN_LIMIT_REACHED');
+    expect(e.name).toBe('ApiTokenLimitReachedError');
+    expect(e.details).toEqual({ limit: 20 });
+  });
+});
+
 describe('every AppError subclass', () => {
   type ErrorCtor = new (...args: unknown[]) => AppError;
   const subclasses = Object.entries(errorModule).filter(
@@ -354,7 +470,7 @@ describe('every AppError subclass', () => {
   ) as [string, ErrorCtor][];
 
   it('is discovered (guards against the table silently becoming empty)', () => {
-    expect(subclasses).toHaveLength(45);
+    expect(subclasses).toHaveLength(55);
   });
 
   it.each(subclasses)(
@@ -368,6 +484,17 @@ describe('every AppError subclass', () => {
       expect(error.code).toMatch(/^[A-Z][A-Z_]+$/);
       expect(error.statusCode).toBeGreaterThanOrEqual(400);
       expect(error.statusCode).toBeLessThan(600);
+      expect(error.message.length).toBeGreaterThan(0);
+    },
+  );
+
+  it.each(subclasses)(
+    '%s falls back to its default message when built with no arguments',
+    (name, Ctor) => {
+      const error = new Ctor();
+
+      expect(error.name).toBe(name);
+      expect(typeof error.message).toBe('string');
       expect(error.message.length).toBeGreaterThan(0);
     },
   );

@@ -1,0 +1,193 @@
+.backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-overlay);
+  background-color: var(--color-overlay);
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    opacity var(--transition-slow),
+    visibility var(--transition-slow);
+}
+
+.backdropOpen {
+  opacity: 1;
+  visibility: visible;
+  /* Visible at once on open so focus() lands; closing keeps the delayed hide */
+  transition:
+    opacity var(--transition-slow),
+    visibility 0s;
+}
+
+.panel {
+  position: fixed;
+  inset-inline: 0;
+  bottom: 0;
+  z-index: calc(var(--z-overlay) + 1);
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100dvh - var(--topbar-height, 0rem));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-bottom: env(safe-area-inset-bottom);
+  background-color: var(--color-bg-primary);
+  border-top: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+  box-shadow: var(--shadow-xl);
+  transform: translateY(100%);
+  visibility: hidden;
+  transition:
+    transform var(--transition-slow),
+    visibility var(--transition-slow);
+}
+
+.panelOpen {
+  transform: translateY(0);
+  visibility: visible;
+  transition:
+    transform var(--transition-slow),
+    visibility 0s;
+}
+
+@media (min-width: 768px) {
+  .panel {
+    margin-inline: auto;
+    max-width: calc(var(--spacing-16) * 8);
+  }
+}
+
+.header {
+  position: sticky;
+  top: 0;
+  z-index: var(--z-raised);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex: 0 0 auto;
+  gap: var(--spacing-2);
+  box-sizing: border-box;
+  height: calc(var(--spacing-12) + var(--spacing-2));
+  padding-inline: var(--spacing-4);
+  background-color: var(--color-bg-primary);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.headerStart {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-2);
+  min-width: 0;
+}
+
+/* Fills the header height so a field inside is the whole tap target. */
+.headerStartGrow {
+  flex: 1 1 auto;
+  align-self: stretch;
+}
+
+.title {
+  margin: 0;
+  font-size: var(--font-size-lg);
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-text-primary);
+}
+
+.title:focus-visible {
+  outline: none;
+}
+
+.close {
+  composes: btnIcon from '../../styles/shared.module.css';
+  width: var(--touch-target-min);
+  height: var(--touch-target-min);
+  margin-inline-end: calc(-1 * var(--spacing-2));
+}
+
+.close[aria-disabled='true'] {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.close[aria-disabled='true']:hover {
+  background: transparent;
+}
+
+.body {
+  padding-block: var(--spacing-1) var(--spacing-2);
+}
+
+.panelFullScreen {
+  inset: 0;
+  height: 100dvh;
+  max-height: none;
+  border-radius: 0;
+  border-top: 0;
+  overflow: hidden;
+  padding-top: env(safe-area-inset-top);
+  padding-bottom: 0;
+}
+
+@media (min-width: 768px) {
+  .panelFullScreen {
+    max-width: none;
+  }
+}
+
+/* Right-edge panel: full height, fixed width; the body is the scroll container. */
+.panelSide {
+  inset: 0 0 0 auto;
+  width: var(--side-sheet-width);
+  max-width: 100vw;
+  height: 100dvh;
+  max-height: none;
+  margin-inline: 0;
+  overflow: hidden;
+  padding-top: env(safe-area-inset-top);
+  padding-bottom: 0;
+  border-top: 0;
+  border-left: 1px solid var(--color-border);
+  border-radius: 0;
+  transform: translateX(100%);
+}
+
+.panelSide.panelOpen {
+  transform: translateX(0);
+}
+
+.bodyFullScreen {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: var(--spacing-4);
+}
+
+.panelContentWidth .header,
+.panelContentWidth .bodyFullScreen {
+  padding-inline: max(var(--spacing-4), calc((100% - var(--sheet-content-max-width)) / 2));
+}
+
+.footer {
+  display: flex;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--spacing-3);
+  padding: var(--spacing-3) var(--spacing-4) max(env(safe-area-inset-bottom), var(--spacing-3));
+  background-color: var(--color-bg-primary);
+  border-top: 1px solid var(--color-border);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .backdrop,
+  .panel {
+    transition: none;
+  }
+}
+
+@media print {
+  .backdrop,
+  .panel {
+    display: none;
+  }
+}

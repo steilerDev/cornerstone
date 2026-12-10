@@ -12,19 +12,19 @@ test.describe('Deep Linking', () => {
   test('Direct URL for each route loads correct page', async ({ page }) => {
     // Given/When/Then: Navigate to each route and verify correct page heading
 
-    // Project Overview (/ redirects to /project/overview)
+    // Home (served at /)
     await page.goto(ROUTES.home);
-    await expect(page.getByRole('heading', { level: 1, name: 'Project' })).toBeVisible();
-    expect(page.url()).toContain('/project/overview');
+    await expect(page.getByRole('heading', { level: 1, name: 'Home', exact: true })).toBeVisible();
+    expect(new URL(page.url()).pathname).toBe('/');
 
     // Work Items
     await page.goto(ROUTES.workItems);
-    await expect(page.getByRole('heading', { level: 1, name: 'Project' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: 'Tasks' })).toBeVisible();
     expect(page.url()).toContain(ROUTES.workItems);
 
-    // Budget
+    // Money (Budget redirects to the Money overview)
     await page.goto(ROUTES.budget);
-    await expect(page.getByRole('heading', { level: 1, name: 'Budget' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: 'Money' })).toBeVisible();
     expect(page.url()).toContain(ROUTES.budget);
 
     // Schedule
@@ -34,17 +34,19 @@ test.describe('Deep Linking', () => {
 
     // Household Items
     await page.goto(ROUTES.householdItems);
-    await expect(page.getByRole('heading', { level: 1, name: 'Project' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: 'Purchases' })).toBeVisible();
     expect(page.url()).toContain(ROUTES.householdItems);
 
     // Profile
     await page.goto(ROUTES.profile);
-    await expect(page.getByRole('heading', { level: 1, name: 'Profile' })).toBeVisible();
+    await expect(
+      page.getByRole('heading', { level: 1, name: 'Account', exact: true }),
+    ).toBeVisible();
     expect(page.url()).toContain(ROUTES.profile);
 
-    // User Management
+    // Users
     await page.goto(ROUTES.userManagement);
-    await expect(page.getByRole('heading', { level: 1, name: 'User Management' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: 'Users', exact: true })).toBeVisible();
     expect(page.url()).toContain(ROUTES.userManagement);
   });
 

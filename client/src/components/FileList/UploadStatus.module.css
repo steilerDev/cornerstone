@@ -1,0 +1,143 @@
+.panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-3);
+  margin-bottom: var(--spacing-4);
+  padding: var(--spacing-4);
+  background-color: var(--color-bg-secondary);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-md);
+}
+
+.nameLine {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--spacing-1) var(--spacing-3);
+  margin: 0;
+  font-size: var(--font-size-sm);
+  color: var(--color-text-primary);
+}
+
+.name {
+  font-weight: var(--font-weight-medium);
+  overflow-wrap: anywhere;
+}
+
+.size {
+  color: var(--color-text-secondary);
+}
+
+.barRow {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-3);
+}
+
+.progress {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: var(--spacing-2);
+  appearance: none;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-full);
+  background-color: var(--color-bg-tertiary);
+  overflow: hidden;
+}
+
+.progress::-webkit-progress-bar {
+  background-color: var(--color-bg-tertiary);
+}
+
+.progress::-webkit-progress-value {
+  background-color: var(--color-primary);
+  border-radius: var(--radius-full);
+}
+
+.progress::-moz-progress-bar {
+  background-color: var(--color-primary);
+  border-radius: var(--radius-full);
+}
+
+/* Indeterminate (the server is checking): a sliding segment. */
+.progress:not([value]) {
+  background-image: linear-gradient(
+    90deg,
+    transparent 0%,
+    var(--color-primary) 30%,
+    var(--color-primary) 70%,
+    transparent 100%
+  );
+  background-size: 50% 100%;
+  background-repeat: no-repeat;
+  animation: slide 1.4s linear infinite;
+}
+
+.progress:not([value])::-webkit-progress-bar {
+  background-color: transparent;
+}
+
+@keyframes slide {
+  from {
+    background-position: -50% 0;
+  }
+
+  to {
+    background-position: 150% 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  /* Full and static: only the text carries the state. */
+  .progress:not([value]) {
+    animation: none;
+    background-image: none;
+    background-color: var(--color-primary);
+  }
+}
+
+.percent {
+  flex: 0 0 auto;
+  min-width: 3ch;
+  text-align: right;
+  font-size: var(--font-size-sm);
+  font-variant-numeric: tabular-nums;
+  color: var(--color-text-secondary);
+}
+
+.footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--spacing-3);
+}
+
+.checking {
+  margin: 0;
+  font-size: var(--font-size-sm);
+  color: var(--color-text-secondary);
+}
+
+.cancel {
+  composes: btnSecondaryCompact from '../../styles/shared.module.css';
+  margin-left: auto;
+}
+
+@media (max-width: 1023px) {
+  .cancel {
+    min-height: var(--touch-target-min);
+  }
+}
+
+@media (max-width: 479px) {
+  .footer {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .cancel {
+    width: 100%;
+    margin-left: 0;
+  }
+}

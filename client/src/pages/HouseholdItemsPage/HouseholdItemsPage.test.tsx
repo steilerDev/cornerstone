@@ -1,620 +1,553 @@
 /**
  * @jest-environment jsdom
  */
-/**
- * Component tests for HouseholdItemsPage.tsx
- */
-
 import { jest, describe, it, expect, beforeEach } from '@jest/globals';
-import { screen, waitFor, render, fireEvent } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
-import { ToastProvider } from '../../components/Toast/ToastContext.js';
-import type * as HouseholdItemsApiTypes from '../../lib/householdItemsApi.js';
-import type * as VendorsApiTypes from '../../lib/vendorsApi.js';
-import type * as HouseholdItemCategoriesApiTypes from '../../lib/householdItemCategoriesApi.js';
-import type * as UseAreasTypes from '../../hooks/useAreas.js';
-import type * as PreferencesApiTypes from '../../lib/preferencesApi.js';
-import type { HouseholdItemSummary } from '@cornerstone/shared';
-import { ApiClientError, NetworkError } from '../../lib/apiClient.js';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { HOUSEHOLD_ITEM_STATUSES } from '@cornerstone/shared';
-import enHouseholdItems from '../../i18n/en/householdItems.json';
-import enErrors from '../../i18n/en/errors.json';
-import enCommon from '../../i18n/en/common.json';
+import { ToastProvider } from '../../components/Toast/ToastContext.js';
+import { ShortcutRegistryProvider } from '../../hooks/shortcutRegistry.js';
+import { ApiClientError, NetworkError } from '../../lib/apiClient.js';
+import { notifyObjectCreated } from '../../lib/objectCreatedEvents.js';
+import { makeSearchCompanies } from '../../test/companySearchMock.js';
 import { findDuplicateTestIds } from '../../test/findDuplicateTestIds.js';
+import {
+  APPLIANCES,
+  FURNITURE,
+  makePurchaseResponse,
+  makePurchaseRow,
+} from '../../test/purchaseListFixtures.js';
+import enCommon from '../../i18n/en/common.json';
+import type * as HouseholdItemsApiTypes from '../../lib/householdItemsApi.js';
+import type * as CategoriesApiTypes from '../../lib/householdItemCategoriesApi.js';
+import type * as VendorsApiTypes from '../../lib/vendorsApi.js';
+import type * as DeleteImpactApiTypes from '../../lib/deleteImpactApi.js';
+import type * as PageModule from './HouseholdItemsPage.js';
 
-// ─── Mock modules BEFORE importing component ────────────────────────────────
-
-// Mock preferencesApi — DataTable calls useColumnPreferences -> usePreferences -> listPreferences
-const mockListPreferencesHI = jest
-  .fn<typeof PreferencesApiTypes.listPreferences>()
-  .mockResolvedValue([]);
-jest.unstable_mockModule('../../lib/preferencesApi.js', () => ({
-  listPreferences: mockListPreferencesHI,
-  upsertPreference: jest
-    .fn<typeof PreferencesApiTypes.upsertPreference>()
-    .mockResolvedValue({ key: '', value: '', updatedAt: '' }),
-  deletePreference: jest
-    .fn<typeof PreferencesApiTypes.deletePreference>()
-    .mockResolvedValue(undefined),
-}));
-
-const mockListHouseholdItems = jest.fn<typeof HouseholdItemsApiTypes.listHouseholdItems>();
-const mockDeleteHouseholdItem = jest.fn<typeof HouseholdItemsApiTypes.deleteHouseholdItem>();
+const mockListRows = jest.fn<typeof HouseholdItemsApiTypes.listHouseholdItemRows>();
+const mockDelete = jest.fn<typeof HouseholdItemsApiTypes.deleteHouseholdItem>();
+const mockFetchCategories = jest.fn<typeof CategoriesApiTypes.fetchHouseholdItemCategories>();
+const mockFetchVendors = jest.fn<typeof VendorsApiTypes.fetchVendors>();
+const mockFetchVendor = jest.fn<typeof VendorsApiTypes.fetchVendor>();
+const mockFetchDeleteImpact = jest.fn<typeof DeleteImpactApiTypes.fetchDeleteImpact>();
 
 jest.unstable_mockModule('../../lib/householdItemsApi.js', () => ({
-  listHouseholdItems: mockListHouseholdItems,
-  deleteHouseholdItem: mockDeleteHouseholdItem,
+  listHouseholdItemRows: mockListRows,
+  listHouseholdItems: jest.fn(),
   getHouseholdItem: jest.fn(),
   createHouseholdItem: jest.fn(),
   updateHouseholdItem: jest.fn(),
+  deleteHouseholdItem: mockDelete,
 }));
-
-const mockFetchVendors = jest.fn<typeof VendorsApiTypes.fetchVendors>();
-
+jest.unstable_mockModule('../../lib/householdItemCategoriesApi.js', () => ({
+  fetchHouseholdItemCategories: mockFetchCategories,
+}));
 jest.unstable_mockModule('../../lib/vendorsApi.js', () => ({
   fetchVendors: mockFetchVendors,
-  fetchVendor: jest.fn(),
+  searchCompanies: makeSearchCompanies(mockFetchVendors),
+  fetchVendor: mockFetchVendor,
   createVendor: jest.fn(),
   updateVendor: jest.fn(),
   deleteVendor: jest.fn(),
 }));
-
-const mockFetchHouseholdItemCategories =
-  jest.fn<typeof HouseholdItemCategoriesApiTypes.fetchHouseholdItemCategories>();
-
-jest.unstable_mockModule('../../lib/householdItemCategoriesApi.js', () => ({
-  fetchHouseholdItemCategories: mockFetchHouseholdItemCategories,
-  createHouseholdItemCategory: jest.fn(),
-  updateHouseholdItemCategory: jest.fn(),
-  deleteHouseholdItemCategory: jest.fn(),
+jest.unstable_mockModule('../../lib/deleteImpactApi.js', () => ({
+  fetchDeleteImpact: mockFetchDeleteImpact,
 }));
-
-const mockUseAreas = jest.fn<typeof UseAreasTypes.useAreas>();
-
 jest.unstable_mockModule('../../hooks/useAreas.js', () => ({
-  useAreas: mockUseAreas,
-}));
-
-// Mock useTableState — use a stable Map reference to prevent infinite useEffect re-renders.
-const stableFiltersHI = new Map();
-jest.unstable_mockModule('../../hooks/useTableState.js', () => ({
-  useTableState: () => ({
-    tableState: {
-      search: '',
-      filters: stableFiltersHI,
-      sortBy: null,
-      sortDir: null,
-      page: 1,
-      pageSize: 25,
-    },
-    searchInput: '',
-    setSearch: jest.fn(),
-    toApiParams: jest.fn(() => ({})),
-    setFilter: jest.fn(),
+  useAreas: () => ({
+    areas: [],
+    isLoading: false,
+    error: null,
+    refetch: jest.fn(),
+    createArea: jest.fn(),
+    updateArea: jest.fn(),
+    deleteArea: jest.fn(),
   }),
 }));
-
-// Mock formatters
-jest.unstable_mockModule('../../lib/formatters.js', () => ({
-  useFormatters: () => ({
-    formatDate: (d: string | null | undefined) => (d ? '01/01/2026' : '—'),
-    formatCurrency: (n: number) => `€${n.toFixed(2)}`,
-    formatPercent: (n: number) => `${n}%`,
-  }),
-  formatDate: (d: string | null | undefined) => (d ? '01/01/2026' : '—'),
-  formatCurrency: (n: number) => `€${n.toFixed(2)}`,
-  formatPercent: (n: number) => `${n}%`,
+jest.unstable_mockModule('../../contexts/LocaleContext.js', () => ({
+  useLocale: jest.fn(() => ({
+    locale: 'en' as const,
+    resolvedLocale: 'en' as const,
+    vatRate: 0.19,
+    currency: 'EUR',
+    setLocale: jest.fn(),
+    syncWithServer: jest.fn(),
+  })),
+  LocaleProvider: ({ children }: { children: React.ReactNode }) => children,
 }));
 
-// Mock categoryUtils
-jest.unstable_mockModule('../../lib/categoryUtils.js', () => ({
-  getCategoryDisplayName: (_t: unknown, name: string) => name,
-}));
+let HouseholdItemsPage: typeof PageModule.HouseholdItemsPage;
 
-// ─── Fixtures ──────────────────────────────────────────────────────────────
-
-const makeHouseholdItem = (
-  overrides: Partial<HouseholdItemSummary> = {},
-): HouseholdItemSummary => ({
-  id: 'hi-1',
-  name: 'Living Room Sofa',
-  description: null,
+const KITCHEN = {
+  id: 'area-kitchen',
+  name: 'Kitchen',
+  color: null,
+  ancestors: [{ id: 'area-gf', name: 'Ground Floor', color: null }],
+};
+const planned = (over = {}) =>
+  makePurchaseRow({ id: 'hi-sofa', name: 'Living room sofa', ...over });
+const SOFA = planned({
+  area: KITCHEN,
+  expectedCost: 1200,
+  targetDeliveryDate: '2026-05-01',
+  vendor: { id: 'v-1', name: 'Example Carpentry Co' } as never,
   category: 'hic-furniture',
-  status: 'planned',
-  vendor: null,
-  area: null,
-  quantity: 1,
-  orderDate: null,
-  actualDeliveryDate: null,
-  earliestDeliveryDate: null,
-  latestDeliveryDate: null,
-  targetDeliveryDate: null,
-  isLate: false,
-  url: null,
-  budgetLineCount: 0,
-  totalPlannedAmount: 1500,
-  budgetSummary: {
-    totalPlanned: 1500,
-    totalActual: 0,
-    subsidyReduction: 0,
-    netCost: 1500,
-  },
-  createdBy: null,
-  createdAt: '2026-01-01T00:00:00.000Z',
-  updatedAt: '2026-01-01T00:00:00.000Z',
-  ...overrides,
 });
-
-const makePagination = (overrides = {}) => ({
-  page: 1,
-  pageSize: 25,
-  totalItems: 0,
-  totalPages: 1,
-  ...overrides,
+const OVEN = makePurchaseRow({
+  id: 'hi-oven',
+  name: 'Built-in oven',
+  status: 'purchased',
+  category: 'hic-appliances',
+  expectedCost: 800,
 });
-
-const defaultListResponse = (items: HouseholdItemSummary[] = []) => ({
-  items,
-  pagination: makePagination({ totalItems: items.length }),
-  filterMeta: {},
+const LAMP = makePurchaseRow({
+  id: 'hi-lamp',
+  name: 'Hall lamp',
+  status: 'arrived',
+  actualDeliveryDate: '2026-04-02',
 });
+const ALL = [SOFA, OVEN, LAMP];
+const TOTALS = { expectedCost: 2000, invoiced: 450, paid: 300 };
 
-// ─── Component import (must be after mocks) ──────────────────────────────────
+function LocationProbe() {
+  const location = useLocation();
+  return <div data-testid="location">{location.pathname + location.search}</div>;
+}
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-let HouseholdItemsPage: any;
-
-// ─── Helpers ──────────────────────────────────────────────────────────────────
-
-function renderPage() {
+function renderPage(url = '/project/household-items') {
   return render(
     <ToastProvider>
-      <MemoryRouter initialEntries={['/project/household-items']}>
-        <HouseholdItemsPage />
-      </MemoryRouter>
+      <ShortcutRegistryProvider>
+        <MemoryRouter initialEntries={[url]}>
+          <Routes>
+            <Route path="/project/household-items" element={<HouseholdItemsPage />} />
+            <Route path="*" element={<div>Elsewhere</div>} />
+          </Routes>
+          <LocationProbe />
+        </MemoryRouter>
+      </ShortcutRegistryProvider>
     </ToastProvider>,
   );
 }
 
-// ─── Tests ────────────────────────────────────────────────────────────────────
+async function loaded() {
+  await waitFor(() => expect(screen.queryByLabelText('Loading the list')).not.toBeInTheDocument());
+}
 
-describe('HouseholdItemsPage', () => {
-  beforeEach(async () => {
-    if (!HouseholdItemsPage) {
-      const module = await import('./HouseholdItemsPage.js');
-      HouseholdItemsPage = module.HouseholdItemsPage;
+const heading = () => screen.getByRole('heading', { level: 1 });
+const location = () => screen.getByTestId('location').textContent;
+const footer = () => screen.queryByTestId('purchases-footer');
+
+beforeEach(async () => {
+  if (!HouseholdItemsPage) ({ HouseholdItemsPage } = await import('./HouseholdItemsPage.js'));
+  window.sessionStorage.clear();
+  window.localStorage.clear();
+  mockListRows.mockReset();
+  mockListRows.mockResolvedValue(makePurchaseResponse(ALL, { totals: TOTALS }));
+  mockDelete.mockReset();
+  mockFetchCategories.mockReset();
+  mockFetchCategories.mockResolvedValue({ categories: [FURNITURE, APPLIANCES] });
+  mockFetchVendors.mockReset();
+  mockFetchVendors.mockResolvedValue({
+    vendors: [],
+    pagination: { page: 1, pageSize: 50, totalItems: 0, totalPages: 0 },
+  });
+  mockFetchVendor.mockReset();
+  mockFetchVendor.mockRejectedValue(new ApiClientError(404, { code: 'NOT_FOUND', message: 'x' }));
+  mockFetchDeleteImpact.mockReset();
+  mockFetchDeleteImpact.mockResolvedValue({
+    entityType: 'household_item',
+    id: 'hi-1',
+    effects: [],
+  });
+});
+
+describe('states', () => {
+  it('shows the skeleton, then the rows', async () => {
+    renderPage();
+    expect(screen.getByLabelText('Loading the list')).toBeInTheDocument();
+    await loaded();
+    expect(screen.getByTestId('purchases-row-hi-oven')).toBeInTheDocument();
+  });
+
+  it('shows the load failure with Retry', async () => {
+    mockListRows.mockRejectedValueOnce(new Error('boom'));
+    renderPage();
+    expect(await screen.findByText('The purchases could not be loaded.')).toBeInTheDocument();
+    await userEvent.click(screen.getByTestId('purchases-retry'));
+    await loaded();
+    expect(screen.getByTestId('purchases-row-hi-sofa')).toBeInTheDocument();
+  });
+
+  it('shows the empty state and no footer', async () => {
+    mockListRows.mockResolvedValue(makePurchaseResponse([]));
+    renderPage();
+    expect(await screen.findByText('No purchases yet')).toBeInTheDocument();
+    expect(footer()).toBeNull();
+  });
+
+  it('shows the no-match state when a search finds nothing', async () => {
+    mockListRows.mockResolvedValue(makePurchaseResponse([], { scopeTotal: 3 }));
+    renderPage('/project/household-items?q=zzz');
+    expect(await screen.findByText('No purchases match.')).toBeInTheDocument();
+    expect(footer()).toBeNull();
+  });
+});
+
+describe('heading, chips and legacy URLs', () => {
+  it('always shows the purchase count', async () => {
+    renderPage();
+    await loaded();
+    expect(heading()).toHaveTextContent('Purchases (3)');
+  });
+
+  it('a search shows "(n of m)" with the scope total', async () => {
+    mockListRows.mockResolvedValue(makePurchaseResponse([SOFA], { scopeTotal: 9 }));
+    renderPage('/project/household-items?q=sofa');
+    await loaded();
+    expect(heading()).toHaveTextContent('Purchases (1 of 9)');
+  });
+
+  it('offers a chip per status and sends the chip, sort and filters of the URL', async () => {
+    renderPage(
+      '/project/household-items?status=arrived&sortBy=expected_cost&sortOrder=desc&category=hic-furniture',
+    );
+    await loaded();
+    for (const status of HOUSEHOLD_ITEM_STATUSES) {
+      expect(screen.getByTestId(`purchases-chip-${status}`)).toHaveTextContent(
+        enCommon.statusVocabulary.purchase[status],
+      );
     }
-    // Reset mocks to clear call history AND queued Once implementations from prior tests.
-    mockListHouseholdItems.mockReset();
-    mockDeleteHouseholdItem.mockReset();
-    mockFetchVendors.mockReset();
-    mockFetchHouseholdItemCategories.mockReset();
-    mockListPreferencesHI.mockReset();
-    mockListPreferencesHI.mockResolvedValue([]);
-    mockUseAreas.mockReturnValue({
-      areas: [],
-      isLoading: false,
-      error: null,
-      refetch: jest.fn(),
-      createArea: jest.fn<UseAreasTypes.UseAreasResult['createArea']>(),
-      updateArea: jest.fn<UseAreasTypes.UseAreasResult['updateArea']>(),
-      deleteArea: jest.fn<UseAreasTypes.UseAreasResult['deleteArea']>(),
-    });
-    mockListHouseholdItems.mockResolvedValue(defaultListResponse());
-    mockFetchVendors.mockResolvedValue({
-      vendors: [],
-      pagination: makePagination(),
-    });
-    mockFetchHouseholdItemCategories.mockResolvedValue({
-      categories: [],
-    });
-    mockDeleteHouseholdItem.mockResolvedValue(undefined);
-  });
-
-  describe('loading state', () => {
-    it('shows loading skeleton while household items are being fetched', () => {
-      mockListHouseholdItems.mockImplementationOnce(
-        () => new Promise((resolve) => setTimeout(() => resolve(defaultListResponse()), 200)),
-      );
-
-      renderPage();
-
-      expect(screen.getByRole('status')).toBeInTheDocument();
-    });
-
-    it('hides loading skeleton after household items load', async () => {
-      renderPage();
-
-      await waitFor(() => {
-        expect(screen.queryByRole('status')).not.toBeInTheDocument();
-      });
+    expect(mockListRows.mock.calls[0]![0]).toMatchObject({
+      status: 'arrived',
+      sortBy: 'expected_cost',
+      sortOrder: 'desc',
+      category: 'hic-furniture',
+      group: 'status',
+      page: 1,
+      pageSize: 100,
     });
   });
 
-  describe('data display', () => {
-    it('renders the "New Household Item" button', async () => {
-      renderPage();
+  it('absorbs an old ?page=2&pageSize=10 URL and a comma-separated status without an error', async () => {
+    renderPage('/project/household-items?page=2&pageSize=10&status=planned,arrived');
+    await loaded();
 
-      await waitFor(() => {
-        expect(screen.getByTestId('new-household-item-button')).toBeInTheDocument();
-      });
-    });
-
-    it('renders household item names as links when items are loaded', async () => {
-      const item = makeHouseholdItem({ name: 'Living Room Sofa', id: 'hi-1' });
-      mockListHouseholdItems.mockResolvedValueOnce(defaultListResponse([item]));
-
-      renderPage();
-
-      // DataTable renders both table rows and mobile cards — use getAllByText.
-      await waitFor(() => {
-        expect(screen.getAllByText('Living Room Sofa').length).toBeGreaterThan(0);
-      });
-    });
-
-    it('renders multiple household items', async () => {
-      const items = [
-        makeHouseholdItem({ id: 'hi-1', name: 'Living Room Sofa' }),
-        makeHouseholdItem({ id: 'hi-2', name: 'Dining Table' }),
-      ];
-      mockListHouseholdItems.mockResolvedValueOnce(defaultListResponse(items));
-
-      renderPage();
-
-      // DataTable renders both table rows and mobile cards — use getAllByText.
-      await waitFor(() => {
-        expect(screen.getAllByText('Living Room Sofa').length).toBeGreaterThan(0);
-        expect(screen.getAllByText('Dining Table').length).toBeGreaterThan(0);
-      });
-    });
-
-    it('status filter lists HOUSEHOLD_ITEM_STATUSES in order with translated labels', async () => {
-      renderPage();
-      fireEvent.click((await screen.findAllByRole('button', { name: /filter by status/i }))[0]!);
-      const dialog = await screen.findByRole('dialog', { name: /filter by status/i });
-      const rows = Array.from(dialog.querySelectorAll('label')).map((label) => [
-        label.querySelector('input')?.id,
-        label.querySelector('span')?.textContent,
-      ]);
-
-      expect(rows).toEqual(
-        HOUSEHOLD_ITEM_STATUSES.map((status) => [
-          `enum-${status}`,
-          enHouseholdItems.status[status],
-        ]),
-      );
-    });
-
-    it('calls listHouseholdItems on mount', async () => {
-      renderPage();
-
-      await waitFor(() => {
-        expect(mockListHouseholdItems).toHaveBeenCalled();
-      });
-    });
-
-    it('calls fetchVendors on mount to populate vendor filter options', async () => {
-      renderPage();
-
-      await waitFor(() => {
-        expect(mockFetchVendors).toHaveBeenCalledWith({ pageSize: 100 });
-      });
-    });
-
-    it('calls fetchHouseholdItemCategories on mount to populate category filter options', async () => {
-      renderPage();
-
-      await waitFor(() => {
-        expect(mockFetchHouseholdItemCategories).toHaveBeenCalled();
-      });
-    });
-
-    it('renders action menu button for each item', async () => {
-      const item = makeHouseholdItem({ id: 'hi-1', name: 'Living Room Sofa' });
-      mockListHouseholdItems.mockResolvedValueOnce(defaultListResponse([item]));
-
-      renderPage();
-
-      // DataTable renders actions in both table rows and mobile cards; the testids are disjoint
-      // (`-mobile-` infix via dataTableTestId), so getByTestId targets the table instance.
-      await waitFor(() => {
-        expect(screen.getByTestId('hi-menu-button-hi-1')).toBeInTheDocument();
-      });
-    });
+    expect(mockListRows.mock.calls[0]![0]).toMatchObject({ page: 1, pageSize: 100 });
+    expect(mockListRows.mock.calls[0]![0]).not.toHaveProperty('status');
+    expect(location()).not.toContain('page=');
+    expect(location()).not.toContain('status=');
+    expect(screen.getByTestId('purchases-row-hi-oven')).toBeInTheDocument();
   });
 
-  describe('error state', () => {
-    it('shows error message when listHouseholdItems fails with ApiClientError', async () => {
-      const error = new ApiClientError(500, {
-        code: 'INTERNAL_ERROR',
-        message: 'RAW-SERVER-SENTINEL',
-      });
-      mockListHouseholdItems.mockRejectedValueOnce(error);
+  it('a legacy comma-separated category is sent as its first id', async () => {
+    renderPage('/project/household-items?category=hic-appliances,hic-furniture');
+    await loaded();
 
-      renderPage();
+    expect(mockListRows.mock.calls[0]![0]).toMatchObject({ category: 'hic-appliances' });
+  });
+});
 
-      await waitFor(() => {
-        expect(screen.getByText(enErrors.INTERNAL_ERROR)).toBeInTheDocument();
-      });
-      expect(screen.queryByText(/RAW-SERVER-SENTINEL/)).toBeNull();
-    });
-
-    it('shows the network copy when listHouseholdItems fails with a NetworkError', async () => {
-      mockListHouseholdItems.mockRejectedValueOnce(
-        new NetworkError('RAW-LOCAL', new Error('cause')),
-      );
-
-      renderPage();
-
-      await waitFor(() => {
-        expect(screen.getByText(enCommon.requestErrors.network)).toBeInTheDocument();
-      });
-      expect(screen.queryByText(/RAW-LOCAL/)).toBeNull();
-    });
-
-    it('shows the generic load error (not the local text) for a plain Error', async () => {
-      mockListHouseholdItems.mockRejectedValueOnce(new Error('RAW-LOCAL'));
-
-      renderPage();
-
-      await waitFor(() => {
-        expect(screen.getByRole('alert')).toBeInTheDocument();
-      });
-      expect(screen.queryByText(/RAW-LOCAL/)).toBeNull();
-    });
-
-    it('does not crash when fetchVendors fails (graceful degradation)', async () => {
-      mockFetchVendors.mockRejectedValueOnce(new Error('Vendors failed to load'));
-
-      // Should not throw
-      renderPage();
-
-      await waitFor(() => {
-        // Page still renders; vendor filter options just won't be populated
-        expect(screen.getByTestId('new-household-item-button')).toBeInTheDocument();
-      });
-    });
+describe('groups', () => {
+  it('groups by status in status order with counts, and Delivered starts collapsed', async () => {
+    renderPage();
+    await loaded();
+    const toggles = screen
+      .getAllByTestId(/^purchases-group-toggle-(?!mobile)/)
+      .map((el) => el.getAttribute('data-testid'));
+    expect(toggles).toEqual([
+      'purchases-group-toggle-planned',
+      'purchases-group-toggle-purchased',
+      'purchases-group-toggle-arrived',
+    ]);
+    const planned = screen.getByTestId('purchases-group-toggle-planned');
+    expect(planned).toHaveTextContent('Planned');
+    expect(planned).toHaveTextContent('(1)');
+    expect(planned.querySelector('[class*="badge"]')).toBeNull();
+    const delivered = screen.getByTestId('purchases-group-toggle-arrived');
+    expect(delivered).toHaveTextContent('Delivered');
+    expect(delivered).toHaveAttribute('aria-expanded', 'false');
+    await userEvent.click(delivered);
+    expect(delivered).toHaveAttribute('aria-expanded', 'true');
   });
 
-  describe('action menu', () => {
-    it('shows view and delete options when action menu is opened', async () => {
-      const item = makeHouseholdItem({ id: 'hi-1', name: 'Living Room Sofa' });
-      mockListHouseholdItems.mockResolvedValueOnce(defaultListResponse([item]));
+  it('Delivered is open when it is the only group', async () => {
+    mockListRows.mockResolvedValue(makePurchaseResponse([LAMP]));
+    renderPage();
+    await loaded();
 
-      renderPage();
-
-      await waitFor(() => {
-        expect(screen.getByTestId('hi-menu-button-hi-1')).toBeInTheDocument();
-      });
-
-      fireEvent.click(screen.getByTestId('hi-menu-button-hi-1'));
-
-      expect(screen.getByTestId('hi-view-hi-1')).toBeInTheDocument();
-      expect(screen.getByTestId('hi-delete-hi-1')).toBeInTheDocument();
-    });
-
-    it('keeps every data-testid unique across the table and mobile cards, with a row menu open (#2069)', async () => {
-      mockListHouseholdItems.mockResolvedValueOnce(
-        defaultListResponse([
-          makeHouseholdItem({ id: 'hi-1', name: 'Living Room Sofa' }),
-          makeHouseholdItem({ id: 'hi-2', name: 'Dining Table' }),
-        ]),
-      );
-
-      const { container } = renderPage();
-
-      await waitFor(() => {
-        expect(screen.getByTestId('hi-menu-button-hi-1')).toBeInTheDocument();
-      });
-      expect(screen.getByTestId('hi-menu-button-mobile-hi-1')).toBeInTheDocument();
-
-      fireEvent.click(screen.getByTestId('hi-menu-button-hi-1'));
-
-      expect(screen.getByTestId('hi-view-hi-1')).toBeInTheDocument();
-      expect(findDuplicateTestIds(container)).toEqual([]);
-    });
-
-    it('opens delete confirmation modal when delete is clicked from menu', async () => {
-      const item = makeHouseholdItem({ id: 'hi-1', name: 'Living Room Sofa' });
-      mockListHouseholdItems.mockResolvedValueOnce(defaultListResponse([item]));
-
-      renderPage();
-
-      await waitFor(() => {
-        expect(screen.getByTestId('hi-menu-button-hi-1')).toBeInTheDocument();
-      });
-
-      fireEvent.click(screen.getByTestId('hi-menu-button-hi-1'));
-      fireEvent.click(screen.getByTestId('hi-delete-hi-1'));
-
-      await waitFor(() => {
-        // The delete modal renders the item name in bold
-        const boldItems = screen.getAllByText('Living Room Sofa');
-        expect(boldItems.length).toBeGreaterThan(0);
-      });
-    });
+    expect(screen.getByTestId('purchases-group-toggle-arrived')).toHaveAttribute(
+      'aria-expanded',
+      'true',
+    );
   });
 
-  describe('delete household item', () => {
-    it('calls deleteHouseholdItem API when deletion is confirmed', async () => {
-      const item = makeHouseholdItem({ id: 'hi-1', name: 'Living Room Sofa' });
-      mockListHouseholdItems.mockResolvedValueOnce(defaultListResponse([item]));
-      mockListHouseholdItems.mockResolvedValueOnce(defaultListResponse([]));
+  it('groups by area with No area last, and by company with No company last', async () => {
+    renderPage('/project/household-items?group=area');
+    await loaded();
+    const toggles = screen
+      .getAllByTestId(/^purchases-group-toggle-(?!mobile)/)
+      .map((el) => el.getAttribute('data-testid'));
+    expect(toggles).toEqual([
+      'purchases-group-toggle-area-kitchen',
+      'purchases-group-toggle-__none__',
+    ]);
+    expect(screen.getByTestId('purchases-group-toggle-area-kitchen')).toHaveTextContent(
+      'Ground Floor › Kitchen',
+    );
+  });
 
-      renderPage();
+  it('groups by company', async () => {
+    renderPage('/project/household-items?group=company');
+    await loaded();
 
-      await waitFor(() => {
-        expect(screen.getByTestId('hi-menu-button-hi-1')).toBeInTheDocument();
-      });
+    expect(screen.getByTestId('purchases-group-toggle-v-1')).toHaveTextContent(
+      'Example Carpentry Co',
+    );
+    expect(screen.getByTestId('purchases-group-toggle-__none__')).toHaveTextContent('No company');
+  });
+});
 
-      fireEvent.click(screen.getByTestId('hi-menu-button-hi-1'));
-      fireEvent.click(screen.getByTestId('hi-delete-hi-1'));
+describe('rows', () => {
+  it('shows the title link, area, company, delivery and expected cost', async () => {
+    renderPage();
+    await loaded();
+    const row = screen.getByTestId('purchases-row-hi-sofa');
 
-      await waitFor(() => {
-        const boldItems = screen.getAllByText('Living Room Sofa');
-        expect(boldItems.length).toBeGreaterThan(0);
-      });
+    expect(within(row).getByTestId('purchases-title-hi-sofa')).toHaveAttribute(
+      'href',
+      '/project/household-items/hi-sofa',
+    );
+    expect(within(row).getByTestId('purchases-area-hi-sofa')).toHaveTextContent(
+      'Ground Floor › Kitchen',
+    );
+    expect(within(row).getByTestId('purchases-company-hi-sofa')).toHaveTextContent(
+      'Example Carpentry Co',
+    );
+    expect(row).toHaveTextContent('€1,200.00');
+    expect(row).toHaveTextContent(/Target.*May 1, 2026/);
+  });
 
-      // Click the modal footer "Delete Item" button (more specific than menu's "Delete" button).
-      // The menu may still be open so we need to distinguish the modal footer button.
-      const buttons = screen.getAllByRole('button');
-      const confirmBtn = buttons.find(
-        (btn) =>
-          btn.textContent?.toLowerCase().includes('delete item') &&
-          !btn.textContent?.toLowerCase().includes('cancel'),
+  it('has no duplicate test ids with the menus open', async () => {
+    const { container } = renderPage();
+    await loaded();
+    await userEvent.click(screen.getByTestId('purchases-row-menu-hi-oven'));
+    expect(findDuplicateTestIds(container)).toEqual([]);
+  });
+
+  // D-08 (#2195): the status badge carries the shared Badge class for its status, never a dead
+  // badge-<status> class, and the canonical purchase word.
+  it.each(HOUSEHOLD_ITEM_STATUSES)(
+    'renders the %s status badge with the shared Badge class and canonical word (D-08)',
+    async (status) => {
+      mockListRows.mockResolvedValueOnce(
+        makePurchaseResponse([makePurchaseRow({ id: 'hi-1', name: 'Sample Sofa', status })]),
       );
-      if (confirmBtn) {
-        fireEvent.click(confirmBtn);
-      }
+      renderPage();
+      await loaded();
+      const badge = screen.getByTestId('purchases-status-hi-1');
 
-      await waitFor(() => {
-        expect(mockDeleteHouseholdItem).toHaveBeenCalledWith('hi-1');
-      });
-    });
+      expect(badge).toHaveTextContent(enCommon.statusVocabulary.purchase[status]);
+      expect(badge.className).toContain(status);
+      expect(badge.className).not.toContain('badge-');
+    },
+  );
+});
 
-    it.each([
-      [
-        'NetworkError',
-        () => new NetworkError('RAW-LOCAL', new Error('cause')),
-        enCommon.requestErrors.network,
-      ],
-      [
-        'plain Error',
-        () => new Error('RAW-LOCAL'),
-        'Failed to delete household item. Please try again.',
-      ],
-    ])(
-      'shows the translated copy when deleteHouseholdItem fails with a %s',
-      async (_n, make, expected) => {
-        const item = makeHouseholdItem({ id: 'hi-1', name: 'Living Room Sofa' });
-        mockListHouseholdItems.mockResolvedValueOnce(defaultListResponse([item]));
-        mockDeleteHouseholdItem.mockRejectedValueOnce(make());
+describe('totals footer', () => {
+  it('shows Expected cost, Invoiced and Paid from the server totals', async () => {
+    renderPage();
+    await loaded();
 
-        renderPage();
+    expect(footer()).toHaveAttribute('aria-label', 'Totals');
+    expect(screen.getByTestId('purchases-footer-expected')).toHaveTextContent('€2,000.00');
+    expect(screen.getByTestId('purchases-footer-invoiced')).toHaveTextContent('€450.00');
+    expect(screen.getByTestId('purchases-footer-paid')).toHaveTextContent('€300.00');
+    expect(footer()).toHaveTextContent('Expected cost');
+  });
 
-        await waitFor(() => {
-          expect(screen.getByTestId('hi-menu-button-hi-1')).toBeInTheDocument();
-        });
+  it('says "Totals (filtered)" when a search narrows the list', async () => {
+    renderPage('/project/household-items?q=sofa');
+    await loaded();
 
-        fireEvent.click(screen.getByTestId('hi-menu-button-hi-1'));
-        fireEvent.click(screen.getByTestId('hi-delete-hi-1'));
+    expect(footer()).toHaveAttribute('aria-label', 'Totals (filtered)');
+  });
 
-        const confirmBtn = await waitFor(() => {
-          const btn = screen
-            .getAllByRole('button')
-            .find((b) => b.textContent?.toLowerCase().includes('delete item'));
-          expect(btn).toBeDefined();
-          return btn!;
-        });
-        fireEvent.click(confirmBtn);
+  it('says "Totals (filtered)" when a status chip narrows the list', async () => {
+    renderPage('/project/household-items?status=arrived');
+    await loaded();
 
-        await waitFor(() => {
-          expect(screen.getByRole('alert')).toHaveTextContent(expected);
-        });
-        expect(screen.queryByText(/RAW-LOCAL/)).toBeNull();
-      },
+    expect(footer()).toHaveAttribute('aria-label', 'Totals (filtered)');
+  });
+
+  it('says "Totals (filtered)" when a filter is active', async () => {
+    renderPage('/project/household-items?category=hic-furniture');
+    await loaded();
+
+    expect(footer()).toHaveAttribute('aria-label', 'Totals (filtered)');
+  });
+
+  it('has no figure markers on the footer numbers', async () => {
+    renderPage();
+    await loaded();
+
+    expect(footer()!.querySelector('[data-figure]')).toBeNull();
+  });
+});
+
+describe('delete', () => {
+  async function openDelete(id = 'hi-oven') {
+    await userEvent.click(screen.getByTestId(`purchases-row-menu-${id}`));
+    await userEvent.click(await screen.findByTestId(`purchases-delete-${id}`));
+    return screen.findByRole('alertdialog');
+  }
+
+  it('confirms, deletes, refreshes the list and the footer, and puts focus on the heading', async () => {
+    mockDelete.mockResolvedValue(undefined as never);
+    renderPage();
+    await loaded();
+    const dialog = await openDelete();
+    expect(dialog).toHaveTextContent('Built-in oven');
+    mockListRows.mockResolvedValue(
+      makePurchaseResponse([SOFA, LAMP], { totals: { expectedCost: 1200, invoiced: 0, paid: 0 } }),
     );
 
-    it('shows API error when deleteHouseholdItem fails', async () => {
-      const item = makeHouseholdItem({ id: 'hi-1', name: 'Living Room Sofa' });
-      mockListHouseholdItems.mockResolvedValueOnce(defaultListResponse([item]));
-      const error = new ApiClientError(409, {
-        code: 'CONFLICT',
-        message: 'RAW-SERVER-SENTINEL',
-      });
-      mockDeleteHouseholdItem.mockRejectedValueOnce(error);
+    await userEvent.click(within(dialog).getByRole('button', { name: /^delete$/i }));
 
-      renderPage();
-
-      await waitFor(() => {
-        expect(screen.getByTestId('hi-menu-button-hi-1')).toBeInTheDocument();
-      });
-
-      fireEvent.click(screen.getByTestId('hi-menu-button-hi-1'));
-      fireEvent.click(screen.getByTestId('hi-delete-hi-1'));
-
-      await waitFor(() => {
-        const boldItems = screen.getAllByText('Living Room Sofa');
-        expect(boldItems.length).toBeGreaterThan(0);
-      });
-
-      const buttons = screen.getAllByRole('button');
-      const confirmBtn = buttons.find(
-        (btn) =>
-          btn.textContent?.toLowerCase().includes('delete item') &&
-          !btn.textContent?.toLowerCase().includes('cancel'),
-      );
-      if (confirmBtn) {
-        fireEvent.click(confirmBtn);
-      }
-
-      await waitFor(() => {
-        expect(screen.getByRole('alert')).toBeInTheDocument();
-        expect(screen.getByText(enErrors.CONFLICT)).toBeInTheDocument();
-        expect(screen.queryByText(/RAW-SERVER-SENTINEL/)).toBeNull();
-      });
-    });
-
-    it('closes delete modal when cancel is clicked', async () => {
-      const item = makeHouseholdItem({ id: 'hi-1', name: 'Living Room Sofa' });
-      mockListHouseholdItems.mockResolvedValueOnce(defaultListResponse([item]));
-
-      renderPage();
-
-      await waitFor(() => {
-        expect(screen.getByTestId('hi-menu-button-hi-1')).toBeInTheDocument();
-      });
-
-      fireEvent.click(screen.getByTestId('hi-menu-button-hi-1'));
-      fireEvent.click(screen.getByTestId('hi-delete-hi-1'));
-
-      await waitFor(() => {
-        // Modal is open
-        const boldItems = screen.getAllByText('Living Room Sofa');
-        expect(boldItems.length).toBeGreaterThan(0);
-      });
-
-      const cancelBtn = screen
-        .getAllByRole('button')
-        .find((btn) => btn.textContent?.toLowerCase() === 'cancel');
-      expect(cancelBtn).toBeDefined();
-      fireEvent.click(cancelBtn!);
-
-      // Delete API should NOT have been called
-      expect(mockDeleteHouseholdItem).not.toHaveBeenCalled();
-    });
+    await waitFor(() => expect(screen.queryByTestId('purchases-row-hi-oven')).toBeNull());
+    expect(mockDelete).toHaveBeenCalledWith('hi-oven');
+    expect(screen.getByTestId('purchases-footer-expected')).toHaveTextContent('€1,200.00');
+    await waitFor(() => expect(heading()).toHaveFocus());
   });
 
-  describe('areas integration', () => {
-    it('uses areas from useAreas hook for filter options', async () => {
-      const areas = [
-        {
-          id: 'area-1',
-          name: 'Living Room',
-          parentId: null,
-          color: null,
-          description: null,
-          sortOrder: 0,
-          createdAt: '2026-01-01T00:00:00.000Z',
-          updatedAt: '2026-01-01T00:00:00.000Z',
-        },
-      ];
-      mockUseAreas.mockReturnValueOnce({
-        areas,
-        isLoading: false,
-        error: null,
-        refetch: jest.fn(),
-        createArea: jest.fn<UseAreasTypes.UseAreasResult['createArea']>(),
-        updateArea: jest.fn<UseAreasTypes.UseAreasResult['updateArea']>(),
-        deleteArea: jest.fn<UseAreasTypes.UseAreasResult['deleteArea']>(),
-      });
-
-      renderPage();
-
-      // The hook should be called
-      await waitFor(() => {
-        expect(mockUseAreas).toHaveBeenCalled();
-      });
+  // AC1 (#2257): "Delete <name>?" plus the server counts, identical to the Purchase page dialog.
+  it('titles the dialog "Delete <name>?" and lists the server counts for that purchase', async () => {
+    mockFetchDeleteImpact.mockResolvedValue({
+      entityType: 'household_item',
+      id: 'hi-oven',
+      effects: [
+        { kind: 'costLines', count: 1 },
+        { kind: 'photos', count: 0 },
+      ],
     });
+    renderPage();
+    await loaded();
+    await openDelete();
+
+    expect(
+      await screen.findByRole('alertdialog', { name: 'Delete Built-in oven?' }),
+    ).toBeInTheDocument();
+    expect(mockFetchDeleteImpact).toHaveBeenCalledWith('household_item', 'hi-oven');
+    const items = await screen.findByTestId('purchase-list-delete-consequences');
+    expect(
+      within(items)
+        .getAllByRole('listitem')
+        .map((li) => li.textContent),
+    ).toEqual(['Cost lines deleted with it: 1']);
+  });
+
+  it('names an unnamed purchase "Untitled purchase", as the Purchase page does', async () => {
+    mockListRows.mockResolvedValue(makePurchaseResponse([{ ...OVEN, name: '  ' }]));
+    renderPage();
+    await loaded();
+    await openDelete();
+
+    expect(
+      await screen.findByRole('alertdialog', { name: 'Delete Untitled purchase?' }),
+    ).toBeInTheDocument();
+  });
+
+  it('keeps the dialog in its blocked state on a 409', async () => {
+    mockDelete.mockRejectedValue(new ApiClientError(409, { code: 'CONFLICT', message: 'x' }));
+    renderPage();
+    await loaded();
+    const dialog = await openDelete();
+
+    await userEvent.click(within(dialog).getByRole('button', { name: /^delete$/i }));
+
+    await waitFor(() => expect(within(dialog).getByRole('alert')).toBeInTheDocument());
+    expect(screen.getByTestId('purchases-row-hi-oven')).toBeInTheDocument();
+  });
+
+  it('shows a network error in the dialog and keeps it open', async () => {
+    mockDelete.mockRejectedValue(new NetworkError('offline', null));
+    renderPage();
+    await loaded();
+    const dialog = await openDelete();
+
+    await userEvent.click(within(dialog).getByRole('button', { name: /^delete$/i }));
+
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+      "Can't reach the server. Check your connection and try again.",
+    );
+  });
+
+  it('cancel closes the dialog without deleting and puts focus on the heading', async () => {
+    renderPage();
+    await loaded();
+    const dialog = await openDelete();
+
+    await userEvent.click(within(dialog).getByRole('button', { name: /cancel/i }));
+
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    expect(mockDelete).not.toHaveBeenCalled();
+    await waitFor(() => expect(heading()).toHaveFocus());
+  });
+
+  it('cancel is ignored while the delete is running', async () => {
+    let finish: () => void = () => undefined;
+    mockDelete.mockReturnValue(new Promise<void>((resolve) => (finish = resolve)));
+    renderPage();
+    await loaded();
+    const dialog = await openDelete();
+
+    await userEvent.click(within(dialog).getByRole('button', { name: /^delete$|deleting/i }));
+    fireEvent.keyDown(dialog, { key: 'Escape' });
+
+    expect(screen.getByRole('alertdialog')).toBeInTheDocument();
+    await act(async () => finish());
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+  });
+});
+
+describe('shortcut and create', () => {
+  it('the New purchase button opens the create dialog route', async () => {
+    renderPage();
+    await loaded();
+    await userEvent.click(screen.getByTestId('new-household-item-button'));
+    expect(location()).toContain('/project/household-items/new');
+  });
+
+  it('the n shortcut does the same', async () => {
+    renderPage();
+    await loaded();
+    await userEvent.keyboard('n');
+    expect(location()).toContain('/project/household-items/new');
+  });
+
+  it('reloads when a purchase is created elsewhere', async () => {
+    renderPage();
+    await loaded();
+    mockListRows.mockClear();
+    act(() => notifyObjectCreated('purchase'));
+    await waitFor(() => expect(mockListRows).toHaveBeenCalled());
+  });
+});
+
+describe('filters', () => {
+  it('opens the Filters panel with Category, Area, Company, the date ranges and the amounts', async () => {
+    renderPage();
+    await loaded();
+    fireEvent.click(screen.getByTestId('purchases-filters-button'));
+
+    expect(await screen.findByTestId('purchases-filter-category')).toBeInTheDocument();
+    expect(screen.getByTestId('purchases-filter-targetDelivery-from')).toBeInTheDocument();
+    expect(screen.getByTestId('purchases-filter-actualDelivery-from')).toBeInTheDocument();
+    expect(screen.getByTestId('purchases-filter-plannedCost-min')).toBeInTheDocument();
+    expect(screen.getByTestId('purchases-filter-actualCost-min')).toBeInTheDocument();
+    expect(screen.getByTestId('purchases-filter-grants-min')).toBeInTheDocument();
+    expect(screen.getByTestId('purchases-filter-afterGrants-min')).toBeInTheDocument();
+    expect(screen.getByTestId('purchases-filter-budgetLines-min')).toBeInTheDocument();
   });
 });

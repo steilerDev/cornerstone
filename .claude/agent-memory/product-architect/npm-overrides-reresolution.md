@@ -28,6 +28,15 @@ unscoped key (`"js-yaml"`) got rewritten.
 - An override pin swap can collapse a whole subtree: webpack-dev-server 6→5.2.6 swapped express 5→4
   and ~100 lockfile nodes. Summarize by diffing the `packages` maps (added/removed/changed), not by
   line count.
+- An unscoped exact pin (`"joi@>=17.0.0 <17.13.8": "17.13.8"`, `"serialize-javascript": "7.0.5"`) becomes the
+  blocker when a new advisory lands above it: the override itself holds the vulnerable version. When the
+  full `npm audit` shows a package that is also an override key, fix the pin, not the parent (2026-11-30).
+- A full-audit residual documented in CLAUDE.md can vanish or be replaced by new rows (braces GHSA-vfj7 was
+  withdrawn 2026-10-23; check `withdrawn_at` in `gh api /advisories/<GHSA>`). Never
+  assume "remaining rows = the documented residual"; list root advisories via `npm audit --json`
+  (`via` entries that are objects) and compare.
+- An override range that crosses a major (`undici@>=6.0.0 <7.29.1 → 7.29.1`) silently forces 6.x
+  consumers (`@actions/http-client ^6`) onto 7.x. Scope each override to one major.
 
 **Why:** a spec's "run npm install and verify" step passes its own exit code while leaving the
 vulnerable versions installed. Only the `npm ls` invalid-edge sweep exposes it.

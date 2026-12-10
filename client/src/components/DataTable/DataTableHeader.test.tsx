@@ -1,8 +1,9 @@
 import { describe, it, expect, jest } from '@jest/globals';
-import { render, screen } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ColumnDef, TableState } from './DataTable.js';
 import { DataTableHeader } from './DataTableHeader.js';
+import { LocaleProvider } from '../../contexts/LocaleContext.js';
 
 interface TestItem {
   id: string;
@@ -115,13 +116,111 @@ describe('DataTableHeader', () => {
     });
   });
 
+  describe('sort key, class and filter-key fallbacks (whole-file coverage, #2244)', () => {
+    const custom: ColumnDef<TestItem>[] = [
+      {
+        key: 'title',
+        label: 'Title',
+        sortable: true,
+        sortKey: 'title_text',
+        headerClassName: 'hostHeader',
+        render: (item) => item.title,
+      },
+      {
+        key: 'amount',
+        label: 'Amount',
+        filterable: true,
+        filterType: 'string',
+        getValue: (item) => item.amount,
+        render: (item) => item.amount,
+      },
+    ];
+    const keys = new Set(['title', 'amount']);
+
+    it('matches the sorted column by its sortKey for the arrow and aria-sort', () => {
+      const { container } = renderHeader({
+        columns: custom,
+        visibleColumns: keys,
+        tableState: makeTableState({ sortBy: 'title_text', sortDir: 'asc' }),
+      });
+
+      const th = container.querySelectorAll('th')[0]!;
+      expect(th).toHaveAttribute('aria-sort', 'ascending');
+      expect(screen.getByText(/Title.*↑/)).toBeInTheDocument();
+    });
+
+    it('does not mark a column sorted when only its key (not its sortKey) matches', () => {
+      const { container } = renderHeader({
+        columns: custom,
+        visibleColumns: keys,
+        tableState: makeTableState({ sortBy: 'title', sortDir: 'asc' }),
+      });
+
+      expect(container.querySelectorAll('th')[0]).toHaveAttribute('aria-sort', 'none');
+    });
+
+    it('reports none and no arrow for a sorted column without a direction', () => {
+      const { container } = renderHeader({
+        tableState: makeTableState({ sortBy: 'title', sortDir: null }),
+      });
+
+      expect(container.querySelectorAll('th')[0]).toHaveAttribute('aria-sort', 'none');
+      expect(screen.queryByText(/[↑↓]/)).toBeNull();
+    });
+
+    it('appends the host header class to the th', () => {
+      const { container } = renderHeader({ columns: custom, visibleColumns: keys });
+
+      expect(container.querySelectorAll('th')[0]).toHaveClass('hostHeader');
+    });
+
+    it('opens the popover for a getValue column and applies the filter under the column key', async () => {
+      const user = userEvent.setup();
+      const onFilter = jest.fn();
+      renderHeader({
+        columns: custom,
+        visibleColumns: keys,
+        onFilter,
+        tableState: makeTableState({ filters: new Map([['amount', { value: '5' }]]) }),
+      });
+
+      await user.click(screen.getByRole('button', { name: /filter by amount/i }));
+
+      const dialog = await screen.findByRole('dialog');
+      expect(within(dialog).getByDisplayValue('5')).toBeInTheDocument();
+    });
+
+    it('opens an empty popover for a getValue column with no active filter', async () => {
+      const user = userEvent.setup();
+      renderHeader({ columns: custom, visibleColumns: keys });
+
+      await user.click(screen.getByRole('button', { name: /filter by amount/i }));
+
+      expect(within(await screen.findByRole('dialog')).getByRole('textbox')).toHaveValue('');
+    });
+
+    it('offers a filter button for a getValue column without a filterParamKey, keyed by the column key', () => {
+      renderHeader({
+        columns: custom,
+        visibleColumns: keys,
+        tableState: makeTableState({ filters: new Map([['amount', { value: '5' }]]) }),
+      });
+
+      const button = screen.getByRole('button', { name: /filter by amount/i });
+      expect(button.className).toContain('tableHeaderFilterButtonActive');
+    });
+  });
+
   describe('sort aria-sort attributes', () => {
-    it('has aria-sort="none" on all columns when no sort is active', () => {
+    it('has aria-sort="none" on sortable columns and no aria-sort on the non-sortable one when no sort is active', () => {
       const { container } = renderHeader();
       const headers = container.querySelectorAll('th');
-      headers.forEach((th) => {
-        expect(th).toHaveAttribute('aria-sort', 'none');
+      // 'id' (index 2) is not sortable: a state it cannot be in must not be announced.
+      headers.forEach((th, index) => {
+        if (index === 2) expect(th).not.toHaveAttribute('aria-sort');
+        else expect(th).toHaveAttribute('aria-sort', 'none');
       });
+      expect(headers[2]!).toHaveTextContent('ID');
     });
 
     it('has aria-sort="ascending" on the sorted column when sortDir is "asc"', () => {
@@ -230,22 +329,20 @@ describe('DataTableHeader', () => {
       // Before click: no dialog
       expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
 
-      // Click to open — note: getBoundingClientRect returns zeros in jsdom
-      // so we need a mock
-      jest.spyOn(filterBtn, 'getBoundingClientRect').mockReturnValue({
-        bottom: 40,
-        top: 20,
-        left: 100,
-        right: 200,
-        width: 100,
-        height: 20,
-        x: 100,
-        y: 20,
-        toJSON: () => ({}),
-      } as DOMRect);
-
       await user.click(filterBtn);
       expect(screen.getByRole('dialog')).toBeInTheDocument();
+    });
+
+    it('a second click on the filter button closes the open popover (toggle)', async () => {
+      const user = userEvent.setup();
+      renderHeader();
+      const button = screen.getByRole('button', { name: /filter by title/i });
+
+      await user.click(button);
+      expect(await screen.findByRole('dialog')).toBeInTheDocument();
+      await user.click(button);
+
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     });
 
     it('filter button has active class when filter is active for that column', () => {
@@ -257,6 +354,132 @@ describe('DataTableHeader', () => {
       const filterBtn = screen.getByRole('button', { name: /filter by title/i });
       // The class name uses CSS modules (identity-obj-proxy returns class name as-is)
       expect(filterBtn.className).toContain('tableHeaderFilterButtonActive');
+    });
+  });
+
+  describe('filter panel as an anchored panel (#2257)', () => {
+    const TWO_FILTERABLE: ColumnDef<TestItem>[] = [
+      { ...DEFAULT_COLUMNS[0]!, sortable: true },
+      {
+        key: 'amount',
+        label: 'Amount',
+        sortable: true,
+        filterable: true,
+        filterType: 'string',
+        filterParamKey: 'amount',
+        render: (item) => item.amount,
+      },
+    ];
+    const open = (name: RegExp = /filter by title/i) =>
+      userEvent.click(screen.getByRole('button', { name }));
+
+    it('opens as a role="dialog" panel portaled to the body, outside the table', async () => {
+      const { container } = renderHeader();
+      await open();
+      const dialog = screen.getByRole('dialog', { name: /filter by title/i });
+      expect(dialog).toHaveAttribute('data-anchored-panel');
+      expect(dialog).toHaveAttribute('data-testid', 'data-table-filter-panel-title');
+      expect(container.contains(dialog)).toBe(false);
+    });
+
+    it('carries no inline z-index of its own', async () => {
+      renderHeader();
+      await open();
+      expect(screen.getByRole('dialog').style.zIndex).toBe('');
+    });
+
+    it('exposes the open state on the trigger with aria-expanded and aria-controls', async () => {
+      renderHeader();
+      const trigger = screen.getByRole('button', { name: /filter by title/i });
+      expect(trigger).toHaveAttribute('aria-expanded', 'false');
+      expect(trigger).toHaveAttribute('aria-haspopup', 'dialog');
+      await open();
+      expect(trigger).toHaveAttribute('aria-expanded', 'true');
+      expect(screen.getByRole('dialog').id).toBe(trigger.getAttribute('aria-controls'));
+    });
+
+    it('Escape closes the panel and focuses the trigger', async () => {
+      renderHeader();
+      await open();
+      await userEvent.keyboard('{Escape}');
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(screen.getByRole('button', { name: /filter by title/i })).toHaveFocus();
+    });
+
+    it('an outside press closes the panel', async () => {
+      renderHeader();
+      await open();
+      fireEvent.mouseDown(document.body);
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(screen.getByRole('button', { name: /filter by title/i })).toHaveAttribute(
+        'aria-expanded',
+        'false',
+      );
+    });
+
+    it('a press inside a SearchPicker dropdown does not close the panel', async () => {
+      renderHeader();
+      await open();
+      const dropdown = document.createElement('div');
+      dropdown.setAttribute('data-search-picker-dropdown', '');
+      const option = document.createElement('button');
+      dropdown.appendChild(option);
+      document.body.appendChild(dropdown);
+      fireEvent.mouseDown(option);
+      expect(screen.getByRole('dialog')).toBeInTheDocument();
+      dropdown.remove();
+    });
+
+    it('a click inside the panel does not sort the column', async () => {
+      const onSort = jest.fn();
+      renderHeader({ onSort });
+      await open();
+      await userEvent.click(screen.getByRole('textbox'));
+      fireEvent.mouseDown(screen.getByRole('textbox'));
+      expect(onSort).not.toHaveBeenCalled();
+      expect(screen.getByRole('dialog')).toBeInTheDocument();
+    });
+
+    it('applies typing inside the panel through onFilter', async () => {
+      const onFilter = jest.fn();
+      renderHeader({ onFilter });
+      await open();
+      fireEvent.change(screen.getByRole('textbox'), { target: { value: 'roof' } });
+      expect(onFilter).toHaveBeenCalledWith('title', 'roof');
+    });
+
+    it('switching columns closes the open panel and opens the other one', async () => {
+      renderHeader({
+        columns: TWO_FILTERABLE,
+        visibleColumns: new Set(['title', 'amount']),
+      });
+      await open(/filter by title/i);
+      expect(screen.getByRole('dialog', { name: /filter by title/i })).toBeInTheDocument();
+
+      await open(/filter by amount/i);
+
+      expect(screen.queryByRole('dialog', { name: /filter by title/i })).toBeNull();
+      expect(screen.getByRole('dialog', { name: /filter by amount/i })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /filter by amount/i })).toHaveAttribute(
+        'aria-expanded',
+        'true',
+      );
+      expect(screen.getByRole('button', { name: /filter by title/i })).toHaveAttribute(
+        'aria-expanded',
+        'false',
+      );
+    });
+
+    it('Escape after switching columns focuses the newly opened column trigger', async () => {
+      renderHeader({
+        columns: TWO_FILTERABLE,
+        visibleColumns: new Set(['title', 'amount']),
+      });
+      await open(/filter by title/i);
+      await open(/filter by amount/i);
+      await userEvent.keyboard('{Escape}');
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(screen.getByRole('button', { name: /filter by amount/i })).toHaveFocus();
     });
   });
 
@@ -404,5 +627,180 @@ describe('DataTableHeader', () => {
       const btn = screen.getByRole('button', { name: /filter by title/i });
       expect(btn).not.toBeDisabled();
     });
+  });
+
+  describe('entity filter popover (server-searching picker)', () => {
+    const ENTITY_COLUMNS: ColumnDef<TestItem>[] = [
+      {
+        key: 'title',
+        label: 'Company',
+        filterable: true,
+        filterType: 'entity',
+        filterParamKey: 'vendorId',
+        entitySearchFn: async () => [{ id: 'v-1', name: 'Acme Roofing' }],
+        entityRenderItem: (item) => ({
+          id: (item as { id: string }).id,
+          label: (item as { name: string }).name,
+        }),
+        entitySelectedLabel: undefined,
+        render: (item) => item.title,
+      },
+    ];
+
+    async function openEntityFilter(onFilter = jest.fn()) {
+      const user = userEvent.setup();
+      renderHeader({
+        columns: ENTITY_COLUMNS,
+        visibleColumns: new Set(['title']),
+        onFilter,
+      });
+      const filterBtn = screen.getByRole('button', { name: /filter by company/i });
+      await user.click(filterBtn);
+      return { user, filterBtn, onFilter };
+    }
+
+    it('keeps the popover open when an option of the picker dropdown is clicked', async () => {
+      const { user, onFilter } = await openEntityFilter();
+
+      await user.click(within(screen.getByRole('dialog')).getByRole('textbox'));
+      await user.click(await screen.findByRole('option', { name: 'Acme Roofing' }));
+
+      expect(onFilter).toHaveBeenCalledWith('vendorId', 'v-1');
+      expect(screen.getByRole('dialog')).toBeInTheDocument();
+    });
+
+    it('closes the popover on a mousedown outside it and outside the picker dropdown', async () => {
+      const { user } = await openEntityFilter();
+      await user.click(within(screen.getByRole('dialog')).getByRole('textbox'));
+      await screen.findByRole('option', { name: 'Acme Roofing' });
+
+      await user.click(document.body);
+
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    });
+
+    it('Escape inside the popover closes it and focuses the column filter button', async () => {
+      const { user, filterBtn } = await openEntityFilter();
+      const input = within(screen.getByRole('dialog')).getByRole('textbox');
+      await user.click(input);
+      expect(document.activeElement).toBe(input);
+
+      // The first Escape closes the picker's own dropdown, the second closes the popover
+      fireEvent.keyDown(input, { key: 'Escape' });
+      expect(screen.getByRole('dialog')).toBeInTheDocument();
+      fireEvent.keyDown(input, { key: 'Escape' });
+
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      expect(document.activeElement).toBe(filterBtn);
+    });
+
+    it('Escape from an option of the open dropdown also returns focus to the filter button', async () => {
+      const { user, filterBtn } = await openEntityFilter();
+      await user.click(within(screen.getByRole('dialog')).getByRole('textbox'));
+      await screen.findByRole('option', { name: 'Acme Roofing' });
+
+      await user.keyboard('{ArrowDown}');
+      expect(document.activeElement).toBe(screen.getByRole('option', { name: 'Acme Roofing' }));
+      // The first Escape closes the dropdown and returns focus to the input, the second closes
+      // the popover
+      await user.keyboard('{Escape}');
+      expect(screen.getByRole('dialog')).toBeInTheDocument();
+      await user.keyboard('{Escape}');
+
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      expect(document.activeElement).not.toBe(document.body);
+      expect(document.activeElement).toBe(filterBtn);
+    });
+
+    it('Escape closes the popover and focuses the filter button even when focus had left it', async () => {
+      // The panel owns Escape (#2257): the trigger always regains focus, so it never lands on <body>
+      const { user, filterBtn } = await openEntityFilter();
+      const outside = document.createElement('button');
+      document.body.appendChild(outside);
+      outside.focus();
+
+      await user.keyboard('{Escape}');
+
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      expect(document.activeElement).toBe(filterBtn);
+      outside.remove();
+    });
+
+    it('other keys do not close the popover', async () => {
+      await openEntityFilter();
+
+      fireEvent.keyDown(document, { key: 'a' });
+      fireEvent.keyDown(document, { key: 'Enter' });
+
+      expect(screen.getByRole('dialog')).toBeInTheDocument();
+    });
+  });
+
+  describe('keyboard open moves focus into the filter panel (#2257)', () => {
+    const KEYBOARD_COLUMNS: Array<[string, ColumnDef<TestItem>]> = [
+      [
+        'enum',
+        {
+          key: 'status',
+          label: 'Status',
+          filterable: true,
+          filterType: 'enum',
+          filterParamKey: 'status',
+          enumOptions: [
+            { value: 'active', label: 'Active' },
+            { value: 'inactive', label: 'Inactive' },
+          ],
+          render: () => null,
+        },
+      ],
+      [
+        'boolean',
+        {
+          key: 'flag',
+          label: 'Flag',
+          filterable: true,
+          filterType: 'boolean',
+          filterParamKey: 'flag',
+          render: () => null,
+        },
+      ],
+      [
+        'date',
+        {
+          key: 'due',
+          label: 'Due',
+          filterable: true,
+          filterType: 'date',
+          filterParamKey: 'due',
+          render: () => null,
+        },
+      ],
+    ];
+
+    it.each(KEYBOARD_COLUMNS)(
+      'Enter on the %s filter trigger focuses inside the panel',
+      async (_t, column) => {
+        render(
+          <LocaleProvider>
+            <table>
+              <DataTableHeader<TestItem>
+                columns={[column]}
+                visibleColumns={new Set([column.key])}
+                tableState={makeTableState()}
+                onSort={jest.fn()}
+                onFilter={jest.fn()}
+              />
+            </table>
+          </LocaleProvider>,
+        );
+        const trigger = screen.getByRole('button', {
+          name: new RegExp(`filter by ${column.label}`, 'i'),
+        });
+        trigger.focus();
+        await userEvent.keyboard('{Enter}');
+        const dialog = await screen.findByRole('dialog');
+        await waitFor(() => expect(dialog.contains(document.activeElement)).toBe(true));
+      },
+    );
   });
 });

@@ -2,17 +2,17 @@
  * E2E tests for the photo lightbox picker hierarchy feature (Issue #1723).
  *
  * What this covers:
- * 1. Nested area option rows show em-dash-prefixed label AND ancestor-path secondary line.
- *    Top-level areas show NO secondary line.
+ * 1. Nested area option rows show the full path (#2236): muted ancestors, then the last level;
+ *    the accessible name joins the levels with ", ". Top-level areas show no ancestors.
  * 2. Searching by parent name returns the parent AND all descendants.
  * 3. Searching a shared leaf name (same name on two floors) returns two results,
  *    each disambiguated by a DIFFERENT secondary line (ancestor path showing floor).
  * 4. Clearing the search restores the full tree.
- * 5. Select an area in the sidepanel → Save → reload → area persists; chip shows bare name
+ * 5. Edit tags in the details panel: select an area → Save tags → reload → persists; chip shows bare name
  *    (no em-dash prefix on the selected chip).
  * 6. Orientation: search by description-only text → matching orientation appears.
  *    Search by name → still appears (no regression).
- * 7. Mobile viewport: open sidepanel via toggle, open area picker, two-line rows visible;
+ * 7. Mobile viewport: open the Details sheet, Edit tags, open area picker, two-line rows visible;
  *    option row height meets 44px touch target minimum.
  *
  * Test environment:
@@ -25,7 +25,7 @@
  * - All tests tagged @responsive run across desktop, tablet, and mobile Playwright projects.
  * - Scenario 7 (mobile touch target) uses runtime viewport checks so it can validate
  *   the 44px requirement on mobile while still running (and being trivially valid) on
- *   desktop where the sidepanel is always visible.
+ *   desktop where the details panel is always visible.
  */
 
 import type { Page } from '@playwright/test';
@@ -92,11 +92,11 @@ async function openPhotoViewer(page: Page, draftId: string, photoId: string): Pr
 // ─────────────────────────────────────────────────────────────────────────────
 
 test.describe(
-  'Area picker hierarchy display — indented label + ancestor-path secondary (Scenario 1)',
+  'Area picker hierarchy display — full path with muted ancestors (Scenario 1)',
   { tag: '@responsive' },
   () => {
     test(
-      '[smoke] Nested area shows em-dash-prefixed label and ancestor-path secondary; top-level shows no secondary',
+      '[smoke] Nested area shows its full path with muted ancestors; top-level shows no ancestors',
       { tag: '@smoke' },
       async ({ page, testPrefix }) => {
         // Seed a two-level area tree: Floor → Room
@@ -120,7 +120,7 @@ test.describe(
 
           await openPhotoViewer(page, draftId, photoId);
           const viewer = new PhotoViewerPage(page);
-          await viewer.openSidepanelIfMobile();
+          await viewer.openTagsEditor();
 
           // Open the area picker
           await viewer.openAreaPicker();
@@ -138,23 +138,21 @@ test.describe(
             'Top-level area should have no ancestor-path secondary line',
           ).toBeNull();
 
-          // Find the room option (depth=1 → rendered with em-dash prefix "— RoomName")
-          const roomOption = options.find((o) => o.label.includes(roomName));
-          expect(
-            roomOption,
-            `Room option containing "${roomName}" should be in the dropdown`,
-          ).toBeTruthy();
-          // Em-dash prefix: label starts with "— " (one em-dash + space, repeated depth times)
-          expect(
-            roomOption!.label,
-            'Nested area label should start with em-dash indent prefix',
-          ).toMatch(/^—\s+/);
-          // Secondary line: ancestor path showing the floor name
+          // Find the room option (depth=1): its last level is the room, the floor is the muted
+          // ancestor above it (the EntityPicker path, #2236)
+          const roomOption = options.find((o) => o.label === roomName);
+          expect(roomOption, `Room option "${roomName}" should be in the dropdown`).toBeTruthy();
           expect(
             roomOption!.secondary,
-            'Nested area should show ancestor-path secondary line (floor name)',
-          ).toBeTruthy();
-          expect(roomOption!.secondary).toContain(floorName);
+            'Nested area should show its ancestor path (the floor name)',
+          ).toBe(floorName);
+          // The accessible name is the path levels joined with commas
+          await expect(
+            viewer.pickerDropdown.getByRole('option', {
+              name: `${floorName}, ${roomName}`,
+              exact: true,
+            }),
+          ).toBeVisible();
         } finally {
           if (photoId) await page.request.delete(`/api/photos/${photoId}`).catch(() => {});
           if (draftId) await deleteDiaryEntryViaApi(page, draftId);
@@ -174,7 +172,7 @@ test.describe(
   'Area picker hierarchy-aware search — parent search returns descendants (Scenario 2)',
   { tag: '@responsive' },
   () => {
-    test('Searching a parent name returns the parent AND all its descendants', async ({
+    test('Searching a parent name returns the parent (server area search, #2236)', async ({
       page,
       testPrefix,
     }) => {
@@ -202,7 +200,56 @@ test.describe(
 
         await openPhotoViewer(page, draftId, photoId);
         const viewer = new PhotoViewerPage(page);
-        await viewer.openSidepanelIfMobile();
+        await viewer.openTagsEditor();
+
+        // Open area picker and search by part of the floor name
+        await viewer.openAreaPicker();
+        // Use "SearchFloor" as the search term — matches the floor name
+        await viewer.searchAreaPicker('SearchFloor');
+
+        const options = await viewer.getDropdownOptions();
+        const labels = options.map((o) => o.label);
+
+        // Floor must be present
+        expect(
+          labels.some((l) => l.includes(floorName)),
+          `Search results must include the floor "${floorName}"`,
+        ).toBe(true);
+      } finally {
+        if (photoId) await page.request.delete(`/api/photos/${photoId}`).catch(() => {});
+        if (draftId) await deleteDiaryEntryViaApi(page, draftId);
+        if (room2aId) await deleteAreaViaApi(page, room2aId);
+        if (room2bId) await deleteAreaViaApi(page, room2bId);
+        if (floorId) await deleteAreaViaApi(page, floorId);
+      }
+    });
+
+    test('Searching a parent name also returns its descendants', async ({ page, testPrefix }) => {
+      // Seed: Floor2 → Room2A, Room2B
+      const floorName = `${testPrefix} SearchFloor`;
+      const room2aName = `${testPrefix} SearchRoom2A`;
+      const room2bName = `${testPrefix} SearchRoom2B`;
+      let floorId = '';
+      let room2aId = '';
+      let room2bId = '';
+      let draftId: string | null = null;
+      let photoId: string | null = null;
+
+      try {
+        floorId = await createAreaViaApi(page, { name: floorName });
+        room2aId = await createAreaViaApi(page, { name: room2aName, parentId: floorId });
+        room2bId = await createAreaViaApi(page, { name: room2bName, parentId: floorId });
+
+        draftId = await createDraftDiaryEntryViaApi(page, { entryType: 'general_note' });
+        photoId = await uploadPhotoViaApi(page, draftId, `hier-s2-${testPrefix}.png`);
+        if (!photoId) {
+          test.skip();
+          return;
+        }
+
+        await openPhotoViewer(page, draftId, photoId);
+        const viewer = new PhotoViewerPage(page);
+        await viewer.openTagsEditor();
 
         // Open area picker and search by part of the floor name
         await viewer.openAreaPicker();
@@ -279,7 +326,7 @@ test.describe(
 
         await openPhotoViewer(page, draftId, photoId);
         const viewer = new PhotoViewerPage(page);
-        await viewer.openSidepanelIfMobile();
+        await viewer.openTagsEditor();
 
         // Search by the shared leaf name (use part unique enough to match only these two)
         await viewer.openAreaPicker();
@@ -365,7 +412,7 @@ test.describe(
 
         await openPhotoViewer(page, draftId, photoId);
         const viewer = new PhotoViewerPage(page);
-        await viewer.openSidepanelIfMobile();
+        await viewer.openTagsEditor();
 
         // 1. Open picker and verify both areas are in the full list
         await viewer.openAreaPicker();
@@ -414,7 +461,7 @@ test.describe(
 );
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Scenario 5: Select area in sidepanel → Save → reload → persists;
+// Scenario 5: Edit tags: select area → Save tags → reload → persists;
 //             chip shows bare name (no em-dash)
 // ─────────────────────────────────────────────────────────────────────────────
 
@@ -446,7 +493,7 @@ test.describe(
 
         await openPhotoViewer(page, draftId, photoId);
         const viewer = new PhotoViewerPage(page);
-        await viewer.openSidepanelIfMobile();
+        await viewer.openTagsEditor();
 
         // Open area picker and select the nested room
         await viewer.openAreaPicker();
@@ -473,16 +520,13 @@ test.describe(
             resp.request().method() === 'PATCH' &&
             resp.status() === 200,
         );
-        const saveButton = page.locator('#photo-metadata-sidepanel').getByRole('button', {
-          name: 'Save',
-          exact: true,
-        });
-        await saveButton.click();
+        await viewer.saveTagsButton.click();
         const savedResp = await patchResponse;
         const savedBody = (await savedResp.json()) as { photo: { areaId: string | null } };
         expect(savedBody.photo.areaId, 'Saved photo should have the correct areaId').toBe(roomId);
 
-        // Close viewer and reload
+        // Close viewer and reload (phones: the Details sheet first)
+        await viewer.closeDetailsIfPhone();
         await page.getByTestId('photo-viewer-close').click();
         await expect(page.getByTestId('photo-viewer')).not.toBeVisible();
         await page.reload();
@@ -496,19 +540,21 @@ test.describe(
           .click();
         await page.getByTestId('photo-viewer').waitFor({ state: 'visible' });
         const viewerAfter = new PhotoViewerPage(page);
-        await viewerAfter.openSidepanelIfMobile();
+        await viewerAfter.openDetails();
 
-        // After reload, the AreaPicker receives initialTitle (the saved area name) and
-        // shows the selectedDisplay chip with the bare name — no em-dash.
-        // We wait for the sidepanel to be attached before reading the chip.
-        const sidepanelAfter = page.locator('#photo-metadata-sidepanel');
-        await sidepanelAfter.waitFor({ state: 'attached' });
+        // Read mode names the saved area by its path (bare names inside the path, no em-dash)
+        await expect(viewerAfter.detailsPanel.getByTestId('photo-details-area')).toContainText(
+          roomName,
+        );
 
+        // After reload, the editor's AreaPicker shows the selectedDisplay chip with the bare name.
+        await viewerAfter.openTagsEditor();
+        await expect
+          .poll(() => viewerAfter.getAreaSelectedDisplayText(), {
+            message: 'After reload, area chip should still show the bare area name',
+          })
+          .toContain(roomName);
         const chipTextAfter = await viewerAfter.getAreaSelectedDisplayText();
-        expect(
-          chipTextAfter,
-          'After reload, area chip should still show the bare area name',
-        ).toContain(roomName);
         expect(
           chipTextAfter,
           'After reload, area chip must NOT start with em-dash prefix',
@@ -557,7 +603,7 @@ test.describe(
 
         await openPhotoViewer(page, draftId, photoId);
         const viewer = new PhotoViewerPage(page);
-        await viewer.openSidepanelIfMobile();
+        await viewer.openTagsEditor();
 
         // Open orientation picker — search by the description text (not the name)
         await viewer.openOrientationPicker();
@@ -610,7 +656,7 @@ test.describe(
 
         await openPhotoViewer(page, draftId, photoId);
         const viewer = new PhotoViewerPage(page);
-        await viewer.openSidepanelIfMobile();
+        await viewer.openTagsEditor();
 
         // Search by name (not description) — must still work
         await viewer.openOrientationPicker();
@@ -633,21 +679,21 @@ test.describe(
 );
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Scenario 7: Mobile — open sidepanel via toggle, two-line rows visible,
+// Scenario 7: Mobile — open the Details sheet, two-line rows visible,
 //             option row height ≥ 44px touch target
 // ─────────────────────────────────────────────────────────────────────────────
 
 test.describe(
-  'Area picker on mobile — toggle opens sidepanel, two-line rows visible, touch target ≥ 44px (Scenario 7)',
+  'Area picker on mobile — Details opens the panel, two-line rows visible, touch target ≥ 44px (Scenario 7)',
   { tag: '@responsive' },
   () => {
-    test('Mobile: open sidepanel via toggle, area picker shows two-line rows with touch-target height', async ({
+    test('Mobile: open the Details sheet, area picker shows two-line rows with touch-target height', async ({
       page,
       testPrefix,
     }) => {
       const viewportWidth = page.viewportSize()?.width ?? 1920;
       // Mobile-only: skip on desktop (viewport > 767px).
-      // Tablet (768px) and above show the sidepanel without a toggle.
+      // Tablet (768px) and above show the details panel without a Details button.
       // We still run on tablet/desktop but skip the mobile-specific toggle assertion.
       const isMobile = viewportWidth < 768;
 
@@ -673,33 +719,25 @@ test.describe(
         const viewer = new PhotoViewerPage(page);
 
         if (isMobile) {
-          // On mobile: sidepanel is hidden by default. Toggle must be visible.
-          const toggle = viewer.metadataToggle;
-          await expect(toggle, 'Mobile toggle must be visible').toBeVisible();
-          await expect(toggle, 'Toggle must start expanded=false').toHaveAttribute(
-            'aria-expanded',
-            'false',
-          );
-
-          // Tap toggle to open sidepanel
-          await toggle.click();
-          await expect(toggle, 'Toggle must become expanded=true').toHaveAttribute(
-            'aria-expanded',
-            'true',
-          );
-
-          // Sidepanel now visible
+          // On mobile: the details panel lives in a sheet behind the Details button.
+          await expect(viewer.detailsButton, 'Mobile Details button must be visible').toBeVisible();
+          await expect(viewer.detailsPanel, 'Panel starts closed on mobile').toHaveCount(0);
+          await viewer.detailsButton.click();
           await expect(
-            page.locator('#photo-metadata-sidepanel'),
-            'Sidepanel must be visible after toggle',
+            viewer.detailsPanel,
+            'Details panel must be visible after Details',
           ).toBeVisible();
         } else {
-          // Desktop/tablet: sidepanel is always visible, toggle is hidden
+          // Desktop/tablet: the panel is always visible, there is no Details button
           await expect(
-            page.locator('#photo-metadata-sidepanel'),
-            'Sidepanel must always be visible on desktop/tablet',
+            viewer.detailsPanel,
+            'Details panel must always be visible on desktop/tablet',
           ).toBeVisible();
+          await expect(viewer.detailsButton).toHaveCount(0);
         }
+
+        // Enter the editor
+        await viewer.openTagsEditor();
 
         // Open area picker
         await viewer.openAreaPicker();

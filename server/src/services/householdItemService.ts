@@ -9,10 +9,9 @@
  */
 
 import { randomUUID } from 'node:crypto';
-import { eq, sql, and, or, desc, asc, inArray, isNull } from 'drizzle-orm';
+import { eq, sql, and, or, inArray, isNull, gte, lte } from 'drizzle-orm';
 import type { BetterSQLite3Database } from 'drizzle-orm/better-sqlite3';
 import type * as schemaTypes from '../db/schema.js';
-import type { areas } from '../db/schema.js';
 import {
   householdItems,
   householdItemCategories,
@@ -23,16 +22,27 @@ import {
   subsidyPrograms,
   invoices,
   invoiceBudgetLines,
+  milestones,
 } from '../db/schema.js';
+import { toLikeContainsPattern } from './shared/likePattern.js';
 import { deleteLinksForEntity } from './documentLinkService.js';
 import { listDeps } from './householdItemDepService.js';
 import { autoReschedule } from './schedulingEngine.js';
-import { loadAreaMap, resolveAreaAncestors, resolveAreaFilter } from './areaService.js';
+import { getExpectedGrantsByHouseholdItem, getHouseholdItemListMoney } from './moneyService.js';
+import { toCents } from './shared/money.js';
+import { toMajor } from './shared/moneyEngine.js';
+import { getAreaSummary, loadAreaMap, resolveAreaFilter } from './areaService.js';
 import type { AreaMapEntry } from './areaService.js';
-import { toUserSummary, toAreaSummary, toVendorSummaryWithTrade } from './shared/converters.js';
+import { toUserSummary, toVendorSummaryWithTrade } from './shared/converters.js';
 import { validateVendorId, validateAreaId } from './shared/validators.js';
+import { loadGrantChips } from './shared/itemGrantChips.js';
+import { purchaseWaitsForOf } from './shared/purchaseWaitsFor.js';
+import { listHouseholdItemBudgets } from './householdItemBudgetService.js';
+import { HOUSEHOLD_ITEM_STATUSES } from '@cornerstone/shared';
 import type {
   HouseholdItemDetail,
+  HouseholdItemPageDetail,
+  HouseholdItemPageVendor,
   HouseholdItemSummary,
   HouseholdItemCategory,
   HouseholdItemStatus,
@@ -41,8 +51,9 @@ import type {
   CreateHouseholdItemRequest,
   UpdateHouseholdItemRequest,
   HouseholdItemListQuery,
-  PaginationMeta,
-  FilterMeta,
+  HouseholdItemListRow,
+  HouseholdItemListRowsResponse,
+  HouseholdItemListSort,
 } from '@cornerstone/shared';
 import { NotFoundError, ValidationError } from '../errors/AppError.js';
 
@@ -80,7 +91,7 @@ function getBudgetLineCount(db: DbType, householdItemId: string): number {
     .from(householdItemBudgets)
     .where(eq(householdItemBudgets.householdItemId, householdItemId))
     .get();
-  return result?.count ?? 0;
+  return result!.count;
 }
 
 /**
@@ -102,7 +113,7 @@ function getTotalPlannedAmount(db: DbType, householdItemId: string, vatRate: num
     .from(householdItemBudgets)
     .where(eq(householdItemBudgets.householdItemId, householdItemId))
     .get();
-  return result?.total ?? 0;
+  return result!.total;
 }
 
 /**
@@ -120,64 +131,25 @@ function getTotalActualAmount(db: DbType, householdItemId: string): number {
     )
     .where(eq(householdItemBudgets.householdItemId, householdItemId))
     .get();
-  return result?.total ?? 0;
-}
-
-/**
- * Calculate the total subsidy reduction for a household item.
- * Sums up all reductions from linked subsidy programs (non-rejected).
- * For percentage subsidies, computes based on matching budget lines with confidence margins.
- * For fixed subsidies, uses the fixed reduction value.
- */
-function getTotalSubsidyReduction(db: DbType, householdItemId: string, vatRate: number): number {
-  // Fetch linked subsidies (non-rejected)
-  const linkedSubsidies = db
-    .select({
-      id: subsidyPrograms.id,
-      reductionType: subsidyPrograms.reductionType,
-      reductionValue: subsidyPrograms.reductionValue,
-    })
-    .from(householdItemSubsidies)
-    .innerJoin(subsidyPrograms, eq(subsidyPrograms.id, householdItemSubsidies.subsidyProgramId))
-    .where(
-      and(
-        eq(householdItemSubsidies.householdItemId, householdItemId),
-        sql`${subsidyPrograms.applicationStatus} != 'rejected'`,
-      ),
-    )
-    .all();
-
-  if (linkedSubsidies.length === 0) {
-    return 0;
-  }
-
-  let totalReduction = 0;
-
-  for (const subsidy of linkedSubsidies) {
-    if (subsidy.reductionType === 'fixed') {
-      totalReduction += subsidy.reductionValue;
-    } else if (subsidy.reductionType === 'percentage') {
-      // For percentage subsidies, compute the reduction as percentage of planned amount
-      const plannedAmount = getTotalPlannedAmount(db, householdItemId, vatRate);
-      const reduction = plannedAmount * (subsidy.reductionValue / 100);
-      totalReduction += reduction;
-    }
-  }
-
-  return totalReduction;
+  return result!.total;
 }
 
 /**
  * Compute the budget aggregates for a household item.
+ * `subsidyReduction` is the item's counted expected grant share from the money service.
  */
 function getBudgetSummary(
   db: DbType,
   householdItemId: string,
   vatRate: number,
+  expectedGrants?: Map<string, number>,
 ): HouseholdItemBudgetAggregate {
   const totalPlanned = getTotalPlannedAmount(db, householdItemId, vatRate);
   const totalActual = getTotalActualAmount(db, householdItemId);
-  const subsidyReduction = getTotalSubsidyReduction(db, householdItemId, vatRate);
+  // The item's counted grant share, expected scenario (money service, ADR-039). Lists pass a map
+  // computed once per request; a single item computes it on demand.
+  const subsidyReduction =
+    (expectedGrants ?? getExpectedGrantsByHouseholdItem(db, vatRate)).get(householdItemId) ?? 0;
   const netCost = totalPlanned - subsidyReduction;
 
   return {
@@ -189,29 +161,6 @@ function getBudgetSummary(
 }
 
 /**
- * Get area with ancestors resolved from the area map.
- * Returns null if areaId is null or area is not found in the map.
- */
-function getAreaWithAncestors(
-  areaId: string | null,
-  areaMap: Map<string, AreaMapEntry>,
-): ReturnType<typeof toAreaSummary> {
-  if (!areaId) return null;
-  const entry = areaMap.get(areaId);
-  if (!entry) return null;
-  const ancestors = resolveAreaAncestors(areaId, areaMap);
-  return toAreaSummary(
-    {
-      id: entry.id,
-      name: entry.name,
-      color: entry.color,
-      parentId: entry.parentId,
-    } as typeof areas.$inferSelect,
-    ancestors,
-  );
-}
-
-/**
  * Convert database household item row to HouseholdItemSummary shape.
  */
 export function toHouseholdItemSummary(
@@ -219,16 +168,17 @@ export function toHouseholdItemSummary(
   item: typeof householdItems.$inferSelect,
   areaMap: Map<string, AreaMapEntry>,
   vatRate: number,
+  expectedGrants?: Map<string, number>,
 ): HouseholdItemSummary {
   const vendor = item.vendorId
-    ? (db.select().from(vendors).where(eq(vendors.id, item.vendorId)).get() ?? null)
+    ? db.select().from(vendors).where(eq(vendors.id, item.vendorId)).get()!
     : null;
 
   const createdByUser = item.createdBy
-    ? (db.select().from(users).where(eq(users.id, item.createdBy)).get() ?? null)
+    ? db.select().from(users).where(eq(users.id, item.createdBy)).get()!
     : null;
 
-  const area = getAreaWithAncestors(item.areaId, areaMap);
+  const area = getAreaSummary(item.areaId, areaMap);
 
   return {
     id: item.id,
@@ -248,7 +198,7 @@ export function toHouseholdItemSummary(
     url: item.url,
     budgetLineCount: getBudgetLineCount(db, item.id),
     totalPlannedAmount: getTotalPlannedAmount(db, item.id, vatRate),
-    budgetSummary: getBudgetSummary(db, item.id, vatRate),
+    budgetSummary: getBudgetSummary(db, item.id, vatRate, expectedGrants),
     createdBy: toUserSummary(createdByUser),
     createdAt: item.createdAt,
     updatedAt: item.updatedAt,
@@ -368,16 +318,69 @@ export function createHouseholdItem(
 }
 
 /**
- * Get a household item by ID.
- * Throws NotFoundError if not found.
+ * Purchase page detail (GET /api/household-items/:id): the detail plus the page's figures,
+ * computed by the same helper as the Purchases list rows, the company's phone for the Call
+ * button, the category entry, the cost lines and the first unfinished predecessor (#2249).
+ * Throws NotFoundError if the household item does not exist.
  */
-export function getHouseholdItemById(db: DbType, id: string, vatRate: number): HouseholdItemDetail {
-  const item = findHouseholdItemById(db, id);
-  if (!item) {
+export function getHouseholdItemPageDetail(
+  db: DbType,
+  id: string,
+  opts: { vatRate: number },
+): HouseholdItemPageDetail {
+  const row = findHouseholdItemById(db, id);
+  if (!row) {
     throw new NotFoundError('Household item not found');
   }
-  const areaMap = loadAreaMap(db);
-  return toHouseholdItemDetail(db, item, areaMap, vatRate);
+  const detail = toHouseholdItemDetail(db, row, loadAreaMap(db), opts.vatRate);
+  // Both maps are seeded with every purchase / every requested id
+  const { expectedCost } = loadPurchaseMoney(db, opts.vatRate).get(id)!;
+  const grants = loadGrantChips(db, 'household_item', [id]).get(id)!;
+  // categoryId is a NOT NULL foreign key into this table
+  const categoryEntry = db
+    .select({
+      id: householdItemCategories.id,
+      name: householdItemCategories.name,
+      translationKey: householdItemCategories.translationKey,
+    })
+    .from(householdItemCategories)
+    .where(eq(householdItemCategories.id, row.categoryId))
+    .get()!;
+
+  let vendor: HouseholdItemPageVendor | null = null;
+  if (detail.vendor) {
+    const vendorRow = db
+      .select({ phone: vendors.phone })
+      .from(vendors)
+      .where(eq(vendors.id, detail.vendor.id))
+      .get();
+    // vendorId is a foreign key into vendors
+    vendor = { ...detail.vendor, phone: vendorRow!.phone };
+  }
+
+  const milestoneIds = detail.dependencies
+    .filter((dep) => dep.predecessorType === 'milestone')
+    .map((dep) => Number(dep.predecessorId));
+  const completedMilestoneIds = new Set<string>(
+    milestoneIds.length === 0
+      ? []
+      : db
+          .select({ id: milestones.id })
+          .from(milestones)
+          .where(and(inArray(milestones.id, milestoneIds), eq(milestones.isCompleted, true)))
+          .all()
+          .map((m) => String(m.id)),
+  );
+
+  return {
+    ...detail,
+    vendor,
+    categoryEntry,
+    budgets: listHouseholdItemBudgets(db, id),
+    expectedCost,
+    grants,
+    waitsFor: purchaseWaitsForOf(detail.dependencies, completedMilestoneIds),
+  };
 }
 
 /**
@@ -525,56 +528,164 @@ export function deleteHouseholdItem(db: DbType, id: string): void {
   db.delete(householdItems).where(eq(householdItems.id, id)).run();
 }
 
+/** Money figures of one purchase, as the Purchases list rows and the purchase page show them. */
+interface PurchaseMoney {
+  /** Engine expected cost; null when the purchase has no cost lines. */
+  expectedCost: number | null;
+  grants: number;
+  paid: number;
+  invoiced: number;
+}
+
 /**
- * List household items with filtering, sorting, and pagination.
+ * Money figures of every purchase from one money-service run: engine expected cost (null without
+ * cost lines), grants, paid and the invoiced amount. Shared by the list rows and the page detail
+ * so both read the same figures (#2249).
  */
-export function listHouseholdItems(
+function loadPurchaseMoney(db: DbType, vatRate: number): Map<string, PurchaseMoney> {
+  const money = getHouseholdItemListMoney(db, vatRate);
+  const invoicedById = new Map(
+    db
+      .select({
+        id: householdItemBudgets.householdItemId,
+        total: sql<number>`SUM(${invoiceBudgetLines.itemizedAmount})`,
+      })
+      .from(invoiceBudgetLines)
+      .innerJoin(invoices, eq(invoices.id, invoiceBudgetLines.invoiceId))
+      .innerJoin(
+        householdItemBudgets,
+        eq(invoiceBudgetLines.householdItemBudgetId, householdItemBudgets.id),
+      )
+      .groupBy(householdItemBudgets.householdItemId)
+      .all()
+      .map((r) => [r.id, r.total]),
+  );
+  const withCostLines = new Set(
+    db
+      .select({ id: householdItemBudgets.householdItemId })
+      .from(householdItemBudgets)
+      .groupBy(householdItemBudgets.householdItemId)
+      .all()
+      .map((r) => r.id),
+  );
+
+  return new Map(
+    [...money].map(([id, figures]) => [
+      id,
+      {
+        expectedCost: withCostLines.has(id) ? figures.expectedCost : null,
+        grants: figures.grants,
+        paid: figures.paid,
+        invoiced: invoicedById.get(id) ?? 0,
+      },
+    ]),
+  );
+}
+
+/** One purchase while the list is filtered, sorted and grouped in memory. */
+interface ListEntry {
+  row: typeof householdItems.$inferSelect;
+  /** Engine expected cost; null when the purchase has no cost lines. */
+  expectedCost: number | null;
+  grants: number;
+  paid: number;
+  invoiced: number;
+}
+
+type SortKey = string | number | null;
+
+/** `afterGrants` in major units, rounded in cents; null when there is no expected cost. */
+function afterGrantsOf(expectedCost: number | null, grants: number): number | null {
+  return expectedCost === null ? null : toMajor(toCents(expectedCost) - toCents(grants));
+}
+
+/** The value a list sort orders by. */
+function sortKeyOf(entry: ListEntry, sortBy: HouseholdItemListSort): SortKey {
+  const { row } = entry;
+  switch (sortBy) {
+    case 'name':
+      return row.name;
+    case 'category':
+      return row.categoryId;
+    case 'status':
+      // Lifecycle order (planned … arrived), not alphabetical
+      return HOUSEHOLD_ITEM_STATUSES.indexOf(row.status as HouseholdItemStatus);
+    case 'order_date':
+      return row.orderDate;
+    case 'target_delivery_date':
+      return row.targetDeliveryDate;
+    case 'actual_delivery_date':
+      return row.actualDeliveryDate;
+    case 'delivery':
+      return row.actualDeliveryDate ?? row.targetDeliveryDate;
+    case 'expected_cost':
+      return entry.expectedCost;
+    case 'invoiced':
+      return entry.invoiced;
+    case 'updated_at':
+      return row.updatedAt;
+    case 'created_at':
+      return row.createdAt;
+  }
+}
+
+/** Orders two sort keys ascending; the caller handles nulls (always last) and direction. */
+function compareKeys(a: string | number, b: string | number): number {
+  return typeof a === 'string' ? a.localeCompare(b as string) : a - (b as number);
+}
+
+function inRange(value: number, min: number | undefined, max: number | undefined): boolean {
+  return (min === undefined || value >= min) && (max === undefined || value <= max);
+}
+
+/**
+ * Purchases list rows (#2246): filters, sorts and groups over the whole matching set, so the
+ * totals, the status group counts and the engine-valued filters/sorts cover every row, not just
+ * the page. Money comes from one money-service run.
+ */
+export function listHouseholdItemRows(
   db: DbType,
   query: HouseholdItemListQuery,
-  vatRate: number,
-): { items: HouseholdItemSummary[]; pagination: PaginationMeta; filterMeta: FilterMeta } {
+  opts: { vatRate: number },
+): HouseholdItemListRowsResponse {
+  const { vatRate } = opts;
   const page = Math.max(1, query.page ?? 1);
   const pageSize = Math.min(100, Math.max(1, query.pageSize ?? 25));
   const sortBy = query.sortBy ?? 'created_at';
   const sortOrder = query.sortOrder ?? 'desc';
 
-  // Build base conditions (excluding numeric range filters)
-  const baseConditions = [];
+  const conditions = [];
 
   if (query.category) {
-    baseConditions.push(eq(householdItems.categoryId, query.category));
+    conditions.push(eq(householdItems.categoryId, query.category));
   }
 
   if (query.status) {
-    baseConditions.push(eq(householdItems.status, query.status));
+    conditions.push(eq(householdItems.status, query.status));
   }
 
   if (query.vendorId) {
-    baseConditions.push(eq(householdItems.vendorId, query.vendorId));
+    conditions.push(eq(householdItems.vendorId, query.vendorId));
   }
 
   if (query.areaId) {
     const { areaIds, includeNull, hasInput } = resolveAreaFilter(db, query.areaId);
     if (includeNull && areaIds.length > 0) {
-      baseConditions.push(
-        or(isNull(householdItems.areaId), inArray(householdItems.areaId, areaIds))!,
-      );
+      conditions.push(or(isNull(householdItems.areaId), inArray(householdItems.areaId, areaIds))!);
     } else if (includeNull) {
-      baseConditions.push(isNull(householdItems.areaId));
+      conditions.push(isNull(householdItems.areaId));
     } else if (areaIds.length > 0) {
-      baseConditions.push(inArray(householdItems.areaId, areaIds));
+      conditions.push(inArray(householdItems.areaId, areaIds));
     } else if (hasInput) {
       // User supplied ID(s) but all were unknown — yield empty result
-      baseConditions.push(sql`1 = 0`);
+      conditions.push(sql`1 = 0`);
     }
     // else: no meaningful input (empty/whitespace-only CSV) — skip filter
   }
 
   if (query.q) {
-    // Escape SQL LIKE wildcards (% and _) in user input
-    const escapedQ = query.q.replace(/%/g, '\\%').replace(/_/g, '\\_');
-    const pattern = `%${escapedQ}%`;
-    baseConditions.push(
+    const pattern = toLikeContainsPattern(query.q);
+    conditions.push(
       or(
         sql`LOWER(${householdItems.name}) LIKE LOWER(${pattern}) ESCAPE '\\'`,
         sql`LOWER(${householdItems.description}) LIKE LOWER(${pattern}) ESCAPE '\\'`,
@@ -582,26 +693,21 @@ export function listHouseholdItems(
     );
   }
 
-  const baseWhereClause = baseConditions.length > 0 ? and(...baseConditions) : undefined;
+  // Delivery date ranges (inclusive; purchases without the date never match a set bound)
+  if (query.targetDeliveryFrom !== undefined) {
+    conditions.push(gte(householdItems.targetDeliveryDate, query.targetDeliveryFrom));
+  }
+  if (query.targetDeliveryTo !== undefined) {
+    conditions.push(lte(householdItems.targetDeliveryDate, query.targetDeliveryTo));
+  }
+  if (query.actualDeliveryFrom !== undefined) {
+    conditions.push(gte(householdItems.actualDeliveryDate, query.actualDeliveryFrom));
+  }
+  if (query.actualDeliveryTo !== undefined) {
+    conditions.push(lte(householdItems.actualDeliveryDate, query.actualDeliveryTo));
+  }
 
-  // Compute filterMeta from base conditions
-  const metaRow = db
-    .select({
-      plannedCostMin: sql<number>`COALESCE(MIN(COALESCE((SELECT SUM(${effectivePlannedSql(vatRate)}) FROM household_item_budgets WHERE household_item_id = household_items.id), 0)), 0)`,
-      plannedCostMax: sql<number>`COALESCE(MAX(COALESCE((SELECT SUM(${effectivePlannedSql(vatRate)}) FROM household_item_budgets WHERE household_item_id = household_items.id), 0)), 0)`,
-      actualCostMin: sql<number>`COALESCE(MIN(COALESCE((SELECT SUM(ibl.itemized_amount) FROM invoice_budget_lines ibl INNER JOIN household_item_budgets hib ON ibl.household_item_budget_id = hib.id WHERE hib.household_item_id = household_items.id), 0)), 0)`,
-      actualCostMax: sql<number>`COALESCE(MAX(COALESCE((SELECT SUM(ibl.itemized_amount) FROM invoice_budget_lines ibl INNER JOIN household_item_budgets hib ON ibl.household_item_budget_id = hib.id WHERE hib.household_item_id = household_items.id), 0)), 0)`,
-      budgetLinesMin: sql<number>`COALESCE(MIN(COALESCE((SELECT COUNT(*) FROM household_item_budgets WHERE household_item_id = household_items.id), 0)), 0)`,
-      budgetLinesMax: sql<number>`COALESCE(MAX(COALESCE((SELECT COUNT(*) FROM household_item_budgets WHERE household_item_id = household_items.id), 0)), 0)`,
-    })
-    .from(householdItems)
-    .where(baseWhereClause)
-    .get();
-
-  // Build full conditions with numeric range filters for main query
-  const conditions = [...baseConditions];
-
-  // Filter by budget line count
+  // Cost-line count and planned / invoiced amount ranges
   if (query.budgetLinesMin !== undefined) {
     conditions.push(
       sql`(SELECT COUNT(*) FROM ${householdItemBudgets} WHERE ${householdItemBudgets.householdItemId} = ${householdItems.id}) >= ${query.budgetLinesMin}`,
@@ -612,8 +718,6 @@ export function listHouseholdItems(
       sql`(SELECT COUNT(*) FROM ${householdItemBudgets} WHERE ${householdItemBudgets.householdItemId} = ${householdItems.id}) <= ${query.budgetLinesMax}`,
     );
   }
-
-  // Filter by planned cost
   if (query.plannedCostMin !== undefined) {
     conditions.push(
       sql`COALESCE((SELECT SUM(${effectivePlannedSql(vatRate)}) FROM ${householdItemBudgets} WHERE ${householdItemBudgets.householdItemId} = ${householdItems.id}), 0) >= ${query.plannedCostMin}`,
@@ -624,78 +728,106 @@ export function listHouseholdItems(
       sql`COALESCE((SELECT SUM(${effectivePlannedSql(vatRate)}) FROM ${householdItemBudgets} WHERE ${householdItemBudgets.householdItemId} = ${householdItems.id}), 0) <= ${query.plannedCostMax}`,
     );
   }
-
-  // Filter by actual cost (from invoices)
   if (query.actualCostMin !== undefined) {
     conditions.push(
-      sql`COALESCE((SELECT SUM(ibl.itemized_amount) FROM invoice_budget_lines ibl INNER JOIN household_item_budgets hib ON ibl.household_item_budget_id = hib.id WHERE hib.household_item_id = household_items.id), 0) >= ${query.actualCostMin}`,
+      sql`COALESCE((SELECT SUM(ibl.itemized_amount) FROM invoice_budget_lines ibl INNER JOIN household_item_budgets hib ON ibl.household_item_budget_id = hib.id WHERE hib.household_item_id = "household_items"."id"), 0) >= ${query.actualCostMin}`,
     );
   }
   if (query.actualCostMax !== undefined) {
     conditions.push(
-      sql`COALESCE((SELECT SUM(ibl.itemized_amount) FROM invoice_budget_lines ibl INNER JOIN household_item_budgets hib ON ibl.household_item_budget_id = hib.id WHERE hib.household_item_id = household_items.id), 0) <= ${query.actualCostMax}`,
+      sql`COALESCE((SELECT SUM(ibl.itemized_amount) FROM invoice_budget_lines ibl INNER JOIN household_item_budgets hib ON ibl.household_item_budget_id = hib.id WHERE hib.household_item_id = "household_items"."id"), 0) <= ${query.actualCostMax}`,
     );
   }
 
-  const whereClause = conditions.length > 0 ? and(...conditions) : undefined;
-
-  // Count total items
-  const countResult = db
-    .select({ count: sql<number>`COUNT(*)` })
-    .from(householdItems)
-    .where(whereClause)
-    .get();
-  const totalItems = countResult?.count ?? 0;
-  const totalPages = Math.ceil(totalItems / pageSize);
-
-  // Build ORDER BY
-  const sortColumn =
-    sortBy === 'name'
-      ? householdItems.name
-      : sortBy === 'category'
-        ? householdItems.categoryId
-        : sortBy === 'status'
-          ? householdItems.status
-          : sortBy === 'order_date'
-            ? householdItems.orderDate
-            : sortBy === 'target_delivery_date'
-              ? householdItems.targetDeliveryDate
-              : sortBy === 'updated_at'
-                ? householdItems.updatedAt
-                : householdItems.createdAt;
-
-  const orderBy = sortOrder === 'asc' ? asc(sortColumn) : desc(sortColumn);
-
-  // Load area map once for all items
-  const areaMap = loadAreaMap(db);
-
-  // Fetch paginated items
-  const offset = (page - 1) * pageSize;
   const itemRows = db
     .select()
     .from(householdItems)
-    .where(whereClause)
-    .orderBy(orderBy)
-    .limit(pageSize)
-    .offset(offset)
+    .where(conditions.length > 0 ? and(...conditions) : undefined)
     .all();
 
-  const items = itemRows.map((item) => toHouseholdItemSummary(db, item, areaMap, vatRate));
+  // Per-request map, built once: engine money, invoiced amounts, purchases with cost lines
+  const purchaseMoney = loadPurchaseMoney(db, vatRate);
 
-  const filterMeta: FilterMeta = {
-    plannedCost: { min: metaRow?.plannedCostMin ?? 0, max: metaRow?.plannedCostMax ?? 0 },
-    actualCost: { min: metaRow?.actualCostMin ?? 0, max: metaRow?.actualCostMax ?? 0 },
-    budgetLines: { min: metaRow?.budgetLinesMin ?? 0, max: metaRow?.budgetLinesMax ?? 0 },
-  };
+  const entries: ListEntry[] = itemRows
+    .map((row) => ({ row, ...purchaseMoney.get(row.id)! }))
+    .filter(
+      (entry) =>
+        inRange(entry.expectedCost ?? 0, query.expectedCostMin, query.expectedCostMax) &&
+        inRange(entry.grants, query.grantsMin, query.grantsMax) &&
+        inRange(
+          afterGrantsOf(entry.expectedCost, entry.grants) ?? 0,
+          query.afterGrantsMin,
+          query.afterGrantsMax,
+        ),
+    );
+
+  const direction = sortOrder === 'asc' ? 1 : -1;
+  const statusRank = (entry: ListEntry): number =>
+    query.group === 'status'
+      ? HOUSEHOLD_ITEM_STATUSES.indexOf(entry.row.status as HouseholdItemStatus)
+      : 0;
+  entries.sort((a, b) => {
+    const rank = statusRank(a) - statusRank(b);
+    if (rank !== 0) return rank;
+    const keyA = sortKeyOf(a, sortBy);
+    const keyB = sortKeyOf(b, sortBy);
+    if (keyA !== keyB) {
+      // Null dates and amounts go last in both directions
+      if (keyA === null) return 1;
+      if (keyB === null) return -1;
+      return compareKeys(keyA, keyB) * direction;
+    }
+    return a.row.name.localeCompare(b.row.name) || a.row.id.localeCompare(b.row.id);
+  });
+
+  let groupCounts: Record<HouseholdItemStatus, number> | undefined;
+  if (query.group === 'status') {
+    groupCounts = { planned: 0, purchased: 0, scheduled: 0, arrived: 0 };
+    for (const entry of entries) groupCounts[entry.row.status as HouseholdItemStatus] += 1;
+  }
+
+  const scopeTotal = db
+    .select({ count: sql<number>`COUNT(*)` })
+    .from(householdItems)
+    .where(query.status ? eq(householdItems.status, query.status) : undefined)
+    .get()!.count;
+
+  let expectedCents = 0;
+  let invoicedCents = 0;
+  let paidCents = 0;
+  for (const entry of entries) {
+    expectedCents += toCents(entry.expectedCost ?? 0);
+    invoicedCents += toCents(entry.invoiced);
+    paidCents += toCents(entry.paid);
+  }
+
+  const totalItems = entries.length;
+  const pageEntries = entries.slice((page - 1) * pageSize, page * pageSize);
+
+  const areaMap = loadAreaMap(db);
+  const grantsById = new Map([...purchaseMoney].map(([id, figures]) => [id, figures.grants]));
+  const chips = loadGrantChips(
+    db,
+    'household_item',
+    pageEntries.map((entry) => entry.row.id),
+  );
+  const items: HouseholdItemListRow[] = pageEntries.map((entry) => ({
+    ...toHouseholdItemSummary(db, entry.row, areaMap, vatRate, grantsById),
+    grants: chips.get(entry.row.id)!,
+    expectedCost: entry.expectedCost,
+    afterGrants: afterGrantsOf(entry.expectedCost, entry.grants),
+    paid: entry.paid,
+  }));
 
   return {
     items,
-    pagination: {
-      page,
-      pageSize,
-      totalItems,
-      totalPages,
+    pagination: { page, pageSize, totalItems, totalPages: Math.ceil(totalItems / pageSize) },
+    ...(groupCounts ? { groupCounts } : {}),
+    scopeTotal,
+    totals: {
+      expectedCost: toMajor(expectedCents),
+      invoiced: toMajor(invoicedCents),
+      paid: toMajor(paidCents),
     },
-    filterMeta,
   };
 }

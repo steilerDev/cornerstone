@@ -9,11 +9,14 @@
  *   calendarMode=month|week   (defaults to "month")
  */
 
+import { routeUrl } from '@cornerstone/shared';
+import { useCreateContext } from '../CreateMenu/CreateMenuContext.js';
 import { useState, useCallback, useRef, useMemo } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import type {
   TimelineWorkItem,
+  TimelineHoldsUp,
   TimelineMilestone,
   TimelineDependency,
   TimelineHouseholdItem,
@@ -40,7 +43,12 @@ import {
   getDayName,
   getWeekDates,
 } from './calendarUtils.js';
-import { computeActualDuration, toBcp47Locale } from '../../lib/formatters.js';
+import { formatDayRange, toBcp47Locale } from '../../lib/formatters.js';
+import { EmptyState } from '../EmptyState/EmptyState.js';
+import {
+  buildHouseholdItemTooltipData,
+  buildWorkItemTooltipData,
+} from '../GanttChart/tooltipData.js';
 import styles from './CalendarView.module.css';
 
 // ---------------------------------------------------------------------------
@@ -55,8 +63,12 @@ export interface CalendarViewProps {
   householdItems?: TimelineHouseholdItem[];
   /** Dependency edges — used to populate the tooltip Dependencies section. */
   dependencies?: TimelineDependency[];
-  /** Called when user clicks a milestone diamond — opens the milestone panel. */
+  /** Called when user clicks a milestone diamond — navigates to the milestone page. */
   onMilestoneClick?: (milestoneId: number) => void;
+  /** True when the schedule has no tasks, milestones or purchases at all, before filters. */
+  isEmpty?: boolean;
+  /** Holds-up counts from `GET /api/timeline` (computeHoldsUp); counts are 0 when absent. */
+  holdsUp?: TimelineHoldsUp;
 }
 
 // ---------------------------------------------------------------------------
@@ -122,6 +134,27 @@ function ChevronRightIcon() {
   );
 }
 
+function CalendarIcon() {
+  return (
+    <svg
+      xmlns="http://www.w3.org/2000/svg"
+      fill="none"
+      viewBox="0 0 24 24"
+      stroke="currentColor"
+      width="1em"
+      height="1em"
+      aria-hidden="true"
+    >
+      <path
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        strokeWidth={1.5}
+        d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"
+      />
+    </svg>
+  );
+}
+
 // ---------------------------------------------------------------------------
 // Tooltip debounce timings (matches GanttChart)
 // ---------------------------------------------------------------------------
@@ -147,6 +180,8 @@ export function CalendarView({
   householdItems = EMPTY_HOUSEHOLD_ITEMS,
   dependencies = EMPTY_DEPENDENCIES,
   onMilestoneClick,
+  isEmpty = false,
+  holdsUp,
 }: CalendarViewProps) {
   const { t } = useTranslation('schedule');
   const { resolvedLocale } = useLocale();
@@ -263,15 +298,15 @@ export function CalendarView({
 
   // Build reverse map: milestone ID → work item IDs that depend on it (via requiredMilestoneIds)
   const milestoneRequiredBy = useMemo(() => {
-    const map = new Map<number, string[]>();
+    const map = new Map<number, { id: string; title: string }[]>();
     for (const item of workItems) {
       if (item.requiredMilestoneIds && item.requiredMilestoneIds.length > 0) {
         for (const milestoneId of item.requiredMilestoneIds) {
           const existing = map.get(milestoneId);
           if (existing) {
-            existing.push(item.id);
+            existing.push({ id: item.id, title: item.title });
           } else {
-            map.set(milestoneId, [item.id]);
+            map.set(milestoneId, [{ id: item.id, title: item.title }]);
           }
         }
       }
@@ -286,44 +321,24 @@ export function CalendarView({
         // First tap: build tooltip data and show it
         const item = workItemById.get(itemId);
         if (item) {
-          const today = new Date();
-          const effectiveStart = item.actualStartDate ?? item.startDate;
-          const effectiveEnd = item.actualEndDate ?? item.endDate;
-          const actualDurationDays = computeActualDuration(effectiveStart, effectiveEnd, today);
-          setTooltipData({
-            kind: 'work-item',
-            title: item.title,
-            status: item.status,
-            startDate: item.startDate,
-            endDate: item.endDate,
-            durationDays: item.durationDays,
-            assignedUserName: item.assignedUser?.displayName ?? null,
-            plannedDurationDays: item.durationDays,
-            actualDurationDays,
-            dependencies: itemTooltipDepsMap.get(itemId),
-          });
+          setTooltipData(
+            buildWorkItemTooltipData(
+              item,
+              itemTooltipDepsMap.get(itemId),
+              new Date(),
+              holdsUp?.workItems[itemId]?.count ?? 0,
+            ),
+          );
         } else {
           const hi = householdItemById.get(itemId);
           if (hi) {
-            setTooltipData({
-              kind: 'household-item',
-              name: hi.name,
-              category: hi.category,
-              status: hi.status,
-              earliestDeliveryDate: hi.earliestDeliveryDate,
-              latestDeliveryDate: hi.latestDeliveryDate,
-              targetDeliveryDate: hi.targetDeliveryDate,
-              actualDeliveryDate: hi.actualDeliveryDate,
-              isLate: hi.isLate,
-              householdItemId: hi.id,
-              linkedItems: hiLinkedItemsMap.get(hi.id),
-            });
+            setTooltipData(buildHouseholdItemTooltipData(hi, hiLinkedItemsMap.get(hi.id)));
           }
         }
         // Position tooltip at viewport center as a safe default for touch
         setTooltipPosition({
-          x: typeof window !== 'undefined' ? window.innerWidth / 2 : 300,
-          y: typeof window !== 'undefined' ? window.innerHeight / 3 : 200,
+          x: window.innerWidth / 2,
+          y: window.innerHeight / 3,
         });
       } else {
         // Same item second tap — hide tooltip (navigation will follow)
@@ -340,6 +355,7 @@ export function CalendarView({
       activeTouchId,
       itemTooltipDepsMap,
       hiLinkedItemsMap,
+      holdsUp,
       handleTouchTap,
     ],
   );
@@ -353,22 +369,14 @@ export function CalendarView({
       const item = workItemById.get(itemId);
       if (item) {
         tooltipShowTimerRef.current = setTimeout(() => {
-          const today = new Date();
-          const effectiveStart = item.actualStartDate ?? item.startDate;
-          const effectiveEnd = item.actualEndDate ?? item.endDate;
-          const actualDurationDays = computeActualDuration(effectiveStart, effectiveEnd, today);
-          setTooltipData({
-            kind: 'work-item',
-            title: item.title,
-            status: item.status,
-            startDate: item.startDate,
-            endDate: item.endDate,
-            durationDays: item.durationDays,
-            assignedUserName: item.assignedUser?.displayName ?? null,
-            plannedDurationDays: item.durationDays,
-            actualDurationDays,
-            dependencies: itemTooltipDepsMap.get(itemId),
-          });
+          setTooltipData(
+            buildWorkItemTooltipData(
+              item,
+              itemTooltipDepsMap.get(itemId),
+              new Date(),
+              holdsUp?.workItems[itemId]?.count ?? 0,
+            ),
+          );
           setTooltipPosition({ x: mouseX, y: mouseY });
         }, TOOLTIP_SHOW_DELAY);
         return;
@@ -378,24 +386,19 @@ export function CalendarView({
       const hi = householdItemById.get(itemId);
       if (hi) {
         tooltipShowTimerRef.current = setTimeout(() => {
-          setTooltipData({
-            kind: 'household-item',
-            name: hi.name,
-            category: hi.category,
-            status: hi.status,
-            earliestDeliveryDate: hi.earliestDeliveryDate,
-            latestDeliveryDate: hi.latestDeliveryDate,
-            targetDeliveryDate: hi.targetDeliveryDate,
-            actualDeliveryDate: hi.actualDeliveryDate,
-            isLate: hi.isLate,
-            householdItemId: hi.id,
-            linkedItems: hiLinkedItemsMap.get(hi.id),
-          });
+          setTooltipData(buildHouseholdItemTooltipData(hi, hiLinkedItemsMap.get(hi.id)));
           setTooltipPosition({ x: mouseX, y: mouseY });
         }, TOOLTIP_SHOW_DELAY);
       }
     },
-    [workItemById, householdItemById, handleItemHoverStart, itemTooltipDepsMap, hiLinkedItemsMap],
+    [
+      workItemById,
+      householdItemById,
+      handleItemHoverStart,
+      itemTooltipDepsMap,
+      hiLinkedItemsMap,
+      holdsUp,
+    ],
   );
 
   const handleWorkItemMouseLeave = useCallback(() => {
@@ -425,13 +428,7 @@ export function CalendarView({
           })
           .filter((x): x is { id: string; title: string } => x !== null);
         // Dependent items — work items that depend on this milestone (via requiredMilestoneIds)
-        const dependentIds = milestoneRequiredBy.get(milestoneId) ?? [];
-        const dependentWorkItems = dependentIds
-          .map((wid) => {
-            const wi = workItemById.get(wid);
-            return wi ? { id: wid, title: wi.title } : null;
-          })
-          .filter((x): x is { id: string; title: string } => x !== null);
+        const dependentWorkItems = milestoneRequiredBy.get(milestoneId) ?? [];
         setTooltipData({
           kind: 'milestone',
           title: milestone.title,
@@ -442,11 +439,12 @@ export function CalendarView({
           completedAt: milestone.completedAt,
           linkedWorkItems,
           dependentWorkItems,
+          holdsUpCount: holdsUp?.milestones[String(milestoneId)]?.count ?? 0,
         });
         setTooltipPosition({ x: mouseX, y: mouseY });
       }, TOOLTIP_SHOW_DELAY);
     },
-    [milestoneById, workItemById, milestoneRequiredBy],
+    [milestoneById, workItemById, milestoneRequiredBy, holdsUp],
   );
 
   const handleMilestoneMouseLeave = useCallback(() => {
@@ -473,6 +471,19 @@ export function CalendarView({
   // Week navigation state — store as ISO string to avoid stale reference
   const [weekDateStr, setWeekDateStr] = useState(() => formatIsoDate(todayDate));
   const weekDate = parseIsoDate(weekDateStr);
+
+  // New › Milestone / Diary entry pre-fill the visible date: today when it is on screen, else
+  // the first day of the displayed month or week.
+  const visibleDate = useMemo(() => {
+    if (calendarMode === 'week') {
+      const days = getWeekDates(parseIsoDate(weekDateStr));
+      return (days.find((d) => d.isToday) ?? days[0]!).dateStr;
+    }
+    const todayStr = formatIsoDate(todayDate);
+    if (displayYear === todayYear && displayMonth === todayMonth) return todayStr;
+    return `${String(displayYear).padStart(4, '0')}-${String(displayMonth).padStart(2, '0')}-01`;
+  }, [calendarMode, weekDateStr, displayYear, displayMonth, todayYear, todayMonth, todayDate]);
+  useCreateContext({ date: visibleDate });
 
   // ---------------------------------------------------------------------------
   // Mode switching
@@ -534,13 +545,7 @@ export function CalendarView({
     // getWeekDates always returns exactly 7 elements
     const first = weekDays[0]!;
     const last = weekDays[6]!;
-    const firstMonth = getMonthName(first.date.getUTCMonth() + 1, localeString);
-    const lastMonth = getMonthName(last.date.getUTCMonth() + 1, localeString);
-    if (firstMonth === lastMonth) {
-      navLabel = `${firstMonth} ${first.dayOfMonth}–${last.dayOfMonth}, ${first.date.getUTCFullYear()}`;
-    } else {
-      navLabel = `${firstMonth} ${first.dayOfMonth} – ${lastMonth} ${last.dayOfMonth}, ${last.date.getUTCFullYear()}`;
-    }
+    navLabel = formatDayRange(first.date, last.date, localeString);
   }
 
   // ---------------------------------------------------------------------------
@@ -639,11 +644,20 @@ export function CalendarView({
         className={styles.gridArea}
         aria-label={
           calendarMode === 'week'
-            ? `Week of ${weekDayLabels}`
+            ? t('calendar.weekGridAriaLabel', { days: weekDayLabels })
             : `${getMonthName(displayMonth, localeString)} ${displayYear}`
         }
       >
-        {calendarMode === 'month' ? (
+        {isEmpty ? (
+          <div data-testid="calendar-empty">
+            <EmptyState
+              icon={<CalendarIcon />}
+              message={t('calendar.emptyState.message')}
+              description={t('calendar.emptyState.description')}
+              action={{ label: t('calendar.emptyState.action'), href: routeUrl('workItemNew') }}
+            />
+          </div>
+        ) : calendarMode === 'month' ? (
           <MonthGrid
             year={displayYear}
             month={displayMonth}

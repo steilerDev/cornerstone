@@ -8,6 +8,7 @@
 import { jest, describe, it, expect } from '@jest/globals';
 import { render, screen, fireEvent } from '@testing-library/react';
 import { GanttBar } from './GanttBar.js';
+import { LocaleProvider } from '../../contexts/LocaleContext.js';
 import type { BarInteractionState } from './GanttBar.js';
 import { BAR_HEIGHT, BAR_OFFSET_Y, ROW_HEIGHT } from './ganttUtils.js';
 import type { WorkItemStatus } from '@cornerstone/shared';
@@ -17,9 +18,11 @@ import type { WorkItemStatus } from '@cornerstone/shared';
 // Helper to render GanttBar inside an SVG (required for SVG elements in jsdom)
 function renderInSvg(props: React.ComponentProps<typeof GanttBar>): ReturnType<typeof render> {
   return render(
-    <svg>
-      <GanttBar {...props} />
-    </svg>,
+    <LocaleProvider>
+      <svg>
+        <GanttBar {...props} />
+      </svg>
+    </LocaleProvider>,
   );
 }
 
@@ -94,18 +97,17 @@ describe('GanttBar', () => {
     expect(group).toBeInTheDocument();
   });
 
-  it('has tabIndex=0 for keyboard navigation', () => {
+  it('is a pointer target only: tabIndex=-1 (the sidebar row is the keyboard route, D8)', () => {
     renderInSvg(DEFAULT_PROPS);
     const group = screen.getByRole('graphics-symbol');
-    // SVG elements use lowercase 'tabindex' attribute (per SVG spec),
-    // unlike HTML elements which use 'tabIndex'.
-    expect(group).toHaveAttribute('tabindex', '0');
+    // SVG elements use lowercase 'tabindex' attribute (per SVG spec).
+    expect(group).toHaveAttribute('tabindex', '-1');
   });
 
   it('builds aria-label from title and status', () => {
     renderInSvg({ ...DEFAULT_PROPS, title: 'Roof Installation', status: 'completed' });
     const group = screen.getByRole('graphics-symbol');
-    expect(group).toHaveAttribute('aria-label', 'Work item: Roof Installation, Completed');
+    expect(group).toHaveAttribute('aria-label', 'Task: Roof Installation, Done');
   });
 
   it('aria-label maps not_started status correctly', () => {
@@ -133,7 +135,7 @@ describe('GanttBar', () => {
     const group = screen.getByRole('graphics-symbol');
     expect(group).toHaveAttribute(
       'aria-label',
-      'Work item: Foundation Work, In progress, 2024-06-01 to 2024-07-31',
+      'Task: Foundation Work, In progress, Jun 1, 2024 to Jul 31, 2024',
     );
   });
 
@@ -146,7 +148,7 @@ describe('GanttBar', () => {
       endDate: null,
     });
     const group = screen.getByRole('graphics-symbol');
-    expect(group).toHaveAttribute('aria-label', 'Work item: Framing, Not started, from 2024-05-01');
+    expect(group).toHaveAttribute('aria-label', 'Task: Framing, Not started, from May 1, 2024');
   });
 
   it('aria-label has no date segment when neither startDate nor endDate is provided', () => {
@@ -158,14 +160,14 @@ describe('GanttBar', () => {
       endDate: null,
     });
     const group = screen.getByRole('graphics-symbol');
-    expect(group).toHaveAttribute('aria-label', 'Work item: Electrical, Not started');
+    expect(group).toHaveAttribute('aria-label', 'Task: Electrical, Not started');
   });
 
   it('aria-label has no date segment when startDate and endDate are both undefined', () => {
     // DEFAULT_PROPS has no startDate/endDate — omitting both props
     renderInSvg({ ...DEFAULT_PROPS, title: 'Plumbing', status: 'not_started' });
     const group = screen.getByRole('graphics-symbol');
-    expect(group).toHaveAttribute('aria-label', 'Work item: Plumbing, Not started');
+    expect(group).toHaveAttribute('aria-label', 'Task: Plumbing, Not started');
   });
 
   it('aria-label includes critical path suffix after date range', () => {
@@ -180,7 +182,7 @@ describe('GanttBar', () => {
     const group = screen.getByRole('graphics-symbol');
     expect(group).toHaveAttribute(
       'aria-label',
-      'Work item: Roofing, In progress, 2024-08-01 to 2024-08-15, critical path',
+      'Task: Roofing, In progress, Aug 1, 2024 to Aug 15, 2024, on the critical path',
     );
   });
 
@@ -196,7 +198,7 @@ describe('GanttBar', () => {
     const group = screen.getByRole('graphics-symbol');
     expect(group).toHaveAttribute(
       'aria-label',
-      'Work item: Insulation, Not started, critical path',
+      'Task: Insulation, Not started, on the critical path',
     );
   });
 
@@ -247,24 +249,22 @@ describe('GanttBar', () => {
 
   // ── Keyboard interactions ──────────────────────────────────────────────────
 
-  it('calls onClick with item id when Enter key is pressed', () => {
+  it('does not handle Enter on the bar (the row button opens the panel instead)', () => {
     const handleClick = jest.fn<(id: string) => void>();
     renderInSvg({ ...DEFAULT_PROPS, id: 'wi-enter-test', onClick: handleClick });
 
-    const group = screen.getByTestId('gantt-bar-wi-enter-test');
-    fireEvent.keyDown(group, { key: 'Enter' });
+    fireEvent.keyDown(screen.getByTestId('gantt-bar-wi-enter-test'), { key: 'Enter' });
 
-    expect(handleClick).toHaveBeenCalledWith('wi-enter-test');
+    expect(handleClick).not.toHaveBeenCalled();
   });
 
-  it('calls onClick with item id when Space key is pressed', () => {
+  it('does not handle Space on the bar', () => {
     const handleClick = jest.fn<(id: string) => void>();
     renderInSvg({ ...DEFAULT_PROPS, id: 'wi-space-test', onClick: handleClick });
 
-    const group = screen.getByTestId('gantt-bar-wi-space-test');
-    fireEvent.keyDown(group, { key: ' ' });
+    fireEvent.keyDown(screen.getByTestId('gantt-bar-wi-space-test'), { key: ' ' });
 
-    expect(handleClick).toHaveBeenCalledWith('wi-space-test');
+    expect(handleClick).not.toHaveBeenCalled();
   });
 
   it('does not call onClick for other keys', () => {
@@ -343,9 +343,11 @@ describe('GanttBar', () => {
 
       // Re-render with dimmed state
       rerender(
-        <svg>
-          <GanttBar {...DEFAULT_PROPS} interactionState={'dimmed' as BarInteractionState} />
-        </svg>,
+        <LocaleProvider>
+          <svg>
+            <GanttBar {...DEFAULT_PROPS} interactionState={'dimmed' as BarInteractionState} />
+          </svg>
+        </LocaleProvider>,
       );
       expect(group?.getAttribute('class')).toContain('dimmed');
       expect(group?.getAttribute('class')).not.toContain('highlighted');
@@ -361,9 +363,11 @@ describe('GanttBar', () => {
 
       // Re-render with default state
       rerender(
-        <svg>
-          <GanttBar {...DEFAULT_PROPS} interactionState={'default' as BarInteractionState} />
-        </svg>,
+        <LocaleProvider>
+          <svg>
+            <GanttBar {...DEFAULT_PROPS} interactionState={'default' as BarInteractionState} />
+          </svg>
+        </LocaleProvider>,
       );
       expect(group?.getAttribute('class')).not.toContain('dimmed');
       expect(group?.getAttribute('class')).not.toContain('highlighted');
@@ -493,7 +497,7 @@ describe('GanttBar', () => {
       }).not.toThrow();
     });
 
-    it('bar group still fires onClick on Enter when onFocus/onBlur are also wired', () => {
+    it('bar group fires onFocus and onBlur and no click on Enter when all are wired', () => {
       const onClick = jest.fn<(id: string) => void>();
       const onFocus = jest.fn<(event: React.FocusEvent<SVGGElement>) => void>();
       const onBlur = jest.fn<() => void>();
@@ -504,7 +508,7 @@ describe('GanttBar', () => {
       fireEvent.keyDown(group, { key: 'Enter' });
       fireEvent.blur(group);
 
-      expect(onClick).toHaveBeenCalledWith(DEFAULT_PROPS.id);
+      expect(onClick).not.toHaveBeenCalled();
       expect(onFocus).toHaveBeenCalledTimes(1);
       expect(onBlur).toHaveBeenCalledTimes(1);
     });
@@ -525,5 +529,50 @@ describe('GanttBar', () => {
 
       expect(callOrder).toEqual(['focus', 'blur']);
     });
+  });
+});
+
+describe('GanttBar late overlay (#2247, D7)', () => {
+  const LATE = {
+    ...DEFAULT_PROPS,
+    isLate: true,
+    hatchPatternId: 'hatch-1',
+    lateOutlineColor: '#cc0000',
+  };
+
+  it('draws a hatch rect over the bar with the danger outline', () => {
+    renderInSvg(LATE);
+    const overlay = screen.getByTestId(`gantt-bar-late-${LATE.id}`);
+    expect(overlay.getAttribute('fill')).toBe('url(#hatch-1)');
+    expect(overlay.getAttribute('stroke')).toBe('#cc0000');
+    expect(overlay.getAttribute('stroke-width')).toBe('2');
+    expect(overlay.getAttribute('pointer-events')).toBe('none');
+  });
+
+  it('draws nothing when the bar is not late', () => {
+    renderInSvg({ ...LATE, isLate: false });
+    expect(screen.queryByTestId(`gantt-bar-late-${LATE.id}`)).toBeNull();
+  });
+
+  it('draws nothing when no pattern id is given', () => {
+    renderInSvg({ ...LATE, hatchPatternId: undefined });
+    expect(screen.queryByTestId(`gantt-bar-late-${LATE.id}`)).toBeNull();
+  });
+});
+
+describe('GanttBar critical border (#2247)', () => {
+  it('draws the critical border only with isCritical and a colour', () => {
+    const { unmount } = renderInSvg({
+      ...DEFAULT_PROPS,
+      isCritical: true,
+      criticalBorderColor: '#aa5500',
+    });
+    const rect = screen.getByTestId(`gantt-bar-${DEFAULT_PROPS.id}`).querySelector('rect')!;
+    expect(rect.getAttribute('stroke')).toBe('#aa5500');
+    expect(rect.getAttribute('stroke-width')).toBe('2');
+    unmount();
+    renderInSvg({ ...DEFAULT_PROPS, isCritical: true });
+    const plain = screen.getByTestId(`gantt-bar-${DEFAULT_PROPS.id}`).querySelector('rect')!;
+    expect(plain.getAttribute('stroke')).toBeNull();
   });
 });

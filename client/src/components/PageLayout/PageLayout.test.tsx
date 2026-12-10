@@ -3,8 +3,13 @@
  */
 import { describe, it, expect } from '@jest/globals';
 import { createRef } from 'react';
-import { render, screen } from '@testing-library/react';
+import type { ReactElement } from 'react';
+import { render as rtlRender, screen } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
 import { PageLayout } from './PageLayout.js';
+
+// PageTitle reads the router (its title menu navigates), so every render sits inside one.
+const render = (ui: ReactElement) => rtlRender(ui, { wrapper: MemoryRouter });
 
 // CSS modules are mocked via identity-obj-proxy (classNames returned as-is)
 
@@ -57,19 +62,9 @@ describe('PageLayout', () => {
     expect(container.querySelector('.action')).toBeNull();
   });
 
-  // ── subNav prop ───────────────────────────────────────────────────────────
+  // ── no sub-navigation row (AC5, #2205) ────────────────────────────────────
 
-  it('renders subNav content when subNav prop is provided', () => {
-    render(
-      <PageLayout title="Test" subNav={<div data-testid="sub-nav">nav</div>}>
-        <p>content</p>
-      </PageLayout>,
-    );
-
-    expect(screen.getByTestId('sub-nav')).toBeInTheDocument();
-  });
-
-  it('does not render the subNav wrapper div when subNav is undefined', () => {
+  it('renders no sub-navigation wrapper or navigation landmark of its own', () => {
     const { container } = render(
       <PageLayout title="Test">
         <p>content</p>
@@ -77,41 +72,20 @@ describe('PageLayout', () => {
     );
 
     expect(container.querySelector('.subNav')).toBeNull();
+    expect(screen.queryByRole('navigation')).toBeNull();
   });
 
-  // ── maxWidth prop ─────────────────────────────────────────────────────────
-
-  it('does not apply containerNarrow class by default (wide)', () => {
-    const { container } = render(
-      <PageLayout title="Test">
+  it('puts the breadcrumb slot above the header row and nothing in between', () => {
+    render(
+      <PageLayout title="Test" breadcrumbs={<nav aria-label="Trail">trail</nav>}>
         <p>content</p>
       </PageLayout>,
     );
 
-    const outer = container.firstElementChild as HTMLElement;
-    expect(outer.className).not.toContain('containerNarrow');
-  });
-
-  it('applies containerNarrow class when maxWidth is "narrow"', () => {
-    const { container } = render(
-      <PageLayout title="Test" maxWidth="narrow">
-        <p>content</p>
-      </PageLayout>,
-    );
-
-    const outer = container.firstElementChild as HTMLElement;
-    expect(outer.className).toContain('containerNarrow');
-  });
-
-  it('does not apply containerNarrow class when maxWidth is "wide"', () => {
-    const { container } = render(
-      <PageLayout title="Test" maxWidth="wide">
-        <p>content</p>
-      </PageLayout>,
-    );
-
-    const outer = container.firstElementChild as HTMLElement;
-    expect(outer.className).not.toContain('containerNarrow');
+    const trail = screen.getByRole('navigation', { name: 'Trail' });
+    const heading = screen.getByRole('heading', { level: 1, name: 'Test' });
+    expect(trail.compareDocumentPosition(heading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(trail.nextElementSibling).toBe(heading.parentElement);
   });
 
   // ── testId prop ───────────────────────────────────────────────────────────
@@ -140,14 +114,13 @@ describe('PageLayout', () => {
 
   // ── combined props ────────────────────────────────────────────────────────
 
-  it('renders title, action, subNav, and children together correctly', () => {
+  it('renders title, action, breadcrumbs, and children together correctly', () => {
     render(
       <PageLayout
         title="Budget"
-        maxWidth="wide"
         testId="budget-page"
         action={<button type="button">Add</button>}
-        subNav={<nav aria-label="Budget nav">tabs</nav>}
+        breadcrumbs={<nav aria-label="Budget trail">trail</nav>}
       >
         <table>
           <tbody>
@@ -161,7 +134,7 @@ describe('PageLayout', () => {
 
     expect(screen.getByRole('heading', { level: 1, name: 'Budget' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Add' })).toBeInTheDocument();
-    expect(screen.getByRole('navigation', { name: 'Budget nav' })).toBeInTheDocument();
+    expect(screen.getByRole('navigation', { name: 'Budget trail' })).toBeInTheDocument();
     expect(screen.getByRole('cell', { name: 'Row 1' })).toBeInTheDocument();
   });
 
@@ -190,5 +163,74 @@ describe('PageLayout', () => {
     );
 
     expect(screen.getByRole('heading', { level: 1 })).not.toHaveAttribute('tabindex');
+  });
+  // -- breadcrumbs slot (#2203) --
+
+  it('renders the breadcrumbs slot before the heading', () => {
+    render(
+      <PageLayout title="Grants" breadcrumbs={<nav data-testid="trail">Money</nav>}>
+        <p>content</p>
+      </PageLayout>,
+    );
+
+    const trail = screen.getByTestId('trail');
+    const heading = screen.getByRole('heading', { level: 1, name: 'Grants' });
+    expect(trail.compareDocumentPosition(heading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('adds no element without the breadcrumbs prop', () => {
+    const { container } = render(
+      <PageLayout title="Grants">
+        <p>content</p>
+      </PageLayout>,
+    );
+
+    const first = container.firstElementChild?.firstElementChild;
+    expect(first).toHaveClass('header');
+    expect(first).toContainElement(screen.getByRole('heading', { level: 1, name: 'Grants' }));
+  });
+
+  // ── header slot (#2233) ───────────────────────────────────────────────────
+
+  it('renders a custom header instead of the built-in title row', () => {
+    const { container } = render(
+      <PageLayout header={<header data-testid="custom-header">Object</header>}>
+        <p>content</p>
+      </PageLayout>,
+    );
+
+    expect(screen.getByTestId('custom-header')).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { level: 1 })).toBeNull();
+    expect(container.querySelector('.header')).toBeNull();
+    expect(screen.getByText('content').parentElement).toHaveClass('content');
+  });
+
+  it('puts breadcrumbs, then the custom header, then the content, with the test id', () => {
+    const { container } = render(
+      <PageLayout
+        testId="object-page"
+        breadcrumbs={<nav data-testid="trail">Trail</nav>}
+        header={<header data-testid="custom-header">Object</header>}
+      >
+        <p data-testid="body">content</p>
+      </PageLayout>,
+    );
+
+    const root = screen.getByTestId('object-page');
+    expect(root).toBe(container.firstElementChild);
+    expect(root).toHaveClass('container');
+    expect(root).not.toHaveClass('containerNarrow');
+    expect(
+      Array.from(root.children).map((el) => el.getAttribute('data-testid') ?? el.className),
+    ).toEqual(['trail', 'custom-header', 'content']);
+  });
+
+  it('omits the test id attribute when none is given for a custom header', () => {
+    const { container } = render(
+      <PageLayout header={<header>Object</header>}>
+        <p>content</p>
+      </PageLayout>,
+    );
+    expect(container.firstElementChild).not.toHaveAttribute('data-testid');
   });
 });

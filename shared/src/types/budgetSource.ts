@@ -7,6 +7,7 @@
 import type { UserSummary } from './workItem.js';
 import type { BaseBudgetLine } from './budget.js';
 import type { AreaSummary } from './area.js';
+import type { MoneySourceFigures } from './money.js';
 
 /**
  * Runtime source of truth for the union — add new members here; the i18n parity guard in `client/src/i18n/unionKeys.test.ts` then requires a locale key (#2029).
@@ -25,9 +26,15 @@ export const BUDGET_SOURCE_TYPES = [
 export type BudgetSourceType = (typeof BUDGET_SOURCE_TYPES)[number];
 
 /**
+ * Lifecycle statuses of a budget source.
+ * Runtime source of truth for the union — add new members here; the i18n parity guard in `client/src/i18n/unionKeys.test.ts` then requires a locale key (#2029).
+ */
+export const BUDGET_SOURCE_STATUSES = ['active', 'exhausted', 'closed'] as const;
+
+/**
  * The current lifecycle status of a budget source.
  */
-export type BudgetSourceStatus = 'active' | 'exhausted' | 'closed';
+export type BudgetSourceStatus = (typeof BUDGET_SOURCE_STATUSES)[number];
 
 /**
  * Budget source entity as returned by the API.
@@ -141,4 +148,13 @@ export interface MoveBudgetLinesRequest {
 export interface MoveBudgetLinesResponse {
   movedWorkItemLines: number;
   movedHouseholdItemLines: number;
+}
+
+/**
+ * Response for GET /api/budget-sources/:id: the source plus the money service's figures for it
+ * (the same entry as `MoneySummary.sources`).
+ */
+export interface BudgetSourceDetailResponse {
+  budgetSource: BudgetSource;
+  money: MoneySourceFigures;
 }

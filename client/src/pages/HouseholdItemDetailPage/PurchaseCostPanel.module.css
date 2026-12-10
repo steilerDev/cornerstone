@@ -1,0 +1,11 @@
+.panel {
+  composes: panel from '../../styles/objectPage.module.css';
+}
+
+.costCard {
+  composes: card from '../../styles/shared.module.css';
+}
+
+.endClearance {
+  composes: pageEndClearance from '../../styles/objectPage.module.css';
+}

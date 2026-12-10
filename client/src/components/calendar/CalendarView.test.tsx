@@ -19,8 +19,16 @@ import {
 } from '@jest/globals';
 import { render, screen, fireEvent, cleanup, act } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
-import type { TimelineWorkItem, TimelineMilestone } from '@cornerstone/shared';
+import type {
+  TimelineWorkItem,
+  TimelineMilestone,
+  TimelineHouseholdItem,
+  TimelineHoldsUp,
+} from '@cornerstone/shared';
+import type * as I18nTypes from '../../i18n/index.js';
+import type * as FormattersTypes from '../../lib/formatters.js';
 import type * as CalendarViewTypes from './CalendarView.js';
+import { CreateMenuProvider, useCreatePrefill } from '../CreateMenu/CreateMenuContext.js';
 
 // ─── Mock: LocaleContext — CalendarView uses useLocale() directly ─────────────
 
@@ -43,6 +51,11 @@ jest.unstable_mockModule('../../contexts/LocaleContext.js', () => ({
 function makeWorkItem(id: string, startDate: string, endDate: string): TimelineWorkItem {
   return {
     id,
+    projectedStartDate: startDate,
+    projectedEndDate: endDate,
+    isLate: false,
+    lateDays: null,
+    isHeldUp: false,
     title: `Item ${id}`,
     status: 'not_started',
     startDate,
@@ -68,6 +81,10 @@ function makeMilestone(id: number, targetDate: string): TimelineMilestone {
     color: null,
     workItemIds: [],
     projectedDate: null,
+    isLate: false,
+    lateDays: null,
+    isEarly: false,
+    earlyDays: null,
     isCritical: false,
   };
 }
@@ -76,36 +93,15 @@ function makeMilestone(id: number, targetDate: string): TimelineMilestone {
 // Helper: parse human-readable aria-label back to a UTC midnight Date
 // ---------------------------------------------------------------------------
 
-const MONTH_NAME_TO_NUMBER: Record<string, number> = {
-  January: 1,
-  February: 2,
-  March: 3,
-  April: 4,
-  May: 5,
-  June: 6,
-  July: 7,
-  August: 8,
-  September: 9,
-  October: 10,
-  November: 11,
-  December: 12,
-};
-
 /**
- * Parses a gridcell aria-label in format "Weekday, Month D, YYYY" to a UTC midnight Date.
- * E.g. "Sunday, March 10, 2024" → new Date(Date.UTC(2024, 2, 10))
+ * Parses a gridcell data-date ("YYYY-MM-DD") to a UTC midnight Date.
  */
-function parseCellAriaLabel(label: string): Date {
-  // Format: "Weekday, Month D, YYYY"
-  // Remove the weekday prefix: "Month D, YYYY"
-  const withoutWeekday = label.replace(/^[A-Za-z]+, /, '');
-  // Now: "March 10, 2024"
-  const match = withoutWeekday.match(/^([A-Za-z]+) (\d+), (\d+)$/);
-  if (!match) throw new Error(`Cannot parse aria-label: "${label}"`);
-  const [, monthName, dayStr, yearStr] = match as [string, string, string, string];
-  const month = MONTH_NAME_TO_NUMBER[monthName];
-  if (!month) throw new Error(`Unknown month name: "${monthName}"`);
-  return new Date(Date.UTC(Number(yearStr), month - 1, Number(dayStr)));
+function parseCellDate(dateStr: string): Date {
+  // Gridcells expose their ISO date in data-date (the accessible name is the srOnly full date)
+  const match = dateStr.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!match) throw new Error(`Cannot parse data-date: "${dateStr}"`);
+  const [, y, m, d] = match as [string, string, string, string];
+  return new Date(Date.UTC(Number(y), Number(m) - 1, Number(d)));
 }
 
 // ---------------------------------------------------------------------------
@@ -113,11 +109,16 @@ function parseCellAriaLabel(label: string): Date {
 // ---------------------------------------------------------------------------
 
 let CalendarView: typeof CalendarViewTypes.CalendarView;
+// Loaded lazily: static imports would evaluate the real LocaleContext before the mock is registered.
+let i18n: typeof I18nTypes.default;
+let formatDayRange: typeof FormattersTypes.formatDayRange;
 
 beforeEach(async () => {
   if (!CalendarView) {
     const module = await import('./CalendarView.js');
     CalendarView = module.CalendarView;
+    i18n = (await import('../../i18n/index.js')).default;
+    formatDayRange = (await import('../../lib/formatters.js')).formatDayRange;
   }
 });
 
@@ -132,17 +133,28 @@ afterEach(() => {
 function renderCalendar(props: {
   workItems?: TimelineWorkItem[];
   milestones?: TimelineMilestone[];
+  householdItems?: TimelineHouseholdItem[];
   onMilestoneClick?: jest.Mock;
   initialSearchParams?: string;
+  isEmpty?: boolean;
 }) {
-  const { workItems = [], milestones = [], onMilestoneClick, initialSearchParams = '' } = props;
+  const {
+    workItems = [],
+    milestones = [],
+    householdItems,
+    onMilestoneClick,
+    initialSearchParams = '',
+    isEmpty,
+  } = props;
   const initialEntry = initialSearchParams ? `/?${initialSearchParams}` : '/';
   return render(
     <MemoryRouter initialEntries={[initialEntry]}>
       <CalendarView
         workItems={workItems}
         milestones={milestones}
+        householdItems={householdItems}
         onMilestoneClick={onMilestoneClick}
+        isEmpty={isEmpty}
       />
     </MemoryRouter>,
   );
@@ -190,9 +202,9 @@ describe('CalendarView', () => {
 
     it('renders the MonthGrid by default (month mode)', () => {
       renderCalendar({});
-      // MonthGrid has role="grid" with aria-label matching "Calendar for YYYY-MM"
+      // MonthGrid has role="grid" with aria-label "Calendar for <Month> <year>"
       const grid = screen.getByRole('grid');
-      expect(grid.getAttribute('aria-label')).toMatch(/^Calendar for \d{4}-\d{2}$/);
+      expect(grid.getAttribute('aria-label')).toMatch(/^Calendar for [A-Z][a-z]+ \d{4}$/);
     });
   });
 
@@ -352,42 +364,42 @@ describe('CalendarView', () => {
 
     it('navigates to previous week when Previous button is clicked', () => {
       const cells = screen.getAllByRole('gridcell');
-      const firstDayLabel = cells[0]!.getAttribute('aria-label')!;
+      const firstDayLabel = cells[0]!.getAttribute('data-date')!;
 
       fireEvent.click(screen.getByRole('button', { name: /previous week/i }));
 
       const newCells = screen.getAllByRole('gridcell');
-      const newFirstDayLabel = newCells[0]!.getAttribute('aria-label')!;
+      const newFirstDayLabel = newCells[0]!.getAttribute('data-date')!;
       expect(newFirstDayLabel).not.toBe(firstDayLabel);
       // The previous Sunday should be 7 days earlier
-      const original = parseCellAriaLabel(firstDayLabel);
-      const expected = parseCellAriaLabel(newFirstDayLabel);
+      const original = parseCellDate(firstDayLabel);
+      const expected = parseCellDate(newFirstDayLabel);
       expect(original.getTime() - expected.getTime()).toBe(7 * 24 * 60 * 60 * 1000);
     });
 
     it('navigates to next week when Next button is clicked', () => {
       const cells = screen.getAllByRole('gridcell');
-      const firstDayLabel = cells[0]!.getAttribute('aria-label')!;
+      const firstDayLabel = cells[0]!.getAttribute('data-date')!;
 
       fireEvent.click(screen.getByRole('button', { name: /next week/i }));
 
       const newCells = screen.getAllByRole('gridcell');
-      const newFirstDayLabel = newCells[0]!.getAttribute('aria-label')!;
-      const original = parseCellAriaLabel(firstDayLabel);
-      const expected = parseCellAriaLabel(newFirstDayLabel);
+      const newFirstDayLabel = newCells[0]!.getAttribute('data-date')!;
+      const original = parseCellDate(firstDayLabel);
+      const expected = parseCellDate(newFirstDayLabel);
       expect(expected.getTime() - original.getTime()).toBe(7 * 24 * 60 * 60 * 1000);
     });
 
     it('returns to current week when Today button is clicked', () => {
       const originalCells = screen
         .getAllByRole('gridcell')
-        .map((c) => c.getAttribute('aria-label')!);
+        .map((c) => c.getAttribute('data-date')!);
 
       // Navigate away two weeks
       fireEvent.click(screen.getByRole('button', { name: /next week/i }));
       fireEvent.click(screen.getByRole('button', { name: /next week/i }));
 
-      const movedCells = screen.getAllByRole('gridcell').map((c) => c.getAttribute('aria-label')!);
+      const movedCells = screen.getAllByRole('gridcell').map((c) => c.getAttribute('data-date')!);
       expect(movedCells).not.toEqual(originalCells);
 
       // Return
@@ -395,7 +407,7 @@ describe('CalendarView', () => {
 
       const returnedCells = screen
         .getAllByRole('gridcell')
-        .map((c) => c.getAttribute('aria-label')!);
+        .map((c) => c.getAttribute('data-date')!);
       expect(returnedCells).toEqual(originalCells);
     });
 
@@ -423,6 +435,16 @@ describe('CalendarView', () => {
       const heading = screen.getByRole('heading', { level: 2 });
       // Same month: "March 10–16, 2024" | Cross month: "March 29 – April 4, 2026"
       expect(heading.textContent).toMatch(/[A-Z][a-z]+ \d+\s*[–-]\s*([A-Z][a-z]+ )?\d+, \d{4}/);
+    });
+
+    it('week label is the formatDayRange of the displayed Sunday-Saturday cells', () => {
+      renderCalendar({ initialSearchParams: 'calendarMode=week' });
+      const cells = screen.getAllByRole('gridcell');
+      const first = parseCellDate(cells[0]!.getAttribute('data-date')!);
+      const last = parseCellDate(cells[6]!.getAttribute('data-date')!);
+      expect(screen.getByRole('heading', { level: 2 }).textContent).toBe(
+        formatDayRange(first, last, 'en-US'),
+      );
     });
 
     it('updates period label after month navigation', () => {
@@ -707,5 +729,693 @@ describe('CalendarView', () => {
       // Tooltip should never have appeared
       expect(screen.queryByTestId('gantt-tooltip')).not.toBeInTheDocument();
     });
+  });
+
+  // ── Empty state (#2198) ───────────────────────────────────────────────────
+
+  describe('empty state', () => {
+    it('renders the empty state with message, description and an Add a task link, and no grid', () => {
+      renderCalendar({ isEmpty: true });
+      const empty = screen.getByTestId('calendar-empty');
+      expect(empty).toHaveTextContent('Nothing is scheduled yet');
+      expect(empty).toHaveTextContent(
+        'Tasks, milestones and purchases appear here as soon as a task has dates.',
+      );
+      const link = screen.getByRole('link', { name: 'Add a task' });
+      expect(link).toHaveAttribute('href', '/project/work-items/new');
+      expect(screen.queryByRole('grid')).not.toBeInTheDocument();
+    });
+
+    it('keeps the toolbar usable: Next still changes the period label', () => {
+      renderCalendar({ isEmpty: true });
+      const before = screen.getByRole('heading', { level: 2 }).textContent;
+      fireEvent.click(screen.getByRole('button', { name: /next month/i }));
+      expect(screen.getByRole('heading', { level: 2 }).textContent).not.toBe(before);
+      expect(screen.getByTestId('calendar-empty')).toBeInTheDocument();
+    });
+
+    it('shows the empty state in week mode as well', () => {
+      renderCalendar({ isEmpty: true, initialSearchParams: 'calendarMode=week' });
+      expect(screen.getByTestId('calendar-empty')).toBeInTheDocument();
+      expect(screen.queryByRole('grid')).not.toBeInTheDocument();
+    });
+
+    it('renders the grid when isEmpty is false, even with empty arrays', () => {
+      renderCalendar({ isEmpty: false, workItems: [], milestones: [] });
+      expect(screen.queryByTestId('calendar-empty')).not.toBeInTheDocument();
+      expect(screen.getByRole('grid')).toBeInTheDocument();
+    });
+
+    it('renders the grid when isEmpty is omitted', () => {
+      renderCalendar({});
+      expect(screen.queryByTestId('calendar-empty')).not.toBeInTheDocument();
+    });
+  });
+
+  // ── Localised aria-labels (#2198) ─────────────────────────────────────────
+
+  describe('grid area aria-label from t()', () => {
+    afterEach(async () => {
+      await act(async () => {
+        await i18n.changeLanguage('en');
+      });
+    });
+
+    it('week mode reads "Woche vom ..." in German', async () => {
+      await act(async () => {
+        await i18n.changeLanguage('de');
+      });
+      renderCalendar({ initialSearchParams: 'calendarMode=week' });
+      const gridArea = screen.getByRole('grid').parentElement;
+      expect(gridArea?.getAttribute('aria-label')).toMatch(/^Woche vom /);
+    });
+
+    it('week mode reads "Week of ..." in English', () => {
+      renderCalendar({ initialSearchParams: 'calendarMode=week' });
+      const gridArea = screen.getByRole('grid').parentElement;
+      expect(gridArea?.getAttribute('aria-label')).toMatch(/^Week of /);
+    });
+
+    it('month grid reads "Kalender für ..." in German', async () => {
+      await act(async () => {
+        await i18n.changeLanguage('de');
+      });
+      renderCalendar({});
+      expect(screen.getByRole('grid').getAttribute('aria-label')).toMatch(/^Kalender für /);
+    });
+  });
+
+  // ── Tooltip content: area, company, purchase (#2198) ──────────────────────
+
+  describe('tooltip content from the shared builders', () => {
+    beforeEach(() => {
+      jest.useFakeTimers();
+    });
+
+    afterEach(() => {
+      jest.useRealTimers();
+    });
+
+    function thisMonthDate(day: number): string {
+      const now = new Date();
+      return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+    }
+
+    it('shows the area path and the Company when hovering a task with both', () => {
+      const item: TimelineWorkItem = {
+        ...makeWorkItem('wi-area', thisMonthDate(5), thisMonthDate(5)),
+        title: 'Test Tiling',
+        area: {
+          id: 'a-kitchen',
+          name: 'Test Kitchen',
+          color: null,
+          ancestors: [{ id: 'a-root', name: 'Test House', color: null }],
+        },
+        assignedVendor: { id: 'v1', name: 'Sample Tiling Ltd', trade: null },
+      };
+      renderCalendar({ workItems: [item] });
+      fireEvent.mouseEnter(screen.getByTestId('calendar-item'), { clientX: 300, clientY: 200 });
+      act(() => {
+        jest.advanceTimersByTime(150);
+      });
+      const tooltip = screen.getByTestId('gantt-tooltip');
+      expect(screen.getByTestId('gantt-tooltip-area')).toHaveTextContent(
+        'Test House › Test Kitchen',
+      );
+      expect(screen.getByTestId('gantt-tooltip-company')).toHaveTextContent('Sample Tiling Ltd');
+      expect(tooltip).toHaveTextContent('Test Tiling');
+    });
+
+    it('shows a Waits for / Holds up grouping built from the dependencies', () => {
+      const a = { ...makeWorkItem('a', thisMonthDate(3), thisMonthDate(3)), title: 'Test Before' };
+      const b = { ...makeWorkItem('b', thisMonthDate(5), thisMonthDate(5)), title: 'Test Middle' };
+      const c = { ...makeWorkItem('c', thisMonthDate(7), thisMonthDate(7)), title: 'Test After' };
+      render(
+        <MemoryRouter>
+          <CalendarView
+            workItems={[a, b, c]}
+            milestones={[]}
+            dependencies={[
+              {
+                predecessorId: 'a',
+                successorId: 'b',
+                dependencyType: 'finish_to_start',
+                leadLagDays: 0,
+              },
+              {
+                predecessorId: 'b',
+                successorId: 'c',
+                dependencyType: 'finish_to_start',
+                leadLagDays: 0,
+              },
+            ]}
+          />
+        </MemoryRouter>,
+      );
+      const middle = screen
+        .getAllByTestId('calendar-item')
+        .find((el) => el.textContent?.includes('Test Middle'))!;
+      fireEvent.mouseEnter(middle, { clientX: 300, clientY: 200 });
+      act(() => {
+        jest.advanceTimersByTime(150);
+      });
+      expect(screen.getByTestId('gantt-tooltip-waits-for')).toHaveTextContent('Test Before');
+      expect(screen.getByTestId('gantt-tooltip-holds-up')).toHaveTextContent('Test After');
+    });
+
+    it('shows the purchase status word and area when hovering a purchase chip', () => {
+      const purchase: TimelineHouseholdItem = {
+        id: 'hi-1',
+        name: 'Sample Sofa',
+        category: 'furniture',
+        status: 'purchased',
+        targetDeliveryDate: thisMonthDate(9),
+        earliestDeliveryDate: null,
+        latestDeliveryDate: null,
+        actualDeliveryDate: null,
+        isLate: false,
+        dependencyIds: [],
+        area: { id: 'a-living', name: 'Test Living Room', color: null, ancestors: [] },
+      };
+      renderCalendar({ householdItems: [purchase] });
+      fireEvent.mouseEnter(screen.getByTestId('calendar-hi-item'), { clientX: 300, clientY: 200 });
+      act(() => {
+        jest.advanceTimersByTime(150);
+      });
+      const tooltip = screen.getByTestId('gantt-tooltip');
+      expect(tooltip).toHaveTextContent('Ordered');
+      expect(screen.getByTestId('gantt-tooltip-area')).toHaveTextContent('Test Living Room');
+    });
+
+    it('shows the tooltip when an item receives keyboard focus', () => {
+      const item = makeWorkItem('wi-focus', thisMonthDate(6), thisMonthDate(6));
+      renderCalendar({ workItems: [item] });
+      fireEvent.focus(screen.getByTestId('calendar-item'));
+      act(() => {
+        jest.advanceTimersByTime(150);
+      });
+      expect(screen.getByTestId('gantt-tooltip')).toBeInTheDocument();
+    });
+
+    it('hides the tooltip when the focused item is blurred', () => {
+      const item = makeWorkItem('wi-blur', thisMonthDate(6), thisMonthDate(6));
+      renderCalendar({ workItems: [item] });
+      const el = screen.getByTestId('calendar-item');
+      fireEvent.focus(el);
+      act(() => {
+        jest.advanceTimersByTime(150);
+      });
+      fireEvent.blur(el);
+      act(() => {
+        jest.advanceTimersByTime(500);
+      });
+      expect(screen.queryByTestId('gantt-tooltip')).not.toBeInTheDocument();
+    });
+  });
+
+  // ── Touch two-tap and linked items (#2198) ────────────────────────────────
+
+  describe('touch device and linked purchases', () => {
+    const originalMatchMedia = window.matchMedia;
+
+    beforeEach(() => {
+      jest.useFakeTimers();
+      window.matchMedia = ((query: string) => ({
+        matches: query === '(pointer: coarse)',
+        media: query,
+        onchange: null,
+        addEventListener: () => {},
+        removeEventListener: () => {},
+        addListener: () => {},
+        removeListener: () => {},
+        dispatchEvent: () => false,
+      })) as unknown as typeof window.matchMedia;
+    });
+
+    afterEach(() => {
+      window.matchMedia = originalMatchMedia;
+      jest.useRealTimers();
+    });
+
+    function thisMonthDate(day: number): string {
+      const now = new Date();
+      return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+    }
+
+    function makePurchase(overrides: Partial<TimelineHouseholdItem> = {}): TimelineHouseholdItem {
+      return {
+        id: 'hi-1',
+        name: 'Sample Sofa',
+        category: 'furniture',
+        status: 'scheduled',
+        targetDeliveryDate: thisMonthDate(9),
+        earliestDeliveryDate: null,
+        latestDeliveryDate: null,
+        actualDeliveryDate: null,
+        isLate: false,
+        dependencyIds: [],
+        ...overrides,
+      };
+    }
+
+    it('the first tap on a task shows its tooltip with area and Company instead of navigating', () => {
+      const item: TimelineWorkItem = {
+        ...makeWorkItem('wi-touch', thisMonthDate(5), thisMonthDate(5)),
+        area: { id: 'a1', name: 'Test Kitchen', color: null, ancestors: [] },
+        assignedVendor: { id: 'v1', name: 'Sample Tiling Ltd', trade: null },
+      };
+      renderCalendar({ workItems: [item] });
+      fireEvent.click(screen.getByTestId('calendar-item'));
+      expect(screen.getByTestId('gantt-tooltip-area')).toHaveTextContent('Test Kitchen');
+      expect(screen.getByTestId('gantt-tooltip-company')).toHaveTextContent('Sample Tiling Ltd');
+    });
+
+    it('the second tap on the same task hides the tooltip again', () => {
+      const item = makeWorkItem('wi-touch2', thisMonthDate(5), thisMonthDate(5));
+      renderCalendar({ workItems: [item] });
+      const el = screen.getByTestId('calendar-item');
+      fireEvent.click(el);
+      expect(screen.getByTestId('gantt-tooltip')).toBeInTheDocument();
+      fireEvent.click(el);
+      expect(screen.queryByTestId('gantt-tooltip')).not.toBeInTheDocument();
+    });
+
+    it('the first tap on a purchase shows its tooltip with the status word and linked tasks', () => {
+      const predecessor = {
+        ...makeWorkItem('wi-pre', thisMonthDate(3), thisMonthDate(3)),
+        title: 'Test Prep',
+      };
+      const purchase = makePurchase({
+        area: { id: 'a2', name: 'Test Living Room', color: null, ancestors: [] },
+        dependencyIds: [
+          { predecessorType: 'work_item', predecessorId: 'wi-pre' },
+          { predecessorType: 'milestone', predecessorId: '4' },
+          { predecessorType: 'work_item', predecessorId: 'wi-missing' },
+        ],
+      });
+      renderCalendar({
+        workItems: [predecessor],
+        milestones: [{ ...makeMilestone(4, thisMonthDate(2)), title: 'Test Shell Done' }],
+        householdItems: [purchase],
+      });
+      fireEvent.click(screen.getByTestId('calendar-hi-item'));
+      const tooltip = screen.getByTestId('gantt-tooltip');
+      expect(tooltip).toHaveTextContent('Delivery scheduled');
+      expect(screen.getByTestId('gantt-tooltip-area')).toHaveTextContent('Test Living Room');
+      expect(tooltip).toHaveTextContent('Test Prep');
+      expect(tooltip).toHaveTextContent('Test Shell Done');
+    });
+
+    it('hovering a purchase with linked tasks lists them in the tooltip (pointer devices)', () => {
+      window.matchMedia = ((query: string) => ({
+        matches: false,
+        media: query,
+        onchange: null,
+        addEventListener: () => {},
+        removeEventListener: () => {},
+        addListener: () => {},
+        removeListener: () => {},
+        dispatchEvent: () => false,
+      })) as unknown as typeof window.matchMedia;
+      const predecessor = {
+        ...makeWorkItem('wi-pre', thisMonthDate(3), thisMonthDate(3)),
+        title: 'Test Prep',
+      };
+      renderCalendar({
+        workItems: [predecessor],
+        householdItems: [
+          makePurchase({
+            dependencyIds: [{ predecessorType: 'work_item', predecessorId: 'wi-pre' }],
+          }),
+        ],
+      });
+      fireEvent.mouseEnter(screen.getByTestId('calendar-hi-item'), { clientX: 10, clientY: 10 });
+      act(() => {
+        jest.advanceTimersByTime(150);
+      });
+      expect(screen.getByTestId('gantt-tooltip')).toHaveTextContent('Test Prep');
+    });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// New menu context (#2212): the visible date pre-fills New > Milestone / Diary entry
+// ---------------------------------------------------------------------------
+
+describe('CalendarView create context (#2212)', () => {
+  function PrefillProbe() {
+    return <output data-testid="prefill">{JSON.stringify(useCreatePrefill())}</output>;
+  }
+
+  function renderWithMenu(searchParams = '') {
+    return render(
+      <MemoryRouter initialEntries={[searchParams ? `/?${searchParams}` : '/']}>
+        <CreateMenuProvider moneyPage={false} wide sheetOpen={false} onSheetOpenChange={() => {}}>
+          <CalendarView workItems={[]} milestones={[]} />
+          <PrefillProbe />
+        </CreateMenuProvider>
+      </MemoryRouter>,
+    );
+  }
+
+  const prefill = () => JSON.parse(screen.getByTestId('prefill').textContent ?? '{}');
+
+  beforeEach(() => {
+    jest.useFakeTimers({ now: new Date(2026, 2, 18, 12, 0, 0) });
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  it('month mode on the current month: today', () => {
+    renderWithMenu();
+    expect(prefill()).toEqual({ date: '2026-03-18' });
+  });
+
+  it('month mode on another month: the first day of the displayed month', () => {
+    renderWithMenu();
+    fireEvent.click(screen.getByRole('button', { name: /previous month/i }));
+    expect(prefill()).toEqual({ date: '2026-02-01' });
+    fireEvent.click(screen.getByRole('button', { name: /next month/i }));
+    fireEvent.click(screen.getByRole('button', { name: /next month/i }));
+    expect(prefill()).toEqual({ date: '2026-04-01' });
+  });
+
+  it('returns to today when navigating back to the current month', () => {
+    renderWithMenu();
+    fireEvent.click(screen.getByRole('button', { name: /previous month/i }));
+    fireEvent.click(screen.getByRole('button', { name: /^today$/i }));
+    expect(prefill()).toEqual({ date: '2026-03-18' });
+  });
+
+  it('week mode on the current week: today', () => {
+    renderWithMenu('calendarMode=week');
+    expect(prefill()).toEqual({ date: '2026-03-18' });
+  });
+
+  it('week mode on another week: the first day of the displayed week', () => {
+    renderWithMenu('calendarMode=week');
+    fireEvent.click(screen.getByRole('button', { name: /previous week/i }));
+    expect(prefill()).toEqual({ date: '2026-03-08' });
+  });
+
+  it('never carries an area or a company (the calendar has neither)', () => {
+    renderWithMenu();
+    expect(Object.keys(prefill())).toEqual(['date']);
+  });
+
+  it('clears the context when the calendar unmounts', () => {
+    const { rerender } = renderWithMenu();
+    rerender(
+      <MemoryRouter>
+        <CreateMenuProvider moneyPage={false} wide sheetOpen={false} onSheetOpenChange={() => {}}>
+          <PrefillProbe />
+        </CreateMenuProvider>
+      </MemoryRouter>,
+    );
+    expect(prefill()).toEqual({});
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Story #2232 — "Holds up n tasks" comes from the server's holdsUp counts
+// ---------------------------------------------------------------------------
+
+describe('CalendarView — holds-up count from the holdsUp prop (#2232)', () => {
+  beforeAll(() => {
+    jest.useFakeTimers();
+  });
+
+  afterAll(() => {
+    jest.useRealTimers();
+  });
+
+  function monthDay(day: string) {
+    const now = new Date();
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${day}`;
+  }
+
+  function renderWithHoldsUp(holdsUp: TimelineHoldsUp | undefined) {
+    const item = makeWorkItem('wi-h', monthDay('06'), monthDay('06'));
+    const dependent = makeWorkItem('wi-dep', monthDay('20'), monthDay('20'));
+    dependent.requiredMilestoneIds = [10];
+    const milestone = makeMilestone(10, monthDay('12'));
+    return render(
+      <MemoryRouter>
+        <CalendarView workItems={[item, dependent]} milestones={[milestone]} holdsUp={holdsUp} />
+      </MemoryRouter>,
+    );
+  }
+
+  const COUNTS: TimelineHoldsUp = {
+    workItems: { 'wi-h': { count: 3, startingWithin14Days: 1 } },
+    milestones: { '10': { count: 5, startingWithin14Days: 0 } },
+  };
+
+  it('hovering a task shows the server count', () => {
+    renderWithHoldsUp(COUNTS);
+    fireEvent.mouseEnter(screen.getAllByTestId('calendar-item')[0]!, {
+      clientX: 300,
+      clientY: 200,
+    });
+    act(() => {
+      jest.advanceTimersByTime(150);
+    });
+    expect(screen.getByTestId('gantt-tooltip-holds-up')).toHaveTextContent('Holds up 3 tasks');
+  });
+
+  it('hovering a milestone shows the server count for that milestone', () => {
+    renderWithHoldsUp(COUNTS);
+    fireEvent.mouseEnter(screen.getByTestId('calendar-milestone'), { clientX: 200, clientY: 150 });
+    act(() => {
+      jest.advanceTimersByTime(150);
+    });
+    expect(screen.getByTestId('gantt-tooltip')).toHaveTextContent('Holds up 5 tasks');
+  });
+
+  it('falls back to 0 without the holdsUp prop', () => {
+    renderWithHoldsUp(undefined);
+    fireEvent.mouseEnter(screen.getByTestId('calendar-milestone'), { clientX: 200, clientY: 150 });
+    act(() => {
+      jest.advanceTimersByTime(150);
+    });
+    expect(screen.getByTestId('gantt-tooltip')).toHaveTextContent('Holds up 0 tasks');
+  });
+
+  it('falls back to 0 for a task missing from holdsUp', () => {
+    renderWithHoldsUp({ workItems: {}, milestones: {} });
+    fireEvent.mouseEnter(screen.getAllByTestId('calendar-item')[0]!, {
+      clientX: 300,
+      clientY: 200,
+    });
+    act(() => {
+      jest.advanceTimersByTime(150);
+    });
+    expect(screen.getByTestId('gantt-tooltip')).not.toHaveTextContent(/Holds up [1-9]/);
+  });
+});
+
+describe('CalendarView — hover timing and tooltip link edge cases (#2232 coverage)', () => {
+  beforeEach(() => {
+    jest.useFakeTimers();
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  function monthDay(day: number) {
+    const now = new Date();
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+  }
+
+  function purchase(id: string, overrides: Partial<TimelineHouseholdItem> = {}) {
+    return {
+      id,
+      name: `Test ${id}`,
+      category: 'furniture',
+      status: 'scheduled',
+      targetDeliveryDate: monthDay(9),
+      earliestDeliveryDate: null,
+      latestDeliveryDate: null,
+      actualDeliveryDate: null,
+      isLate: false,
+      dependencyIds: [],
+      ...overrides,
+    } as TimelineHouseholdItem;
+  }
+
+  function itemByTitle(title: string): HTMLElement {
+    const el = screen
+      .getAllByTestId('calendar-item')
+      .find((e) => (e.textContent ?? '').includes(title));
+    if (!el) throw new Error(`No calendar item with title ${title}`);
+    return el;
+  }
+
+  function show(el: HTMLElement) {
+    fireEvent.mouseEnter(el, { clientX: 300, clientY: 200 });
+    act(() => {
+      jest.advanceTimersByTime(150);
+    });
+  }
+
+  it('re-entering an item before the leave delay ends keeps its tooltip', () => {
+    const item = makeWorkItem('wi-flicker', monthDay(5), monthDay(5));
+    renderCalendar({ workItems: [item] });
+    const el = screen.getByTestId('calendar-item');
+
+    fireEvent.mouseEnter(el, { clientX: 300, clientY: 200 });
+    fireEvent.mouseLeave(el);
+    fireEvent.mouseEnter(el, { clientX: 300, clientY: 200 });
+    act(() => {
+      jest.advanceTimersByTime(150);
+    });
+
+    expect(screen.getByTestId('gantt-tooltip')).toBeInTheDocument();
+  });
+
+  it('moving the pointer over an item and over a milestone keeps its tooltip open', () => {
+    renderCalendar({
+      workItems: [makeWorkItem('wi-move', monthDay(5), monthDay(5))],
+      milestones: [makeMilestone(3, monthDay(12))],
+    });
+    show(screen.getByTestId('calendar-item'));
+    fireEvent.mouseMove(screen.getByTestId('calendar-item'), { clientX: 320, clientY: 210 });
+    expect(screen.getByTestId('gantt-tooltip')).toBeInTheDocument();
+
+    const diamond = screen.getByTestId('calendar-milestone');
+    show(diamond);
+    fireEvent.mouseMove(diamond, { clientX: 330, clientY: 220 });
+    fireEvent.mouseLeave(diamond);
+    act(() => {
+      jest.advanceTimersByTime(150);
+    });
+    expect(screen.queryByTestId('gantt-tooltip')).not.toBeInTheDocument();
+  });
+
+  it('hovering a milestone again before the hide delay ends keeps it showing', () => {
+    renderCalendar({ milestones: [makeMilestone(4, monthDay(12))] });
+    const diamond = screen.getByTestId('calendar-milestone');
+    show(diamond);
+    fireEvent.mouseLeave(diamond);
+    fireEvent.mouseEnter(diamond, { clientX: 200, clientY: 150 });
+    act(() => {
+      jest.advanceTimersByTime(150);
+    });
+    expect(screen.getByTestId('gantt-tooltip')).toHaveTextContent('Milestone 4');
+  });
+
+  it('lists predecessors and successors in a task tooltip and ignores edges to unknown tasks', () => {
+    const a = { ...makeWorkItem('wi-a', monthDay(5), monthDay(5)), title: 'Test Alpha' };
+    const b = { ...makeWorkItem('wi-b', monthDay(7), monthDay(7)), title: 'Test Beta' };
+    render(
+      <MemoryRouter>
+        <CalendarView
+          workItems={[a, b]}
+          milestones={[]}
+          dependencies={[
+            {
+              predecessorId: 'wi-a',
+              successorId: 'wi-b',
+              dependencyType: 'finish_to_start',
+              leadLagDays: 0,
+            },
+            {
+              predecessorId: 'wi-a',
+              successorId: 'wi-ghost',
+              dependencyType: 'finish_to_start',
+              leadLagDays: 0,
+            },
+            {
+              predecessorId: 'wi-ghost',
+              successorId: 'wi-b',
+              dependencyType: 'finish_to_start',
+              leadLagDays: 0,
+            },
+            {
+              predecessorId: 'wi-ghost',
+              successorId: 'wi-ghost-2',
+              dependencyType: 'finish_to_start',
+              leadLagDays: 0,
+            },
+          ]}
+        />
+      </MemoryRouter>,
+    );
+
+    show(itemByTitle('Test Alpha'));
+    expect(screen.getByTestId('gantt-tooltip')).toHaveTextContent('Test Beta');
+    expect(screen.getByTestId('gantt-tooltip')).not.toHaveTextContent('wi-ghost');
+
+    show(itemByTitle('Test Beta'));
+    expect(screen.getByTestId('gantt-tooltip')).toHaveTextContent('Test Alpha');
+    expect(screen.getByTestId('gantt-tooltip')).not.toHaveTextContent('wi-ghost');
+  });
+
+  it('lists every task that depends on a milestone and skips linked tasks that are missing', () => {
+    const first = {
+      ...makeWorkItem('wi-r1', monthDay(14), monthDay(14)),
+      title: 'Test Needs One',
+      requiredMilestoneIds: [10],
+    };
+    const second = {
+      ...makeWorkItem('wi-r2', monthDay(16), monthDay(16)),
+      title: 'Test Needs Two',
+      requiredMilestoneIds: [10],
+    };
+    const linked = { ...makeWorkItem('wi-l', monthDay(3), monthDay(3)), title: 'Test Feeds It' };
+    const milestone = { ...makeMilestone(10, monthDay(12)), workItemIds: ['wi-l', 'wi-ghost'] };
+    renderCalendar({ workItems: [first, second, linked], milestones: [milestone] });
+
+    show(screen.getByTestId('calendar-milestone'));
+
+    const tip = screen.getByTestId('gantt-tooltip');
+    expect(tip).toHaveTextContent('Test Needs One');
+    expect(tip).toHaveTextContent('Test Needs Two');
+    expect(tip).toHaveTextContent('Test Feeds It');
+    expect(tip).not.toHaveTextContent('wi-ghost');
+  });
+
+  it('shows a milestone tooltip when the milestone lists no linked tasks field', () => {
+    const milestone = {
+      ...makeMilestone(11, monthDay(12)),
+      workItemIds: undefined,
+    } as unknown as TimelineMilestone;
+    renderCalendar({ milestones: [milestone] });
+    show(screen.getByTestId('calendar-milestone'));
+    expect(screen.getByTestId('gantt-tooltip')).toHaveTextContent('Milestone 11');
+  });
+
+  it('shows a purchase tooltip without links when its predecessors are unknown or missing', () => {
+    const lone = purchase('hi-lone', {
+      dependencyIds: [
+        { predecessorType: 'work_item', predecessorId: 'wi-ghost' },
+        { predecessorType: 'milestone', predecessorId: '99' },
+      ],
+    });
+    const solo = purchase('hi-solo', { targetDeliveryDate: monthDay(11) });
+    renderCalendar({ householdItems: [lone, solo] });
+
+    const items = screen.getAllByTestId('calendar-hi-item');
+    show(items[0]!);
+
+    expect(screen.getByTestId('gantt-tooltip')).toHaveTextContent('Test hi-lone');
+    expect(screen.getByTestId('gantt-tooltip')).not.toHaveTextContent('wi-ghost');
+  });
+
+  it('links a purchase to a known milestone in its tooltip', () => {
+    const linkedPurchase = purchase('hi-ms', {
+      dependencyIds: [{ predecessorType: 'milestone', predecessorId: '10' }],
+    });
+    renderCalendar({
+      milestones: [makeMilestone(10, monthDay(2))],
+      householdItems: [linkedPurchase],
+    });
+
+    show(screen.getAllByTestId('calendar-hi-item')[0]!);
+
+    expect(screen.getByTestId('gantt-tooltip')).toHaveTextContent('Milestone 10');
   });
 });

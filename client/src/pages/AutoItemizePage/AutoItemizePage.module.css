@@ -1,5 +1,5 @@
 .pageContainer {
-  height: 100vh;
+  height: calc(100dvh - var(--topbar-height) - var(--shell-bottom-height));
   display: flex;
   flex-direction: column;
 }
@@ -18,26 +18,23 @@
 }
 
 .pageTitle {
-  flex: 1;
   font-size: var(--font-size-xl);
   font-weight: var(--font-weight-semibold);
   color: var(--color-text-primary);
   margin: 0;
+  overflow-wrap: anywhere;
 }
 
-.breadcrumb {
-  font-size: var(--font-size-sm);
-  color: var(--color-primary);
-  text-decoration: none;
-}
-
-.breadcrumb:hover {
-  text-decoration: underline;
+.headerMain {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
 }
 
 .pageBody {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: var(--spacing-6);
   padding: var(--spacing-6);
   /* align-items defaults to stretch — grid items fill the row height.
@@ -49,7 +46,7 @@
 
 @media (max-width: 860px) {
   .pageBody {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .previewColumn {
@@ -62,6 +59,7 @@
 }
 
 .formColumn {
+  min-width: 0;
   display: flex;
   flex-direction: column;
   gap: var(--spacing-4);
@@ -85,6 +83,7 @@
 }
 
 .metadataCard {
+  min-width: 0;
   background: var(--color-bg-secondary);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-lg);
@@ -164,15 +163,6 @@
   cursor: pointer;
 }
 
-.loadingColumn {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: var(--spacing-4);
-  min-height: 320px;
-}
-
 .analyzingCaption {
   font-size: var(--font-size-sm);
   color: var(--color-text-muted);
@@ -207,91 +197,6 @@
   gap: var(--spacing-2);
 }
 
-.modalActions {
-  display: flex;
-  gap: var(--spacing-2);
-  margin-top: var(--spacing-4);
-  justify-content: flex-end;
-}
-
-/* PDF Preview Styles */
-
-.pdfPreviewWrapper {
-  position: relative;
-  border-radius: var(--radius-lg);
-  overflow: hidden;
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-}
-
-.pdfIframe {
-  width: 100%;
-  flex: 1;
-  min-height: 0;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg);
-  background: var(--color-bg-tertiary);
-  display: block;
-}
-
-.pdfLoadingOverlay {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: var(--color-bg-tertiary);
-  border-radius: var(--radius-lg);
-  z-index: var(--z-dropdown);
-}
-
-.pdfFallback {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: var(--spacing-3);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg);
-  background: var(--color-bg-secondary);
-  min-height: 200px;
-  padding: var(--spacing-6);
-}
-
-.pdfFallbackLabel {
-  font-size: var(--font-size-sm);
-  color: var(--color-text-muted);
-}
-
-.pdfFallbackLink {
-  color: var(--color-primary);
-  text-decoration: none;
-  font-size: var(--font-size-sm);
-  font-weight: var(--font-weight-medium);
-  transition: var(--transition-button);
-}
-
-.pdfFallbackLink:hover {
-  color: var(--color-primary-hover);
-  text-decoration: underline;
-}
-
-.pdfFallbackLink:focus-visible {
-  outline: none;
-  box-shadow: var(--shadow-focus);
-  border-radius: var(--radius-sm);
-}
-
-@media (max-width: 860px) {
-  .pdfIframe {
-    min-height: 60vh;
-    height: 60vh;
-    position: static;
-  }
-}
-
 /* Page-level loading state */
 
 .loadingState {
@@ -320,5 +225,13 @@
   .fieldControl textarea,
   .fieldControl select {
     min-height: 44px;
+  }
+}
+
+/* Phones: content edge 16px from the viewport edge, like every other page */
+@media (max-width: 767px) {
+  .pageHeader,
+  .pageBody {
+    padding-inline: var(--spacing-4);
   }
 }

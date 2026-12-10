@@ -1,71 +1,32 @@
 {
   "timeline": {
-    "errors": {
-      "loadFailed": "An unexpected error occurred while loading the timeline."
-    },
-    "page": {
-      "title": "Schedule"
-    },
-    "toolbar": {
-      "entityFilter": "Entity filter",
-      "workItems": "Work Items",
-      "milestones": "Milestones",
-      "householdItems": "Household Items",
-      "cannotHideLastType": "cannot hide last type",
-      "hideLabel": "Hide",
-      "showLabel": "Show",
-      "dependencyArrows": "Dependency arrows",
-      "hideDependencyArrows": "Hide dependency arrows",
-      "showDependencyArrows": "Show dependency arrows",
-      "criticalPath": "Critical path highlighting",
-      "hideCriticalPath": "Hide critical path highlighting",
-      "showCriticalPath": "Show critical path highlighting",
-      "zoomLevel": "Zoom level",
-      "columnZoom": "Column zoom",
-      "zoomOutColumns": "Zoom out columns",
-      "zoomInColumns": "Zoom in columns",
-      "adjustColumnWidth": "Adjust column width (Ctrl+scroll or Ctrl+=/−)",
-      "addButton": "Add",
-      "addWorkItem": "New Work Item",
-      "addHouseholdItem": "New Household Item",
-      "addMilestone": "New Milestone",
-      "zoomOutTitle": "Zoom out (Ctrl+−)",
-      "zoomInTitle": "Zoom in (Ctrl+=)"
-    },
     "zoomOptions": {
       "day": "Day",
       "week": "Week",
       "month": "Month"
-    },
-    "errorBanner": {
-      "title": "Failed to load timeline. Please try again.",
-      "tryAgain": "Try again"
-    },
-    "emptyState": {
-      "noItems": "No work items to display",
-      "noItemsMessage": "Add work items with start and end dates to see them on the timeline.",
-      "noScheduled": "No scheduled work items",
-      "noScheduledMessage": "Your work items don't have start and end dates yet. Set dates on your work items to see them positioned on the timeline.",
-      "goToWorkItems": "Go to Work Items"
-    }
-  },
-  "schedule": {
-    "navigation": {
-      "gantt": "Gantt",
-      "calendar": "Calendar"
     }
   },
   "ganttSidebar": {
-    "header": "Items",
-    "ariaLabel": "Work items, milestones, and household items"
+    "header": "Tasks, milestones and purchases",
+    "ariaLabel": "Tasks, milestones and purchases"
   },
   "gantt": {
+    "aria": {
+      "workItem": "Task: {{title}}, {{status}}",
+      "workItem_range": "Task: {{title}}, {{status}}, {{start}} to {{end}}",
+      "workItem_from": "Task: {{title}}, {{status}}, from {{start}}",
+      "workItemCritical": "Task: {{title}}, {{status}}, on the critical path",
+      "workItemCritical_range": "Task: {{title}}, {{status}}, {{start}} to {{end}}, on the critical path",
+      "workItemCritical_from": "Task: {{title}}, {{status}}, from {{start}}, on the critical path",
+      "milestone": "Milestone: {{title}}, {{status}}, target date {{date}}",
+      "milestoneCritical": "Milestone: {{title}}, {{status}}, on the critical path, target date {{date}}",
+      "milestoneLayer": "Milestone markers ({{count}})",
+      "sidebarWorkItem": "Task: {{title}}",
+      "sidebarWorkItemNoDates": "Task: {{title}}, no dates set",
+      "sidebarMilestone": "Milestone: {{title}}",
+      "sidebarHouseholdItem": "Purchase: {{name}}"
+    },
     "tooltip": {
-      "status": {
-        "not_started": "Not started",
-        "in_progress": "In progress",
-        "completed": "Completed"
-      },
       "duration": {
         "label": "Duration",
         "planned": "Planned",
@@ -78,9 +39,12 @@
       "workItem": {
         "startLabel": "Start",
         "endLabel": "End",
+        "plannedLabel": "Planned",
         "ownerLabel": "Owner",
         "areaLabel": "Area",
-        "dependencies": "Dependencies",
+        "companyLabel": "Company",
+        "waitsFor": "Waits for",
+        "holdsUp": "Holds up",
         "more": "more"
       },
       "milestone": {
@@ -88,45 +52,50 @@
         "projectedLabel": "Projected",
         "doneLabel": "Done",
         "contributing": "Contributing",
-        "blockedByThis": "Blocked by this",
-        "linkedItems": "Linked Items",
+        "blockedByThis": "Holds up",
+        "linkedItems": "Linked tasks",
         "none": "None",
-        "contributingAriaLabel": "Work items contributing to this milestone",
-        "blockedByThisAriaLabel": "Work items blocked by this milestone"
+        "contributingAriaLabel": "Tasks contributing to this milestone",
+        "blockedByThisAriaLabel": "Tasks this milestone holds up"
       },
       "householdItem": {
-        "statusLabel": "Status",
+        "areaLabel": "Area",
         "earliestLabel": "Earliest",
         "targetLabel": "Target",
         "latestLabel": "Latest",
         "actualLabel": "Actual",
-        "flooredToToday": "Floored to today",
-        "linkedItems": "Linked Items"
+        "late": "Late",
+        "linkedItems": "Linked tasks and milestones"
       },
       "dependency": {
         "finishToStart": "Finish-to-Start",
         "startToStart": "Start-to-Start",
         "finishToFinish": "Finish-to-Finish",
         "startToFinish": "Start-to-Finish"
-      },
-      "navigation": {
-        "viewItem": "View item"
       }
     },
-    "status": {
-      "completed": "Completed",
-      "late": "Late",
-      "onTrack": "On track"
-    },
-    "skeleton": {
-      "loading": "Loading chart..."
-    },
-    "workItemBarsAriaLabel": "Work item bars"
+    "workItemBarsAriaLabel": "Task bars"
   },
   "calendar": {
-    "item": {
-      "ariaLabel": "Work item: {{title}}, status: {{status}}"
+    "milestone": {
+      "ariaLabel": "Milestone: {{title}}, {{status}}"
     },
+    "householdItem": {
+      "ariaLabel": "Purchase: {{name}}, {{status}}, delivery {{date}}",
+      "ariaLabelWithArea": "Purchase: {{name}}, {{status}}, {{area}}, delivery {{date}}",
+      "ariaLabelUnscheduled": "Purchase: {{name}}, {{status}}, delivery not scheduled"
+    },
+    "item": {
+      "ariaLabel": "Task: {{title}}, {{status}}, {{start}} to {{end}}",
+      "ariaLabelWithArea": "Task: {{title}}, {{status}}, {{area}}, {{start}} to {{end}}"
+    },
+    "emptyState": {
+      "message": "Nothing is scheduled yet",
+      "description": "Tasks, milestones and purchases appear here as soon as a task has dates.",
+      "action": "Add a task"
+    },
+    "monthGridAriaLabel": "Calendar for {{period}}",
+    "weekGridAriaLabel": "Week of {{days}}",
     "navigation": {
       "previousMonth": "Previous month",
       "nextMonth": "Next month",
@@ -142,182 +111,278 @@
     "weeklyCalendarAriaLabel": "Weekly calendar"
   },
   "milestones": {
+    "list": {
+      "newMilestone": "New milestone",
+      "titleHeader": "Milestone",
+      "statusHeader": "Status",
+      "search": "Search milestones",
+      "resultCount_one": "{{count}} milestone",
+      "resultCount_other": "{{count}} milestones",
+      "empty": "No milestones yet",
+      "emptyDescription": "Create your first milestone to mark a major point of progress.",
+      "noMatch": "No milestones match.",
+      "loadFailed": "Milestones could not be loaded. Try again.",
+      "sort": {
+        "targetDate": "Target date",
+        "title": "Title",
+        "projectedDate": "Projected",
+        "status": "Status",
+        "waitsFor": "Waits for"
+      },
+      "columns": {
+        "target": "Target",
+        "projected": "Projected",
+        "waitsFor": "Waits for",
+        "holdsUp": "Holds up",
+        "description": "Description",
+        "reachedOn": "Reached on"
+      },
+      "row": {
+        "notSet": "Not set",
+        "taskCount_one": "{{count}} task",
+        "taskCount_other": "{{count}} tasks",
+        "open": "Open"
+      },
+      "filters": {
+        "targetDate": "Target date",
+        "waitsFor": "Waits for",
+        "from": "From",
+        "to": "To",
+        "min": "Min",
+        "max": "Max"
+      }
+    },
     "errors": {
       "loadFailed": "An unexpected error occurred while loading milestones."
     },
-    "page": {
-      "title": "Project"
-    },
-    "newButton": "New Milestone",
-    "empty": {
-      "noItems": "No milestones yet",
-      "noItemsMessage": "Create your first milestone to mark major project progress points.",
-      "createFirst": "Create First Milestone"
-    },
-    "table": {
-      "headers": {
-        "title": "Title",
-        "targetDate": "Target Date",
-        "status": "Status",
-        "description": "Description",
-        "linkedItems": "Linked Items",
-        "completedAt": "Completed Date",
-        "actions": "Actions"
-      }
-    },
-    "status": {
-      "completed": "Completed",
-      "pending": "Pending"
-    },
-    "card": {
-      "targetDate": "Target Date:",
-      "status": "Status:",
-      "description": "Description:"
-    },
-    "menu": {
-      "actions": "Actions menu",
-      "edit": "Edit",
-      "delete": "Delete"
-    },
-    "delete": {
-      "confirm": "Delete Milestone",
-      "message": "Are you sure you want to delete",
-      "cancel": "Cancel",
-      "delete": "Delete Milestone",
-      "deleting": "Deleting..."
-    },
-    "loading": "Loading milestones...",
-    "error": "Failed to load milestones. Please try again.",
-    "deleteError": "Failed to delete milestone. Please try again.",
-    "keyboard": {
-      "newMilestone": "New milestone",
-      "selectNext": "Select next item",
-      "selectPrevious": "Select previous item",
-      "openSelected": "Open selected item",
-      "showShortcuts": "Show keyboard shortcuts",
-      "closeDialog": "Close dialog or cancel"
-    },
     "create": {
-      "errors": {
-        "createFailed": "Failed to create milestone. Please try again."
-      },
-      "title": "Create Milestone",
-      "backLink": "← Milestones",
       "form": {
         "title": {
           "label": "Title",
-          "required": "*",
           "placeholder": "Enter milestone title",
           "error": "Title is required."
         },
         "targetDate": {
           "label": "Target Date",
-          "required": "*",
           "error": "Target date is required."
         },
         "description": {
           "label": "Description",
           "placeholder": "Optional description for this milestone"
         }
-      },
-      "cancel": "Cancel",
-      "submit": "Create Milestone",
-      "submitting": "Creating..."
+      }
     },
     "detail": {
-      "backButton": "← Back to Milestones",
-      "toSchedule": "To Schedule",
-      "backToSchedule": "← Back to Schedule",
-      "toMilestones": "To Milestones",
       "loading": "Loading milestone...",
       "notFound": "Milestone not found",
-      "notFoundMessage": "The milestone you're looking for doesn't exist.",
-      "backLink": "Back to Milestones",
-      "error": "Failed to load milestone. Please try again.",
-      "editButton": "Edit",
-      "edit": {
-        "title": "Edit Milestone",
-        "form": {
-          "title": {
-            "label": "Title",
-            "required": "*",
-            "placeholder": "Milestone title"
-          },
-          "targetDate": {
-            "label": "Target Date",
-            "required": "*"
-          },
-          "description": {
-            "label": "Description",
-            "placeholder": "Optional description"
-          },
-          "isCompleted": {
-            "label": "Mark as completed"
-          }
-        },
-        "save": "Save Changes",
-        "saving": "Saving...",
-        "cancel": "Cancel"
+      "retry": "Try again",
+      "deleted": "Milestone deleted",
+      "deleteError": "Couldn't delete the milestone.",
+      "primary": {
+        "reopen": "Reopen"
       },
-      "delete": {
-        "confirm": "Delete Milestone",
-        "message": "Are you sure you want to delete",
-        "cancel": "Cancel",
-        "delete": "Delete Milestone",
-        "deleting": "Deleting..."
+      "secondary": {
+        "changeTarget": "Change target"
       },
-      "delay": {
-        "late": "late",
-        "ahead": "ahead",
-        "day": "day",
-        "days": "days"
+      "strip": {
+        "target": "Target",
+        "projected": "Projected",
+        "reached": "Reached",
+        "againstTarget": "Against target",
+        "onTarget": "On target",
+        "countsToward": "Counts toward",
+        "tasks_one": "{{count}} task",
+        "tasks_other": "{{count}} tasks",
+        "open": "{{count}} open",
+        "noneYet": "None yet",
+        "noTasksYet": "No tasks yet",
+        "noDatesYet": "No dates yet"
       },
-      "unlinkButton": "Remove this work item from the milestone",
-      "unlinkHouseholdButton": "Remove this household item from the milestone",
-      "removeDependentButton": "Remove this dependent work item from the milestone",
-      "linkedItems": "Linked Items",
-      "noItemsLinked": "No items linked",
-      "dependentItems": "Dependent Work Items",
-      "noDependentItems": "No dependent work items",
-      "workItem": "Work Item",
-      "householdItem": "Household Item",
-      "searchPlaceholder": "Search work items or household items to link...",
-      "depSearchPlaceholder": "Search work items to add as dependent...",
-      "noMatches": "No items match your search",
-      "noDepMatches": "No work items match your search",
-      "form": {
-        "title": "Edit Milestone",
-        "titleLabel": "Title",
-        "targetDateLabel": "Target Date",
-        "descriptionLabel": "Description",
-        "markCompleted": "Mark as completed",
-        "placeholderTitle": "Milestone title",
-        "placeholderDescription": "Optional description",
-        "save": "Save Changes",
-        "saving": "Saving...",
-        "cancel": "Cancel"
+      "overview": {
+        "details": "Details",
+        "nothingYet": "Nothing added yet",
+        "reachedOn": "Reached on",
+        "color": "Color",
+        "noColor": "No color",
+        "saveError": "Couldn't save the milestone."
       },
-      "view": {
-        "targetDate": "Target Date",
-        "projectedDate": "Projected Date",
-        "description": "Description",
-        "completedAt": "Completed At",
-        "status": {
-          "completed": "Completed",
-          "pending": "Pending"
-        }
+      "work": {
+        "countsToward": "Counts toward this milestone",
+        "waitingFor": "Waiting for this milestone",
+        "countsEmpty": "No task counts toward this milestone yet.",
+        "waitingEmpty": "Nothing waits for this milestone yet.",
+        "addTask": "Add task",
+        "addWaiting": "Add task or purchase",
+        "kindTask": "Task",
+        "kindPurchase": "Purchase",
+        "rowFacts": "{{kind}} · {{date}}",
+        "dateRange": "{{start}} – {{end}}",
+        "addError": "Couldn't add it. Try again.",
+        "alreadyWaiting": "This task waits for this milestone, so it cannot count toward it.",
+        "alreadyCounts": "This task counts toward this milestone, so it cannot wait for it."
       },
-      "failedLink": "Failed to link work item. Please try again.",
-      "failedUnlink": "Failed to unlink work item. Please try again.",
-      "failedAddDependent": "Failed to add dependent work item. Please try again.",
-      "failedRemoveDependent": "Failed to remove dependent work item. Please try again.",
-      "failedSave": "Failed to save milestone. Please try again.",
-      "failedDelete": "Failed to delete milestone. Please try again.",
-      "deleteConfirm": "Delete Milestone",
-      "deleteMessage": "Are you sure you want to delete",
-      "deleteCancel": "Cancel",
-      "deleteButton": "Delete Milestone",
-      "deleting": "Deleting..."
+      "history": {
+        "title": "History",
+        "empty": "Nothing has happened to this milestone yet.",
+        "loadError": "Couldn't load the history.",
+        "showAll": "Show all in History",
+        "created": "Created by {{name}} on {{date}}",
+        "createdUnknown": "Created on {{date}}",
+        "updated": "Last updated {{date}}"
+      },
+      "shortcuts": {
+        "edit": "Edit the milestone details",
+        "delete": "Delete the milestone"
+      }
     }
+  },
+  "view": {
+    "toolbar": {
+      "ariaLabel": "Schedule tools",
+      "zoomLabel": "Zoom",
+      "show": "Show",
+      "showChanged_one": "Show · {{count}} changed",
+      "showChanged_other": "Show · {{count}} changed",
+      "showItem": {
+        "tasks": "Tasks",
+        "milestones": "Milestones",
+        "purchases": "Purchases",
+        "arrows": "Dependency arrows",
+        "critical": "Critical path",
+        "done": "Done"
+      },
+      "keepOneKind": "Tasks, milestones or purchases: at least one stays shown.",
+      "group": "Group: {{value}}",
+      "groupBy": "Group by",
+      "groupOption": {
+        "time": "Time",
+        "area": "Area"
+      },
+      "allAreas": "All areas",
+      "chooseArea": "Show one area",
+      "today": "Today",
+      "more": "More schedule actions",
+      "subscribe": "Subscribe in calendar app",
+      "legend": "Legend"
+    },
+    "phoneView": {
+      "ariaLabel": "View",
+      "agenda": "Agenda",
+      "chart": "Chart"
+    },
+    "legend": {
+      "title": "Legend",
+      "late": "Late or held up: hatched and outlined",
+      "planned": "Dashed outline: planned dates",
+      "critical": "Thick orange border: critical path",
+      "milestone": "Milestone",
+      "delivery": "Delivery",
+      "today": "Today",
+      "doneHidden_one": "{{count}} done row hidden",
+      "doneHidden_other": "{{count}} done rows hidden"
+    },
+    "empty": {
+      "title": "Nothing is scheduled yet",
+      "description": "Tasks appear here once they have dates.",
+      "action": "Go to Tasks"
+    },
+    "noDates": {
+      "title": "No task has dates yet",
+      "description": "Set start and end dates on your tasks to see them here.",
+      "action": "Go to Tasks"
+    },
+    "filtered": {
+      "title": "Nothing to show",
+      "description": "Turn on more under Show, or choose All areas."
+    },
+    "error": {
+      "load": "The schedule couldn't be loaded."
+    },
+    "gantt": {
+      "chartAriaLabel": "Schedule chart",
+      "todayChip": "Today",
+      "noArea": "No area",
+      "groupToggle": "{{name}}, {{count}} rows"
+    },
+    "agenda": {
+      "ariaLabel": "Agenda",
+      "week": "Week {{number}} · {{range}}"
+    },
+    "panel": {
+      "when": "When",
+      "durationDays_one": "{{count}} day",
+      "durationDays_other": "{{count}} days",
+      "plannedNowEnds": "Planned {{planned}}; now ends {{end}}",
+      "noDates": "No dates yet",
+      "delivery": "Delivery {{date}}",
+      "deliveryWindow": "Delivery between {{start}} and {{end}}",
+      "delivered": "Delivered {{date}}",
+      "target": "Target {{date}}",
+      "projected": "Projected {{date}}",
+      "reached": "Reached {{date}}",
+      "who": "Who",
+      "noCompany": "No company yet",
+      "waitsFor": "Waits for",
+      "waitsForNone": "Nothing. It can start any time.",
+      "holdsUp": "Holds up",
+      "holdsUpNone": "Nothing waits for this.",
+      "open": {
+        "task": "Open task",
+        "milestone": "Open milestone",
+        "purchase": "Open purchase"
+      },
+      "waitsForRelation": {
+        "finish_to_start": "Finishes before this starts",
+        "start_to_start": "Starts before this starts",
+        "finish_to_finish": "Finishes before this finishes",
+        "start_to_finish": "Starts before this finishes"
+      },
+      "holdsUpRelation": {
+        "finish_to_start": "Starts after this finishes",
+        "start_to_start": "Starts after this starts",
+        "finish_to_finish": "Finishes after this finishes",
+        "start_to_finish": "Finishes after this starts"
+      },
+      "relationMilestoneGate": "Starts once it is reached",
+      "relationCountsToward": "Counts toward",
+      "relationWaitingForMilestone": "Waiting for this milestone",
+      "relationDelivery": "Delivery waits for this",
+      "relationBeforeDelivery": "Must be done before the delivery",
+      "reschedule": "Reschedule…"
+    }
+  },
+  "reschedule": {
+    "title": "Reschedule {{title}}",
+    "start": "Start",
+    "end": "End date",
+    "duration": "Duration",
+    "days": "days",
+    "listLabel": "What moves",
+    "errors": {
+      "endBeforeStart": "The end date can't be before the start.",
+      "durationMin": "The duration must be at least 1 day.",
+      "durationMax": "The duration can be at most {{max}} days.",
+      "previewFailed": "The impact couldn't be checked."
+    },
+    "checking": "Checking impact…",
+    "nothingMoves": "Nothing else moves.",
+    "taskCount_one": "{{count}} task",
+    "taskCount_other": "{{count}} tasks",
+    "milestoneCount_one": "{{count}} milestone",
+    "milestoneCount_other": "{{count}} milestones",
+    "movesBoth": "Moves {{tasks}} and {{milestones}}.",
+    "movesTasks": "Moves {{tasks}}.",
+    "movesMilestones": "Moves {{milestones}}.",
+    "completion": "Completion moves from {{from}} to {{to}}.",
+    "completionSame": "Completion stays on {{date}}.",
+    "later_one": "{{count}} day later",
+    "later_other": "{{count}} days later",
+    "earlier_one": "{{count}} day earlier",
+    "earlier_other": "{{count}} days earlier",
+    "itemEnds": "Ends {{to}} instead of {{from}}, {{delta}}",
+    "milestoneProjected": "Projected {{to}} instead of {{from}}, {{delta}}",
+    "showAll": "Show all {{count}}",
+    "saved": "{{title}} rescheduled.",
+    "saveFailed": "The new dates couldn't be saved."
   }
 }

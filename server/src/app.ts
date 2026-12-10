@@ -9,6 +9,7 @@ import fastifyCookie from '@fastify/cookie';
 import multipart from '@fastify/multipart';
 import { sql } from 'drizzle-orm';
 import type { ApiErrorResponse } from '@cornerstone/shared';
+import { MULTIPART_FILE_SIZE_CAP_MB } from './constants.js';
 import configPlugin from './plugins/config.js';
 import dbPlugin from './plugins/db.js';
 import errorHandlerPlugin from './plugins/errorHandler.js';
@@ -34,6 +35,7 @@ import standaloneInvoiceRoutes from './routes/standaloneInvoices.js';
 import invoiceBudgetLineRoutes from './routes/invoiceBudgetLines.js';
 import invoiceAutoItemizeRoutes from './routes/invoiceAutoItemize.js';
 import budgetLineAssignRoutes from './routes/budgetLineAssign.js';
+import budgetLineBatchRoutes from './routes/budgetLineBatch.js';
 import invoiceDepositRoutes from './routes/invoiceDeposits.js';
 import subsidyProgramRoutes from './routes/subsidyPrograms.js';
 import workItemVendorRoutes from './routes/workItemVendors.js';
@@ -54,14 +56,23 @@ import settingsRoutes from './routes/settings.js';
 import householdItemCategoryRoutes from './routes/householdItemCategories.js';
 import householdItemRoutes from './routes/householdItems.js';
 import diaryRoutes from './routes/diary.js';
+import historyRoutes from './routes/history.js';
 import householdItemBudgetRoutes from './routes/householdItemBudgets.js';
 import householdItemSubsidyRoutes from './routes/householdItemSubsidies.js';
 import householdItemSubsidyPaybackRoutes from './routes/householdItemSubsidyPayback.js';
 import vendorContactRoutes from './routes/vendorContacts.js';
 import davTokenRoutes from './routes/davTokens.js';
+import apiTokenRoutes from './routes/apiTokens.js';
 import davRoutes from './routes/dav.js';
 import backupRoutes from './routes/backups.js';
+import undoRoutes from './routes/undo.js';
+import deleteImpactRoutes from './routes/deleteImpact.js';
+import searchRoutes from './routes/search.js';
+import attentionRoutes from './routes/attention.js';
+import homeRoutes from './routes/home.js';
 import * as backupService from './services/backupService.js';
+import { killAllBackupChecks } from './services/backupCheckRunner.js';
+import * as photoService from './services/photoService.js';
 import * as draftCleanupService from './services/draftCleanupService.js';
 import { hashPassword, verifyPassword } from './services/userService.js';
 
@@ -83,6 +94,11 @@ export async function buildApp(): Promise<FastifyInstance> {
   // Configuration (must be first)
   await app.register(configPlugin);
 
+  // Photos in the trash belong to Undo tokens, which do not survive a restart (#2221)
+  await photoService.purgePhotoTrash(app.config.photoStoragePath).catch((err: unknown) => {
+    app.log.error({ err }, 'Failed to empty the photo trash');
+  });
+
   // Error handler (after config, before routes)
   await app.register(errorHandlerPlugin);
 
@@ -95,7 +111,7 @@ export async function buildApp(): Promise<FastifyInstance> {
   // Multipart form data parsing (for file uploads)
   await app.register(multipart, {
     limits: {
-      fileSize: 50 * 1024 * 1024, // 50MB hard cap; actual limit enforced per config in route
+      fileSize: MULTIPART_FILE_SIZE_CAP_MB * 1024 * 1024, // hard cap; effective photo limit is min(config, cap)
     },
   });
 
@@ -110,14 +126,14 @@ export async function buildApp(): Promise<FastifyInstance> {
   // Database connection & migrations
   await app.register(dbPlugin);
 
-  // Authentication & session management (after db, before routes)
-  await app.register(authPlugin);
-
   // Security headers (CSP, HSTS, X-Frame-Options, etc.)
   await app.register(helmetPlugin);
 
   // Rate limiting (global defaults, per-route overrides on auth endpoints)
   await app.register(rateLimitPlugin);
+
+  // Authentication & session management (after db and rate limiting, before routes)
+  await app.register(authPlugin);
 
   // Config routes (public — no auth required)
   await app.register(configRoutes, { prefix: '/api/config' });
@@ -133,6 +149,9 @@ export async function buildApp(): Promise<FastifyInstance> {
 
   // DAV token routes (nested under users)
   await app.register(davTokenRoutes, { prefix: '/api/users/me/dav' });
+
+  // Personal API token routes (nested under users)
+  await app.register(apiTokenRoutes, { prefix: '/api/users/me/api-tokens' });
 
   // Work item routes
   await app.register(workItemRoutes, { prefix: '/api/work-items' });
@@ -181,6 +200,7 @@ export async function buildApp(): Promise<FastifyInstance> {
 
   // Budget line assignment routes (cross-resource, for assigning orphan budget lines)
   await app.register(budgetLineAssignRoutes, { prefix: '/api/budget-lines' });
+  await app.register(budgetLineBatchRoutes, { prefix: '/api/budget-lines' });
 
   // Invoice deposit routes (nested under invoices, both vendor-scoped and standalone)
   await app.register(invoiceDepositRoutes, {
@@ -266,9 +286,20 @@ export async function buildApp(): Promise<FastifyInstance> {
 
   // Diary entry routes (EPIC-13: Construction Diary)
   await app.register(diaryRoutes, { prefix: '/api/diary-entries' });
+  await app.register(historyRoutes, { prefix: '/api/history' });
 
   // Backup and restore routes (EPIC-19: Backup and Restore Feature)
   await app.register(backupRoutes, { prefix: '/api/backups' });
+
+  // Undo snapshots and delete-impact counts (EPIC-21 story 1.3)
+  await app.register(undoRoutes, { prefix: '/api/undo' });
+  await app.register(deleteImpactRoutes, { prefix: '/api/delete-impact' });
+  await app.register(searchRoutes, { prefix: '/api/search' });
+  await app.register(attentionRoutes, { prefix: '/api/attention' });
+  await app.register(homeRoutes, { prefix: '/api/home' });
+
+  // Remove what an interrupted backup or upload left behind, then start the scheduler
+  await backupService.sweepBackupDir(app.config.backupDir, app.log);
 
   // Initialize automatic backup scheduler (if configured)
   backupService.initScheduler(app.db, app.config, app.log);
@@ -279,6 +310,7 @@ export async function buildApp(): Promise<FastifyInstance> {
   // Stop schedulers on shutdown
   app.addHook('onClose', () => {
     backupService.stopScheduler();
+    killAllBackupChecks();
     draftCleanupService.stopScheduler();
   });
 

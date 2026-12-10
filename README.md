@@ -21,19 +21,19 @@ Building a home means juggling contractors, loans, subsidies, invoices, delivery
 
 ## Highlights
 
-**🗓️ Plan the build** -- Break the project into work items organized by area and trade, link their dependencies, and let the Gantt chart compute the critical path and schedule everything for you. When one trade slips, you see exactly what moves with it.
+**🗓️ Plan the build** -- Break the project into tasks organized by area and trade, link their dependencies, and let the schedule chart compute the critical path and schedule everything for you. When one trade slips, you see exactly what moves with it.
 
-**💶 Know where every euro goes** -- Spread costs across loans, subsidies, and your own funds. Track quotes, invoices, and staged payments against every budget line, and see at a glance what is spent, what is committed, and what is left. When the bank asks for proof, generate a ready-to-send PDF report in a few clicks.
+**💶 Know where every euro goes** -- Spread costs across loans, grants, and your own funds. Track quotes, invoices, and staged payments against every cost line, and see at a glance what is spent, what is committed, and what is left. When the bank asks for proof, generate a ready-to-send PDF report in a few clicks.
 
-**🤖 Let AI handle the paperwork** -- Connect [Paperless-ngx](https://docs.paperless-ngx.com/) and link scanned documents to work items, purchases, and invoices. Optionally plug in any LLM provider (OpenAI, Anthropic, Gemini, Ollama) to read line items straight off an invoice PDF and book them to the right budget lines.
+**🤖 Let AI handle the paperwork** -- Connect [Paperless-ngx](https://docs.paperless-ngx.com/) and link scanned documents to tasks, purchases, and invoices. Optionally plug in any LLM provider (OpenAI, Anthropic, Gemini, Ollama) to read line items straight off an invoice PDF and book them to the right cost lines.
 
-**📸 Document the site** -- Keep a construction diary with daily logs, site visits, and deliveries. Snap photos on your phone, tag them by room and direction, mark up defects right in the browser, and capture signatures on the spot. The photo browser groups every shot by spot, so you can step back through how a wall or a corner changed over time.
+**📸 Document the site** -- Keep a site diary with daily logs, site visits, and deliveries. Snap photos on your phone, tag them by room and direction, mark up defects right in the browser, and capture signatures on the spot. The photo browser groups every shot by spot, so you can step back through how a wall or a corner changed over time.
 
 **🛋️ Furnish the home** -- Track furniture, appliances, and fixtures alongside the build, with delivery dates tied to the schedule and costs tied to the budget.
 
-**📊 See it all at a glance** -- A customizable dashboard shows budget health, upcoming milestones, open invoices, and subsidy status the moment you log in.
+**📊 See what needs you first** -- Home opens the moment you log in with what is late or waiting for a decision, this week's dates, and what is left to spend.
 
-Also built in: single sign-on via OIDC, shared access for your household, calendar and contact feeds for your phone, scheduled backups, English and German, and dark mode.
+Also built in: single sign-on via OIDC, shared access for your household, calendar and contact feeds for your phone, API tokens for scripts and AI agents, scheduled backups, English and German, and dark mode.
 
 ## Quick Start
 

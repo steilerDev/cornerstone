@@ -13,8 +13,8 @@
  *      on-demand PDF generation (see the step-5 bullet below for the full detail)
  *
  * The page renders:
- * - An h1 "Bank Reports" page title (PageLayout)
- * - BUDGET_TABS SubNav ("Reports" tab, 5th)
+ * - An h1 "Bank report" page title (#2203) (PageLayout)
+ * - No in-page tab row (#2205): "Bank report" is a Money view: a sidebar link ≥ 1024 px and a title-menu item below (AppShellPage.viewLink / navigateTo)
  * - A WizardStepper (`client/src/components/WizardStepper`): BOTH trees below are ALWAYS
  *   present in the DOM simultaneously — visibility is toggled purely via a
  *   `@media (max-width: 767px)` CSS rule in `WizardStepper.module.css` (`.stepper{display:
@@ -25,7 +25,7 @@
  *     each containing either a `<button class*="stepButton">` (reachable step, stepNum <=
  *     maxReachedStep) or a non-interactive `<div class*="stepButtonDisabled">` (forward-locked
  *     step — NOT a button, not in the a11y/tab tree). Now 5 items (`stepItems.nth(3)` =
- *     "Settings", `stepItems.nth(4)` = "Preview & Export").
+ *     "Settings", `stepItems.nth(4)` = "Preview and export").
  *   - Mobile (<768px, visible): `<p class*="stepCount">` (now "Step N of 5") + `<div
  *     class*="dotIndicators"><div class*="dot">` (now 5 dots).
  *
@@ -40,7 +40,7 @@
  * - Step 1 (`Step1UseCase.tsx`): `role="radiogroup"` (aria-label "Which report do you need?"),
  *   3 `<label class*="useCaseCard">` cards, each with a hidden radio input
  *   (`input[name="useCase"][value="budget-overview"|"claim"|"proof-of-funds"]`).
- * - Step 2 (`Step2Source.tsx`): `role="radiogroup"` (aria-label "Select a budget source"),
+ * - Step 2 (`Step2Source.tsx`): `role="radiogroup"` (aria-label "Select the funding source for this report"),
  *   `<label class*="sourceRow">` per source, `input[name="source"][value=<sourceId>]`,
  *   discretionary sources sorted last with `class*="sourceRowDisc"`.
  * - Step 3 (`ReportInvoiceList.tsx`, `client/src/components/reports/`): header
@@ -68,7 +68,7 @@
  *   4) — REWORKED by Story #1900 from an always-present auto-regenerating PDF iframe into an
  *   editable HTML surface with ON-DEMAND PDF generation:
  *   - `ReportContentEditor.tsx` renders the effective (overrides-applied) report content as
- *     live, always-editable `EditableField` inputs (`client/src/components/EditableField/`) —
+ *     live, always-editable `EditableField` inputs (the module-private `OverrideField` in `ReportContentEditor.tsx` since #2233, formerly `components/EditableField/`; same DOM) —
  *     NOT click-to-edit. A cover letter card (`[class*="coverLetterCard"]`, only when
  *     `content.coverLetter` is non-null) with visibly-labelled fields (`getByLabel('Sender'
  *     |'Recipient'|'Reference'|'Subject'|'Body')` — `Recipient`/`Reference` only when their
@@ -115,7 +115,7 @@
  *     button (`sourceReports.editable.previewPdf`) which is now the ONLY way to see rendered
  *     PDF output on step 5 — clicking it calls `generatePdfFromContent()` fresh (always a new
  *     `URL.createObjectURL()` blob, never memoized/skipped) and opens a wide `Modal`
- *     (`role="dialog"`, name `sourceReports.editable.previewModalTitle` = "PDF Preview")
+ *     (`role="dialog"`, name `sourceReports.editable.previewModalTitle` = "PDF preview")
  *     wrapping the UNCHANGED `ReportPdfPreview.tsx` — same `iframe[title="Report PDF
  *     preview"]`/`[class*="pdfLoadingOverlay"]`/`[class*="pdfPreviewWrapper"]` structure as
  *     before, just now scoped INSIDE the modal instead of permanently mounted on the page. The
@@ -132,13 +132,13 @@
  *     `sourceReports.table.<reason>`) render as a `[class*="skippedNote"]` block on the STEP 5
  *     PAGE ITSELF (below `ReportContentEditor`, above `Step5Actions`) once any action has run —
  *     NOT inside the PDF preview modal, which has no skip-note rendering of its own.
- * - Discard-edits confirmation modal (Story #1900): `role="dialog"` (name
- *   `sourceReports.editable.discardConfirmTitle` = "Discard your edits?"), shown whenever a
+ * - Discard-edits confirmation (Story #1900, a ConfirmDialog since #2257): `role="alertdialog"`
+ *   (name `sourceReports.editable.discardConfirmTitle` = "Discard your edits?"), shown whenever a
  *   guarded step 1-4 mutation (use case, source, any invoice/line toggle, settings toggle) is
- *   attempted while `overrides` is non-empty (`isDirty`). "Keep Editing"
- *   (`[class*="btnSecondary"]`) closes without discarding; "Discard and Continue"
- *   (`[class*="btnPrimary"]`) clears `overrides` THEN applies the originally-attempted change.
- * - Claim confirmation modal: `role="dialog"` (name "Mark Invoices as Claimed?"). Structurally
+ *   attempted while `overrides` is non-empty (`isDirty`). "Keep editing"
+ *   (`report-discard-cancel`, focused first) closes without discarding; "Discard and continue"
+ *   (`report-discard-confirm`) clears `overrides` THEN applies the originally-attempted change.
+ * - Claim confirmation dialog: `role="alertdialog"` (name "Mark n invoice(s) as submitted?", #2243). Structurally
  *   never concurrent with the PDF preview modal or the discard-confirm modal (all three are
  *   independent `showX` booleans, only one user action path opens any given one at a time) —
  *   but if a PDF preview modal IS left open, its backdrop/overlay will intercept clicks
@@ -159,7 +159,7 @@
  *   containers (`e2e/containers/cornerstoneContainer.ts`) set no `LLM_*` environment variables at
  *   all, so against the real, unmocked backend `llmEnabled` is always `false` — the only way to
  *   reach the `true` branch in E2E is `page.route('**\/api/config', ...)`. The block contains: an
- *   "Enhance with AI" button (`generateWithAiButton`, `sourceReports.editable.enhanceWithAi` —
+ *   "Draft with AI" button (`generateWithAiButton`, `sourceReports.editable.enhanceWithAi` — renamed again by #2243 (was "Enhance with AI"); earlier history:
  *   renamed from "Generate with AI" by Issue #1931, since the action improves existing
  *   deterministic content rather than generating from nothing) that disables itself
  *   (`isGeneratingAi`) for the duration of the call and carries
@@ -187,12 +187,12 @@
  * - Regenerating: `handleGenerateWithAiClick` checks ONLY `Object.keys(overrides).length > 0`
  *   (manual edits), NOT whether `aiContent` already exists — so regenerating a second time with
  *   no manual edits since the first generation runs immediately, no overwrite modal. With a
- *   manual edit present, it shows the SAME `Modal` component family as the discard-confirm modal
- *   (`role="dialog"`, name `sourceReports.editable.aiOverwriteConfirmTitle` = "Overwrite your
- *   edits?"): "Overwrite and Generate" (`btnPrimary`, `aiOverwriteAndGenerate`) runs the
+ *   manual edit present, it shows a ConfirmDialog like the discard-confirm one
+ *   (`role="alertdialog"`, name `sourceReports.editable.aiOverwriteConfirmTitle` = "Overwrite your
+ *   edits?"): "Overwrite and generate" (`report-ai-overwrite-confirm`) runs the
  *   generation immediately (clearing `overrides` as a side effect of `runAiGeneration` succeeding
- *   — see `applyAiContent`'s docstring); "Keep Editing" (`btnSecondary`, same translation key/
- *   button as the discard modal) closes without ever calling the generate-content endpoint.
+ *   — see `applyAiContent`'s docstring); "Keep editing" (`report-ai-overwrite-cancel`, same translation key
+ *   as the discard dialog) closes without ever calling the generate-content endpoint.
  * - A confirmed step 1-4 mutation via the discard-confirm modal (`guardedUpdate`) clears BOTH
  *   `overrides` AND `aiContent` (`isDirty = overrides.length > 0 || aiContent !== null`) —
  *   generated content does not survive a discarded/confirmed upstream change any more than a
@@ -235,7 +235,7 @@
  *   locators reflect the current design and are correct.
  *   Instead, a split row appends a grey inline `<span class*="inlineNote">` reading `(partial)`
  *   (de: `(Teilbetrag)`, `sourceReports.table.splitInlineLabel`) INSIDE the Allocated Amount
- *   cell, and a deposit-reduced row one reading `(less deposit)` (de: `(abzgl. Abschlag)`,
+ *   cell, and a deposit-reduced row one reading `(less part‑payment)` (de: `(abzgl. Abschlag)`,
  *   `depositReducedInlineLabel`) — same cell, same pattern as the existing inline Deposit badge.
  *   See `inlineNote()`/`mobileInlineNote()` below; the desktop copy carries a leading space
  *   inside the span (` (partial)`), which `toHaveText`'s whitespace normalization absorbs.
@@ -261,7 +261,7 @@
  *   `depositBadge` — the old array-length gate used to suppress `(partial)` here; `splitKind`
  *   alone decides now, and `row.isDeposit`'s trigger is unrelated to it. See Scenario 17 in
  *   `reportWizardEditableContent.spec.ts`.
- * - `(less deposit)` now fires ONLY when a deposit is tagged to a source OTHER than the one being
+ * - `(less part‑payment)` now fires ONLY when a deposit is tagged to a source OTHER than the one being
  *   reported. An UNTAGGED deposit (`budgetSourceId: null`) never triggers it — untagged deposits
  *   are apportioned pro-rata back INTO the reported source, not claimed separately (Issue #1965's
  *   "separately" wording is audit-load-bearing, which is what made the old over-inclusive
@@ -287,6 +287,29 @@
  *   classNames and DOM structure (`container > [label?, fieldWrapper, resetButton?]`) are
  *   UNCHANGED, so `resetButtonFor`/`hasEditedIndicator`/`resetField` below still resolve
  *   correctly without any locator changes.
+ *
+ * Story #2243: bank report restructure ("Draw-down request").
+ * - Step labels are sentence case: Report type, Funding source, Select invoices, Settings,
+ *   Preview and export. Step 1 lists Draw-down request (`claim`), Budget overview, Proof of
+ *   funds, in that order.
+ * - Landing rule for `?type=` / `?sourceId=` (`resolveReportPreset`): a valid type plus a known
+ *   source opens step 3 (steps 1-2 completed); an unknown source opens step 2 with a FormError;
+ *   a type alone opens step 3 only when exactly ONE non-closed bank_loan / credit_line exists
+ *   (else step 2). No valid type: the old step 1 flow, `sourceId` applied once a type is picked.
+ *   The shared E2E database holds other tests' loans, so preset scenarios mock
+ *   `GET /api/budget-sources` (see `mockBudgetSources`). Page mount and preset landings do not
+ *   focus a step heading, so `waitForStepSettled` belongs only after button navigation.
+ * - Step 3 groups the invoices by company (h3 groups, testids `report-invoices-group-mobile-<vendorId>`
+ *   and `report-invoices-group-toggle-mobile-<vendorId>`, the `card` surface), shows 25 per batch
+ *   (`REPORT_INVOICE_PAGE_SIZE`) behind an `InfiniteScrollFooter` (testIdPrefix `report-invoices`),
+ *   and the selection (select all "Select all invoices (n)", count, total) always covers every
+ *   invoice. Next is `aria-disabled` (not natively disabled) at zero selected.
+ * - Step 5 has two blocks: "Get the report" (Preview, Download = the one primary, Paperless) and
+ *   `section.afterSend` (claim reports only): "Mark n invoices as submitted" (secondary,
+ *   aria-disabled at zero) and "Finish without marking". Mark opens a `ConfirmDialog`
+ *   (`alertdialog`, testIds `report-mark-confirm` / `report-mark-cancel`; Cancel returns focus
+ *   to Mark). A nothing-claimable or 409 result shows its message INSIDE the dialog and hides
+ *   the action. The success banner (`role="status"`) offers "View invoices" and "Open History".
  *
  * Back/Next button locators (`step2BackButton`/`step2NextButton`/`step4BackButton`/
  * `step4NextButton`/`step5BackButton`, etc.): every step body is rendered from a single
@@ -339,10 +362,10 @@
  *   `deposit.budgetSourceId === report.source.id` (the CURRENTLY viewed source); any other
  *   value (including a different source's id) renders a plain `—` — deposits tagged to a
  *   different source are never shown as tagged in someone else's report.
- * - Claim confirm modal warning block: `[role="alert"]` (`class*="warningBlock"`) rendered
+ * - Claim confirm dialog warning block: `bannerWarning` (no alert role since #2243) rendered
  *   inside the modal ONLY when at least one included (non invoice-excluded) invoice has one
  *   or more excluded lines — text is `sourceReports.confirmClaimExcludedItemsWarning`
- *   ("{{count}} invoice(s) have excluded line items and will keep their current claim status —
+ *   ("{{count}} invoice(s) have excluded lines and will keep their current claim status —
  *   the excluded portion stays claimable in a future report."). Note this is orthogonal to
  *   whether confirming actually submits anything: `handleMarkClaimed` excludes any invoice with
  *   an excluded line from `invoiceIds` entirely (see the claim-scope note below), so an
@@ -372,10 +395,12 @@
  *   checkbox, so activating it can never toggle inclusion (AC 2.5). It renders a real
  *   `<a>` (react-router `Link`, `target="_blank" rel="noopener noreferrer"`), so
  *   `getByRole('link', ...)` resolves it — see `openInvoiceLink()` below. There is NO mobile
- *   card layout for this row at any viewport (the grid is unconditional — see the CSS file's
- *   lack of an `.invoiceRow`/`.listHeader` override inside its `@media (max-width: 767px)`
- *   block), so the affordance and its 44×44px touch target apply identically at desktop,
- *   tablet, and mobile.
+ *   card layout for this row, but since Story #2196 the same grid is re-flowed inside the
+ *   `@media (max-width: 767px)` block of `ReportInvoiceList.module.css` (a 3-track
+ *   `2.75rem minmax(0, 1fr) auto` grid: vendor info on the first line, status chip and amount
+ *   on the next, the open-invoice link on the right), so at phone width the vendor-info box no
+ *   longer overlaps the status chip or amount (see `responsive/visual-defects.spec.ts`).
+ *   The affordance and its 44×44px touch target apply identically at all viewports.
  * - Select-all alignment fix: the header's checkbox wrapper used to compose
  *   `${styles.headerCheckbox} ${styles.checkboxWithContent}` — `.headerCheckbox`'s own
  *   `justify-content: center` fought `.checkboxWithContent`'s row-checkbox alignment,
@@ -402,8 +427,9 @@
  */
 
 import { expect, type Page, type Locator, type Download } from '@playwright/test';
+import { routeUrl } from '../../shared/src/routes/index.js';
 
-export const REPORT_WIZARD_ROUTE = '/budget/reports';
+export const REPORT_WIZARD_ROUTE = routeUrl('bankReport');
 
 export type SourceReportUseCase = 'budget-overview' | 'claim' | 'proof-of-funds';
 
@@ -420,14 +446,21 @@ export class ReportWizardPage {
   readonly mobileStepCount: Locator;
   readonly mobileDots: Locator;
 
+  // Page-level step heading (the single h2 inside the wizard card).
+  readonly stepHeading: Locator;
+
   // Step 1: Use case
   readonly useCaseRadioGroup: Locator;
+  readonly useCaseCards: Locator;
+  readonly useCaseTitles: Locator;
+  readonly useCaseHelpers: Locator;
   readonly step1NextButton: Locator;
 
   // Step 2: Source
   readonly sourceRadioGroup: Locator;
   readonly step2BackButton: Locator;
   readonly step2NextButton: Locator;
+  readonly presetSourceMissingBanner: Locator;
 
   // Step 3: Invoices
   readonly selectAllCheckbox: Locator;
@@ -440,6 +473,13 @@ export class ReportWizardPage {
   readonly emptyState: Locator;
   readonly step3BackButton: Locator;
   readonly step3NextButton: Locator;
+  // #2243: company groups, paging footer, status region, zero-selection reason.
+  readonly invoiceGroups: Locator;
+  readonly invoiceGroupHeadings: Locator;
+  readonly invoicesFooter: Locator;
+  readonly invoicesLoadMoreButton: Locator;
+  readonly invoicesEndOfList: Locator;
+  readonly invoicesStatus: Locator;
 
   // Step 4: Settings (report language + attach-documents/cover-letter options)
   readonly reportLanguageGroup: Locator;
@@ -459,7 +499,13 @@ export class ReportWizardPage {
   readonly claimErrorBanner: Locator;
   readonly claimSuccessBanner: Locator;
   readonly claimSuccessInvoicesLink: Locator;
+  readonly claimSuccessHistoryLink: Locator;
   readonly skippedDocumentsNote: Locator;
+  // #2243: the two step-5 blocks and the sender helper.
+  readonly getReportBlock: Locator;
+  readonly afterSendBlock: Locator;
+  readonly senderHelp: Locator;
+  readonly senderHelpLink: Locator;
   readonly step5BackButton: Locator;
 
   // Story #2161: maximum file size (step 4) and multi-PDF split (step 5).
@@ -508,7 +554,7 @@ export class ReportWizardPage {
   // The footnotes block (`.footnotes` / its `<li>` entries). Issue #1959 replaced the `†`/`‡`
   // split + deposit-reduced glyphs with inline labels (see `inlineNote()`), but Issue #1965
   // restored legend population: `buildReportContent.ts` now pushes ONE deduplicated sentence per
-  // active flag (`isPartial` → "Amount shown reflects only the portion allocated to this source.",
+  // active flag (`isPartial` → "Amount shown reflects only the portion allocated to this funding source.",
   // `isDepositReduced` → the corresponding deposit-reduced sentence) whenever any row in the
   // report carries that flag. Scenarios with split or deposit-reduced rows must assert a positive
   // count; scenarios with neither (e.g., constituted-deposit-only rows — Scenario 17) correctly
@@ -586,12 +632,22 @@ export class ReportWizardPage {
     this.mobileStepCount = page.locator('[class*="stepCount"]');
     this.mobileDots = page.locator('[class*="dotIndicators"] [class*="dot"]');
 
+    this.stepHeading = page.locator('[class*="metadataCard"] h2');
+
     this.useCaseRadioGroup = page.getByRole('radiogroup', { name: 'Which report do you need?' });
+    this.useCaseCards = page.locator('label[class*="useCaseCard"]');
+    this.useCaseTitles = page.locator('[class*="useCaseTitle"]');
+    this.useCaseHelpers = page.locator('[class*="useCaseHelper"]');
     this.step1NextButton = page.locator('[class*="metadataCard"] [class*="btnPrimary"]').first();
 
-    this.sourceRadioGroup = page.getByRole('radiogroup', { name: 'Select a budget source' });
+    this.sourceRadioGroup = page.getByRole('radiogroup', {
+      name: 'Select the funding source for this report',
+    });
     this.step2BackButton = page.locator('[class*="buttonRow"] [class*="btnSecondary"]').first();
     this.step2NextButton = page.locator('[class*="buttonRow"] [class*="btnPrimary"]').first();
+    this.presetSourceMissingBanner = page
+      .locator('[class*="metadataCard"] [role="alert"]')
+      .filter({ hasText: 'That funding source no longer exists' });
 
     // Issue #1933: `.headerCheckbox` was removed (it fought `.checkboxWithContent`'s
     // alignment — see class docstring) — scope via the still-present `.listHeader`
@@ -608,6 +664,14 @@ export class ReportWizardPage {
     this.emptyState = page.locator('[class*="emptyState"]');
     this.step3BackButton = this.step2BackButton;
     this.step3NextButton = this.step2NextButton;
+    // #2243. The group sections use the `card` surface testid; the toggles share the prefix
+    // `report-invoices-group`, so the anchored pattern keeps them out of `invoiceGroups`.
+    this.invoiceGroups = page.getByTestId(/^report-invoices-group-mobile-/);
+    this.invoiceGroupHeadings = page.locator('[class*="metadataCard"] h3');
+    this.invoicesFooter = page.getByTestId('report-invoices-footer');
+    this.invoicesLoadMoreButton = page.getByTestId('report-invoices-load-more-button');
+    this.invoicesEndOfList = page.getByTestId('report-invoices-end-of-list');
+    this.invoicesStatus = page.getByTestId('report-invoices-status');
 
     this.reportLanguageGroup = page.getByRole('group', { name: 'Report language' });
     this.attachDocumentsCheckbox = page.locator('#attachDocuments');
@@ -621,12 +685,25 @@ export class ReportWizardPage {
     // `{ count: selectedInvoiceCount }` to `t('sourceReports.markClaimed')`. The regex still
     // matches on the surrounding text rather than an exact digit so the locator doesn't need
     // to change if the count itself varies per scenario.
-    this.markClaimedButton = page.getByRole('button', { name: /Mark .+ invoices as claimed/i });
+    this.markClaimedButton = page.getByRole('button', {
+      name: /^Mark \d+ invoices? as submitted$/i,
+    });
     this.finishWithoutMarkingButton = page.getByRole('button', { name: 'Finish without marking' });
     this.uploadPaperlessButton = page.getByRole('button', { name: 'Upload to Paperless' });
-    this.claimErrorBanner = page.locator('[class*="bannerError"]');
+    // #2243: claim errors (nothing claimable, 409) render inside the mark dialog (FormError).
+    this.claimErrorBanner = page.getByRole('alertdialog').getByRole('alert');
     this.claimSuccessBanner = page.locator('[class*="bannerSuccess"]');
-    this.claimSuccessInvoicesLink = this.claimSuccessBanner.getByRole('link');
+    // #2243: the banner has two links (View invoices, Open History).
+    this.claimSuccessInvoicesLink = this.claimSuccessBanner.getByRole('link', {
+      name: 'View invoices',
+    });
+    this.claimSuccessHistoryLink = this.claimSuccessBanner.getByRole('link', {
+      name: 'Open History',
+    });
+    this.getReportBlock = page.locator('[class*="getReport"]');
+    this.afterSendBlock = page.locator('section[class*="afterSend"]');
+    this.senderHelp = page.getByTestId('report-sender-help');
+    this.senderHelpLink = this.senderHelp.getByRole('link');
     this.skippedDocumentsNote = page.locator('[class*="skippedNote"]');
     this.step5BackButton = page.locator('[class*="buttonRow"] [class*="btnSecondary"]').last();
 
@@ -645,7 +722,7 @@ export class ReportWizardPage {
     this.previewPartSelect = page.locator('#previewPart');
 
     // Story #1900: on-demand PDF preview modal.
-    this.pdfPreviewModal = page.getByRole('dialog', { name: 'PDF Preview' });
+    this.pdfPreviewModal = page.getByRole('dialog', { name: 'PDF preview' });
     this.pdfPreviewModalCloseButton = this.pdfPreviewModal.getByRole('button', {
       name: 'Close dialog',
     });
@@ -659,10 +736,12 @@ export class ReportWizardPage {
     this.pdfPreviewModalErrorBanner = this.pdfPreviewModal.locator('[role="alert"]');
 
     // Story #1900: discard-edits confirmation modal.
-    this.discardConfirmModal = page.getByRole('dialog', { name: 'Discard your edits?' });
+    // #2257: a ConfirmDialog (role="alertdialog", testIdPrefix `report-discard`).
+    this.discardConfirmModal = page.getByRole('alertdialog', { name: 'Discard your edits?' });
     this.discardConfirmKeepEditingButton =
-      this.discardConfirmModal.locator('[class*="btnSecondary"]');
-    this.discardConfirmDiscardButton = this.discardConfirmModal.locator('[class*="btnPrimary"]');
+      this.discardConfirmModal.getByTestId('report-discard-cancel');
+    this.discardConfirmDiscardButton =
+      this.discardConfirmModal.getByTestId('report-discard-confirm');
 
     // Story #1900: editable report content.
     this.coverLetterCard = page.locator('[class*="coverLetterCard"]');
@@ -684,21 +763,26 @@ export class ReportWizardPage {
     this.columnToggleGroup = page.getByRole('group', { name: 'Show/hide columns' });
     this.usageHiddenAttachmentsWarning = page.locator('[class*="bannerWarning"]');
 
-    this.claimConfirmModal = page.getByRole('dialog', { name: 'Mark Invoices as Claimed?' });
-    this.claimConfirmModalBody = this.claimConfirmModal.locator('p');
-    this.claimConfirmConfirmButton = this.claimConfirmModal.locator('[class*="btnPrimary"]');
-    this.claimConfirmCancelButton = this.claimConfirmModal.locator('[class*="btnSecondary"]');
+    // #2243: a ConfirmDialog (`alertdialog`) titled "Mark n invoice(s) as submitted?". Its
+    // description (the lead: "Total: …", "They move from …") carries no testid, so it is found by
+    // the dialog's own description class; the buttons have the `report-mark` testIdPrefix.
+    this.claimConfirmModal = page.getByRole('alertdialog', {
+      name: /^Mark \d+ invoices? as submitted\?$/,
+    });
+    this.claimConfirmModalBody = this.claimConfirmModal.locator('[class*="description"]');
+    this.claimConfirmConfirmButton = page.getByTestId('report-mark-confirm');
+    this.claimConfirmCancelButton = page.getByTestId('report-mark-cancel');
 
     this.errorLoadingDataBanner = page.locator('[class*="metadataCard"] [role="alert"]').first();
 
-    // Warning block ([role="alert"], class*="warningBlock") shown inside the claim-confirm
-    // modal only when an included invoice has excluded lines (see class docstring above).
-    this.markClaimedWarningBlock = this.claimConfirmModal.locator('[role="alert"]');
+    // Warning block (shared `bannerWarning`, no alert role since #2243) shown inside the mark
+    // dialog only when an included invoice has excluded lines (see class docstring above).
+    this.markClaimedWarningBlock = this.claimConfirmModal.locator('[class*="bannerWarning"]');
 
     // Story #1901 / Issue #1931: AI-generated usage descriptions and cover letter.
     this.aiGenerateRow = page.locator('[class*="aiGenerateRow"]');
     this.generateWithAiButton = this.aiGenerateRow.getByRole('button', {
-      name: 'Enhance with AI',
+      name: 'Draft with AI',
     });
     this.enhanceWithAiDescription = page.locator('#enhanceWithAiDescription');
     this.aiGeneratingCaption = this.aiGenerateRow.locator('[class*="aiGeneratingCaption"]');
@@ -709,11 +793,14 @@ export class ReportWizardPage {
     this.aiErrorBanner = this.aiGenerateRow.locator('[role="alert"]');
     this.aiGeneratedNote = this.aiGenerateRow.locator('[class*="aiGeneratedNote"]');
 
-    this.aiOverwriteConfirmModal = page.getByRole('dialog', { name: 'Overwrite your edits?' });
-    this.aiOverwriteAndGenerateButton =
-      this.aiOverwriteConfirmModal.locator('[class*="btnPrimary"]');
-    this.aiOverwriteKeepEditingButton =
-      this.aiOverwriteConfirmModal.locator('[class*="btnSecondary"]');
+    // #2257: a ConfirmDialog (role="alertdialog", testIdPrefix `report-ai-overwrite`).
+    this.aiOverwriteConfirmModal = page.getByRole('alertdialog', { name: 'Overwrite your edits?' });
+    this.aiOverwriteAndGenerateButton = this.aiOverwriteConfirmModal.getByTestId(
+      'report-ai-overwrite-confirm',
+    );
+    this.aiOverwriteKeepEditingButton = this.aiOverwriteConfirmModal.getByTestId(
+      'report-ai-overwrite-cancel',
+    );
   }
 
   async goto(sourceId?: string): Promise<void> {
@@ -724,6 +811,68 @@ export class ReportWizardPage {
     await this.heading.waitFor({ state: 'visible' });
   }
 
+  /**
+   * Open the wizard with the `?type=` preset (#2237: "Budget overview for the bank") and, from
+   * #2243, an optional `sourceId`. Where it lands depends on the funding sources (see the class
+   * docstring's landing rule), so callers that need a deterministic step mock the sources.
+   */
+  async gotoWithType(type: string, sourceId?: string): Promise<void> {
+    const source = sourceId === undefined ? '' : `&sourceId=${encodeURIComponent(sourceId)}`;
+    await this.page.goto(`${REPORT_WIZARD_ROUTE}?type=${encodeURIComponent(type)}${source}`);
+    await this.heading.waitFor({ state: 'visible' });
+  }
+
+  /**
+   * Asserts the wizard sits on step `n`: the desktop stepper marks it `aria-current="step"`
+   * (present in the DOM at every width, only hidden below 768px), every earlier step is
+   * `stepCompleted`, and the step heading names it. Waits through the preset's fetches.
+   */
+  async expectOnStep(n: number, headingText: string): Promise<void> {
+    await expect(this.stepHeading).toHaveText(headingText);
+    await expect(this.stepItems.nth(n - 1).locator('[aria-current="step"]')).toHaveCount(1);
+    for (let i = 0; i < n - 1; i += 1) {
+      await expect(this.stepItems.nth(i)).toHaveClass(/stepCompleted/);
+    }
+  }
+
+  // ─── Step 3: company groups and paging (#2243) ───────────────────────────
+
+  /** The company group section (`card` surface) for a vendor id. */
+  invoiceGroup(vendorId: string): Locator {
+    return this.page.getByTestId(`report-invoices-group-mobile-${vendorId}`);
+  }
+
+  /** The group's h3 disclosure button (company name + count). */
+  invoiceGroupToggle(vendorId: string): Locator {
+    return this.page.getByTestId(`report-invoices-group-toggle-mobile-${vendorId}`);
+  }
+
+  /** The group's own include checkbox (visually unlabelled; named "Select <company>"). */
+  invoiceGroupCheckbox(vendorId: string, vendorName: string): Locator {
+    return this.invoiceGroup(vendorId).getByRole('checkbox', {
+      name: `Select ${vendorName}`,
+      exact: true,
+    });
+  }
+
+  /** Select-all by its count-bearing name ("Select all invoices (n)"). */
+  selectAllCheckboxFor(totalCount: number): Locator {
+    return this.page.getByRole('checkbox', {
+      name: `Select all invoices (${totalCount})`,
+      exact: true,
+    });
+  }
+
+  /**
+   * Triggers the footer's "Show more invoices" button without scrolling to it. A plain click
+   * scrolls the footer toward the sentinel, which also fires its IntersectionObserver, and the
+   * auto-loaded batch can remove the button mid-click. Specs that count batches also stub the
+   * observer (`reportWizardPresets.spec.ts`, `openPagedReport`).
+   */
+  async loadMoreInvoices(): Promise<void> {
+    await this.invoicesLoadMoreButton.dispatchEvent('click');
+  }
+
   // ─── Step 1 ──────────────────────────────────────────────────────────────
 
   useCaseCard(useCase: SourceReportUseCase): Locator {
@@ -731,10 +880,13 @@ export class ReportWizardPage {
   }
 
   async selectUseCase(useCase: SourceReportUseCase): Promise<void> {
-    // Clicking the (visually-hidden) radio input directly toggles it and fires onChange
-    // (the enclosing <label class*="useCaseCard"> also intercepts clicks anywhere in the
-    // card, but targeting the input is unambiguous regardless of card layout).
-    await this.useCaseCard(useCase).click({ force: true });
+    // Click the enclosing <label class*="useCaseCard"> (it toggles the visually-hidden radio and
+    // fires onChange). Never `force` the hidden input: a forced click lands on the input's own
+    // centre, which on phones can sit under the fixed bottom bar and hit "Home" instead.
+    await this.page
+      .locator('label')
+      .filter({ has: this.useCaseCard(useCase) })
+      .click();
   }
 
   // ─── Step 2 ──────────────────────────────────────────────────────────────
@@ -750,7 +902,13 @@ export class ReportWizardPage {
   }
 
   async selectSource(sourceId: string): Promise<void> {
-    await this.sourceRow(sourceId).click({ force: true });
+    // Click the enclosing <label class*="sourceRow">, not the hidden input with `force`: Playwright
+    // then scrolls the row clear of the phone's fixed bottom bar. A forced click on the input's
+    // centre landed on the bar's "Home" link once other specs' sources pushed the row down.
+    await this.page
+      .locator('label[class*="sourceRow"]')
+      .filter({ has: this.sourceRow(sourceId) })
+      .click();
   }
 
   // ─── Step 3 ──────────────────────────────────────────────────────────────
@@ -921,16 +1079,36 @@ export class ReportWizardPage {
     return (await item.locator('button').count()) > 0;
   }
 
+  /**
+   * Wait until the wizard has moved focus to the new step's heading. On every step change
+   * `ReportWizardPage` focuses the step heading in a `requestAnimationFrame`; under load that
+   * frame can land AFTER a test's next `fill()`, stealing focus from the field mid-edit and
+   * losing the value (the max-file-size input never applied; the Subject edit reverted).
+   * Waiting for the heading focus makes the next interaction deterministic.
+   */
+  async waitForStepSettled(): Promise<void> {
+    await expect(this.page.locator('[tabindex="-1"]:focus')).toHaveCount(1);
+  }
+
   async goNextFromStep1(): Promise<void> {
     await this.step1NextButton.click();
+    await this.waitForStepSettled();
   }
 
   async goNextFromStep2(): Promise<void> {
     await this.step2NextButton.click();
+    await this.waitForStepSettled();
   }
 
   async goNextFromStep3(): Promise<void> {
     await this.step3NextButton.click();
+    await this.waitForStepSettled();
+  }
+
+  /** Step 4 (Settings) -> step 5 (Preview & Export, or the sizing phase first). */
+  async goNextFromStep4(): Promise<void> {
+    await this.step4NextButton.click();
+    await this.waitForStepSettled();
   }
 
   async goBack(): Promise<void> {
@@ -1243,7 +1421,7 @@ export class ReportWizardPage {
    * badge CAN co-occur with an `inlineNote()` `(partial)` label when the invoice's own budget
    * lines are foreign to the reported source (`splitKind: 'lines'` — see Scenario 17 in
    * `reportWizardEditableContent.spec.ts`) — it is no longer guaranteed to be the row's ONLY
-   * annotation. `(less deposit)` still never co-occurs with the badge on the SAME source's own
+   * annotation. `(less part‑payment)` still never co-occurs with the badge on the SAME source's own
    * tagged deposit (that would require a foreign-tagged deposit, which is a different row shape).
    * Scoped to the row so it never collides with `mobileDepositBadge`'s copy
    * (both trees share the `depositBadge` class and are always in the DOM simultaneously, per
@@ -1285,7 +1463,7 @@ export class ReportWizardPage {
   /**
    * The grey inline note(s) (`[class*="inlineNote"]`) appended INSIDE a desktop row's Allocated
    * Amount cell by Issue #1959, which replaced the `†`/`‡` footnote markers: `(partial)` when
-   * `row.isPartial` and `(less deposit)` when `row.isDepositReduced`. Since Issue #1911 both flags
+   * `row.isPartial` and `(less part‑payment)` when `row.isDepositReduced`. Since Issue #1911 both flags
    * are driven purely by the server's `splitKind` (`'lines'`/`'both'` → `isPartial`;
    * `'deposits'`/`'both'` → `isDepositReduced`), independently of `row.isDeposit` (the
    * constituted-deposit badge trigger, unchanged) — a row CAN carry the `depositBadge` AND an
@@ -1342,13 +1520,13 @@ export class ReportWizardPage {
 
   // ─── Story #1900: discard-edits confirmation modal ──────────────────────────────────────────
 
-  /** "Discard and Continue" — clears all overrides then applies the originally-attempted change. */
+  /** "Discard and continue" — clears all overrides then applies the originally-attempted change. */
   async confirmDiscard(): Promise<void> {
     await this.discardConfirmDiscardButton.click();
     await this.discardConfirmModal.waitFor({ state: 'hidden' });
   }
 
-  /** "Keep Editing" — closes the modal without discarding anything or applying the change. */
+  /** "Keep editing" — closes the modal without discarding anything or applying the change. */
   async cancelDiscard(): Promise<void> {
     await this.discardConfirmKeepEditingButton.click();
     await this.discardConfirmModal.waitFor({ state: 'hidden' });
@@ -1366,13 +1544,13 @@ export class ReportWizardPage {
     await this.generateWithAiButton.click();
   }
 
-  /** "Overwrite and Generate" — closes the AI overwrite modal and runs the generation. */
+  /** "Overwrite and generate" — closes the AI overwrite modal and runs the generation. */
   async confirmAiOverwrite(): Promise<void> {
     await this.aiOverwriteAndGenerateButton.click();
     await this.aiOverwriteConfirmModal.waitFor({ state: 'hidden' });
   }
 
-  /** "Keep Editing" — closes the AI overwrite modal WITHOUT ever calling generate-content. */
+  /** "Keep editing" — closes the AI overwrite modal WITHOUT ever calling generate-content. */
   async cancelAiOverwrite(): Promise<void> {
     await this.aiOverwriteKeepEditingButton.click();
     await this.aiOverwriteConfirmModal.waitFor({ state: 'hidden' });

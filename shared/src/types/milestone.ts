@@ -5,6 +5,18 @@
  */
 
 import type { UserSummary, WorkItemSummary } from './workItem.js';
+import type { WorkItemLinkedHouseholdItemSummary } from './householdItem.js';
+import type { AttentionHoldsUp } from './attention.js';
+
+/**
+ * Display status of a milestone (glossary v1): derived from isCompleted and the projected
+ * date (isLate / isEarly, story 0.8); never stored. 'Pending' and 'Delayed' are retired.
+ * Runtime source of truth for the union — add new members here; the i18n parity guard in `client/src/i18n/unionKeys.test.ts` then requires a locale key (#2029).
+ */
+export const MILESTONE_DISPLAY_STATUSES = ['upcoming', 'late', 'early', 'reached'] as const;
+
+/** A milestone's derived display status. */
+export type MilestoneDisplayStatus = (typeof MILESTONE_DISPLAY_STATUSES)[number];
 
 /**
  * Milestone summary shape — used in list responses.
@@ -47,8 +59,12 @@ export interface MilestoneDetail {
   completedAt: string | null; // ISO 8601 timestamp
   color: string | null;
   workItems: WorkItemSummary[]; // Linked work items (full summary)
-  /** Work items that depend on this milestone completing before they can start. */
-  dependentWorkItems: WorkItemDependentSummary[]; // EPIC-06 UAT Fix 4
+  /** Work items that depend on this milestone completing before they can start (full summaries). */
+  dependentWorkItems: WorkItemSummary[];
+  /** Household items (purchases) that depend on this milestone. */
+  dependentHouseholdItems: WorkItemLinkedHouseholdItemSummary[];
+  /** Server-projected date; same value the milestones list row carries. Null when not projected. */
+  projectedDate: string | null;
   createdBy: UserSummary | null;
   createdAt: string; // ISO 8601 timestamp
   updatedAt: string; // ISO 8601 timestamp
@@ -84,6 +100,19 @@ export interface UpdateMilestoneRequest {
  */
 export interface MilestoneListResponse {
   milestones: MilestoneSummary[];
+}
+
+/** A Milestones list row (#2246): the summary plus the schedule projection's figures. */
+export interface MilestoneListRow extends MilestoneSummary {
+  /** Latest projected end among contributing tasks (schedule projection); null when none. */
+  projectedDate: string | null;
+  /** computeHoldsUp('milestone:<id>'); null when reached or count 0. */
+  holdsUp: AttentionHoldsUp | null;
+}
+
+/** Response for GET /api/milestones. */
+export interface MilestoneListRowsResponse {
+  milestones: MilestoneListRow[];
 }
 
 /**

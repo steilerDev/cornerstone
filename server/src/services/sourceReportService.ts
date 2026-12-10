@@ -1,7 +1,15 @@
+import { randomUUID } from 'node:crypto';
 import { eq, inArray, and, sql, asc } from 'drizzle-orm';
 import type { BetterSQLite3Database } from 'drizzle-orm/better-sqlite3';
 import type * as schemaTypes from '../db/schema.js';
-import { budgetSources, invoices, invoiceDeposits, documentLinks } from '../db/schema.js';
+import {
+  budgetSources,
+  invoices,
+  invoiceDeposits,
+  documentLinks,
+  diaryEntries,
+} from '../db/schema.js';
+import { REPORT_TYPE_INVOICE_STATUSES } from '@cornerstone/shared';
 import type {
   SourceReportType,
   SourceReportResponse,
@@ -9,6 +17,8 @@ import type {
   SourceReportUnallocatedInvoice,
   SourceReportSourceSummary,
   MarkClaimedResponse,
+  RevertSubmissionResponse,
+  SubmissionChangedItem,
   AttachmentType,
   SourceReportDocument,
   SourceReportBudgetLine,
@@ -17,7 +27,13 @@ import type {
   InvoiceDepositStatus,
   InvoiceDepositEntryType,
 } from '@cornerstone/shared';
-import { NotFoundError, ValidationError, InvoicesNotClaimableError } from '../errors/AppError.js';
+import {
+  NotFoundError,
+  ValidationError,
+  InvoicesNotClaimableError,
+  SubmissionAlreadyRevertedError,
+  SubmissionChangedError,
+} from '../errors/AppError.js';
 import { toCents } from './shared/money.js';
 import {
   computeLineContributionsExcludingTagged,
@@ -39,6 +55,145 @@ function today(): string {
 }
 
 /**
+ * Invoice statuses (and deposit statuses) that a report type includes.
+ * `claim` is the draw-down set: what is ready to submit to the bank (ADR-039).
+ */
+export const REPORT_TYPE_STATUSES: Record<SourceReportType, ReadonlySet<string>> = {
+  'budget-overview': new Set<string>(REPORT_TYPE_INVOICE_STATUSES['budget-overview']),
+  claim: new Set<string>(REPORT_TYPE_INVOICE_STATUSES.claim),
+  'proof-of-funds': new Set<string>(REPORT_TYPE_INVOICE_STATUSES['proof-of-funds']),
+};
+
+/**
+ * Rail A predicate: invoice budget lines (`ibl`) whose budget line is funded by `sourceId`.
+ * Shared by the bank report and the draw-down set so both select exactly the same lines.
+ * Embedded in a query over `invoice_budget_lines ibl`.
+ */
+function railALineFilter(sourceId: string) {
+  return sql`(
+      (ibl.work_item_budget_id IS NOT NULL AND EXISTS (
+        SELECT 1 FROM work_item_budgets wib2
+        WHERE wib2.id = ibl.work_item_budget_id AND wib2.budget_source_id = ${sourceId}
+      ))
+      OR
+      (ibl.household_item_budget_id IS NOT NULL AND EXISTS (
+        SELECT 1 FROM household_item_budgets hib2
+        WHERE hib2.id = ibl.household_item_budget_id AND hib2.budget_source_id = ${sourceId}
+      ))
+    )`;
+}
+
+/** Rail B rows: deposits tagged to a source. */
+interface RailBContributionRow {
+  invoiceId: string;
+  amount: number;
+  status: string;
+  entryType: string;
+}
+
+type RailAContributionRow = Parameters<typeof computeLineContributionsExcludingTagged>[0][number];
+
+/** Merges Rail A line contributions and Rail B tagged-deposit contributions per invoice (raw sums). */
+function mergeContributions(
+  railALineContributions: Map<string, { invoiceId: string; contribution: number }>,
+  railBContributions: Map<string, number>,
+): Map<string, number> {
+  const combined = new Map<string, number>();
+  for (const [_iblId, lineContrib] of railALineContributions) {
+    const existing = combined.get(lineContrib.invoiceId) ?? 0;
+    combined.set(lineContrib.invoiceId, existing + lineContrib.contribution);
+  }
+  for (const [invoiceId, railBAmount] of railBContributions) {
+    const existing = combined.get(invoiceId) ?? 0;
+    combined.set(invoiceId, existing + railBAmount);
+  }
+  return combined;
+}
+
+/** Rail B rows of a source: deposits tagged to it. Shared by the bank report and the draw-down set. */
+function loadRailBRows(db: DbType, sourceId: string): RailBContributionRow[] {
+  return db.all<RailBContributionRow>(
+    sql`SELECT
+      d.invoice_id AS invoiceId,
+      d.amount AS amount,
+      d.status AS status,
+      d.entry_type AS entryType
+    FROM invoice_deposits d
+    WHERE d.budget_source_id = ${sourceId}`,
+  );
+}
+
+/** Rounds each invoice's raw contribution to whole cents and drops zero rows. */
+function roundContributions(raw: Map<string, number>): Map<string, number> {
+  const rounded = new Map<string, number>();
+  for (const [invoiceId, rawAmount] of raw) {
+    const roundedAmount = toCents(rawAmount) / 100;
+    if (roundedAmount !== 0) {
+      rounded.set(invoiceId, roundedAmount);
+    }
+  }
+  return rounded;
+}
+
+/** Total of already-rounded invoice amounts, rounded to whole cents. */
+function sumRoundedAmounts(amounts: Iterable<number>): number {
+  let sum = 0;
+  for (const amount of amounts) sum += amount;
+  return toCents(sum) / 100;
+}
+
+/**
+ * Combines Rail A and Rail B contributions per invoice, rounds each invoice to whole cents and
+ * drops zero rows. One combiner for the bank report and the money service (ADR-039).
+ */
+export function combineSourceContributions(
+  railARows: RailAContributionRow[],
+  railBRows: RailBContributionRow[],
+  statuses: ReadonlySet<string>,
+): Map<string, number> {
+  const targetStatuses = new Set(statuses);
+  const combined = mergeContributions(
+    computeLineContributionsExcludingTagged(railARows, targetStatuses),
+    sumTaggedDepositContributionsByInvoice(railBRows, targetStatuses),
+  );
+  return roundContributions(combined);
+}
+
+/**
+ * The draw-down set of a funding source: exactly what the `claim` bank report lists
+ * (pending/paid, Rail A + Rail B, per-invoice rounding, zero rows dropped). Amounts may be
+ * negative (refund adjustments); `totalAmount` is computed as `getSourceReport` computes it.
+ */
+export function getDrawDownSet(
+  db: DbType,
+  sourceId: string,
+): { invoices: Array<{ invoiceId: string; amount: number }>; totalAmount: number } {
+  const railARows = db.all<DepositAwareRow & { deposit_budget_source_id: string | null }>(
+    sql`SELECT
+      ibl.id              AS ibl_id,
+      ibl.itemized_amount AS itemized_amount,
+      i.id                AS invoice_id,
+      i.amount            AS invoice_amount,
+      i.status            AS invoice_status,
+      d.id                AS deposit_id,
+      d.amount            AS deposit_amount,
+      d.status            AS deposit_status,
+      d.entry_type        AS deposit_entry_type,
+      d.budget_source_id  AS deposit_budget_source_id
+    FROM invoice_budget_lines ibl
+    INNER JOIN invoices i ON i.id = ibl.invoice_id
+    LEFT JOIN invoice_deposits d ON d.invoice_id = i.id
+    WHERE ${railALineFilter(sourceId)}`,
+  );
+  const railBRows = loadRailBRows(db, sourceId);
+
+  const combined = combineSourceContributions(railARows, railBRows, REPORT_TYPE_STATUSES.claim);
+  const invoicesOut = Array.from(combined, ([invoiceId, amount]) => ({ invoiceId, amount }));
+  const totalAmount = sumRoundedAmounts(invoicesOut.map((inv) => inv.amount));
+  return { invoices: invoicesOut, totalAmount };
+}
+
+/**
  * Get a source report for a given budget source and report type.
  * Story #1891: Implements Rail A (line-derived via ExcludingTagged) + Rail B (deposit-direct).
  * The report includes all invoices whose budget lines or deposits reference this source,
@@ -52,6 +207,7 @@ export async function getSourceReport(
     paperlessEnabled: boolean;
     paperlessUrl?: string;
     paperlessApiToken?: string;
+    paperlessFilterTag?: string;
   },
 ): Promise<SourceReportResponse> {
   // 1. Fetch budget source
@@ -61,22 +217,7 @@ export async function getSourceReport(
   }
 
   // 2. Determine target statuses based on report type
-  const targetStatuses = new Set<string>();
-  switch (type) {
-    case 'budget-overview':
-      targetStatuses.add('quotation');
-      targetStatuses.add('pending');
-      targetStatuses.add('paid');
-      targetStatuses.add('claimed');
-      break;
-    case 'claim':
-      targetStatuses.add('pending');
-      targetStatuses.add('paid');
-      break;
-    case 'proof-of-funds':
-      targetStatuses.add('claimed');
-      break;
-  }
+  const targetStatuses = new Set<string>(REPORT_TYPE_STATUSES[type]);
 
   // Step a: Query rows (invoice + deposits) for Rail A (line-derived via ExcludingTagged)
   type RailARow = DepositAwareRow & {
@@ -127,17 +268,7 @@ export async function getSourceReport(
     LEFT JOIN household_items hi ON hi.id = hib.household_item_id
     LEFT JOIN areas awi ON awi.id = wi.area_id
     LEFT JOIN areas ahi ON ahi.id = hi.area_id
-    WHERE (
-      (ibl.work_item_budget_id IS NOT NULL AND EXISTS (
-        SELECT 1 FROM work_item_budgets wib2
-        WHERE wib2.id = ibl.work_item_budget_id AND wib2.budget_source_id = ${sourceId}
-      ))
-      OR
-      (ibl.household_item_budget_id IS NOT NULL AND EXISTS (
-        SELECT 1 FROM household_item_budgets hib2
-        WHERE hib2.id = ibl.household_item_budget_id AND hib2.budget_source_id = ${sourceId}
-      ))
-    )`,
+    WHERE ${railALineFilter(sourceId)}`,
   );
 
   // Step b: Rail A contributions per invoice (excluding tagged deposits)
@@ -206,58 +337,32 @@ export async function getSourceReport(
   }
 
   // Step c: Rail B - deposits tagged to this source
-  type RailBRow = {
-    invoiceId: string;
-    amount: number;
-    status: string;
-    entryType: string;
-  };
-
-  const railBRows = db.all<RailBRow>(
-    sql`SELECT
-      d.invoice_id AS invoiceId,
-      d.amount AS amount,
-      d.status AS status,
-      d.entry_type AS entryType
-    FROM invoice_deposits d
-    WHERE d.budget_source_id = ${sourceId}`,
-  );
+  const railBRows = loadRailBRows(db, sourceId);
 
   const railBContributions = sumTaggedDepositContributionsByInvoice(railBRows, targetStatuses);
 
   // Step d: Merge Rail B-only invoices (deposits with no budget lines)
   for (const invoiceId of railBContributions.keys()) {
     if (!invoiceMetadata.has(invoiceId)) {
-      // Rail B-only invoice: fetch metadata
-      const inv = db.select().from(invoices).where(eq(invoices.id, invoiceId)).get();
-      if (inv) {
-        const vendorLookup = db.all<{ vendor_id: string; vendor_name: string }>(
-          sql`SELECT id AS vendor_id, name AS vendor_name FROM vendors WHERE id = ${inv.vendorId}`,
-        );
-        if (vendorLookup.length > 0) {
-          invoiceMetadata.set(invoiceId, {
-            vendorId: inv.vendorId,
-            vendorName: vendorLookup[0]!.vendor_name,
-            invoiceNumber: inv.invoiceNumber,
-            date: inv.date,
-            status: inv.status,
-            invoiceAmount: inv.amount,
-          });
-        }
-      }
+      // Rail B-only invoice: fetch metadata. The tagged deposit's invoice and its (NOT NULL)
+      // vendor exist by foreign key, so both lookups are non-null.
+      const inv = db.select().from(invoices).where(eq(invoices.id, invoiceId)).get()!;
+      const vendor = db.get<{ vendor_name: string }>(
+        sql`SELECT name AS vendor_name FROM vendors WHERE id = ${inv.vendorId}`,
+      )!;
+      invoiceMetadata.set(invoiceId, {
+        vendorId: inv.vendorId,
+        vendorName: vendor.vendor_name,
+        invoiceNumber: inv.invoiceNumber,
+        date: inv.date,
+        status: inv.status,
+        invoiceAmount: inv.amount,
+      });
     }
   }
 
-  // Step e: Combined contributions (Rail A + Rail B)
-  const combinedContributions = new Map<string, number>();
-  for (const [_iblId, lineContrib] of railALineContributions) {
-    const existing = combinedContributions.get(lineContrib.invoiceId) ?? 0;
-    combinedContributions.set(lineContrib.invoiceId, existing + lineContrib.contribution);
-  }
-  for (const [invoiceId, railBAmount] of railBContributions) {
-    const existing = combinedContributions.get(invoiceId) ?? 0;
-    combinedContributions.set(invoiceId, existing + railBAmount);
-  }
+  // Step e: Combined contributions (Rail A + Rail B), same merge as combineSourceContributions
+  const combinedContributions = mergeContributions(railALineContributions, railBContributions);
 
   // Step f: Compute isSplit for all report invoices in one query
   // isSplit = true if invoice's funding spans 2+ distinct budget sources across budget lines and tagged deposits
@@ -377,6 +482,7 @@ export async function getSourceReport(
         paperlessConfig.paperlessUrl,
         paperlessConfig.paperlessApiToken,
         Array.from(allPaperlessDocIds),
+        paperlessConfig.paperlessFilterTag,
       );
       for (const doc of docs.values()) {
         paperlessDocMap.set(doc.id, {
@@ -386,7 +492,7 @@ export async function getSourceReport(
       }
     } catch (err) {
       console.warn('[sourceReport] Paperless.getDocuments failed, degrading to null ASN/title', {
-        error: err instanceof Error ? err.message : String(err),
+        error: (err as Error).message, // the Paperless client always throws Error
       });
     }
   }
@@ -448,15 +554,12 @@ export async function getSourceReport(
 
   // Build report invoices
   const reportInvoices: SourceReportInvoice[] = [];
-  for (const [invoiceId, rawAmount] of combinedContributions) {
+  for (const [invoiceId, roundedAmount] of roundContributions(combinedContributions)) {
     const metadata = invoiceMetadata.get(invoiceId)!;
-    const roundedAmount = toCents(rawAmount) / 100;
-
-    if (roundedAmount === 0) continue;
 
     const lineKind = roundedAmount > 0 ? 'invoice' : 'refund-adjustment';
 
-    const links = linksByInvoiceId.get(invoiceId) ?? [];
+    const links = linksByInvoiceId.get(invoiceId)!;
     const documents: SourceReportDocument[] = links.map((link) => {
       const paperlessEntry = paperlessDocMap.get(link.paperlessDocumentId);
       return {
@@ -477,11 +580,11 @@ export async function getSourceReport(
       invoiceAmount: metadata.invoiceAmount,
       allocatedAmount: roundedAmount,
       lineKind,
-      isSplit: isSplitMap.get(invoiceId) ?? false, // true iff invoice's funding spans 2+ distinct budget sources across budget lines and tagged deposits
-      splitKind: splitKindMap.get(invoiceId) ?? null,
+      isSplit: isSplitMap.get(invoiceId)!, // true iff invoice's funding spans 2+ distinct budget sources across budget lines and tagged deposits
+      splitKind: splitKindMap.get(invoiceId)!,
       documents,
       budgetLinesForSource: budgetLinesByInvoiceId.get(invoiceId) ?? [],
-      depositsVisibleToSource: depositsByInvoiceId.get(invoiceId) ?? [],
+      depositsVisibleToSource: depositsByInvoiceId.get(invoiceId)!,
     });
   }
 
@@ -527,8 +630,7 @@ export async function getSourceReport(
   }
 
   // Compute total from rounded lines
-  const totalAmount =
-    toCents(reportInvoices.reduce((sum, inv) => sum + inv.allocatedAmount, 0)) / 100;
+  const totalAmount = sumRoundedAmounts(reportInvoices.map((inv) => inv.allocatedAmount));
 
   return {
     type,
@@ -568,12 +670,15 @@ export function markInvoicesClaimed(
   sourceId: string,
   invoiceIds: string[],
   depositIds: string[],
-  diaryAutoEvents: boolean,
+  userId: string | null = null,
 ): MarkClaimedResponse {
   // 1. Validate input
   if (invoiceIds.length === 0 && depositIds.length === 0) {
     throw new ValidationError('At least one invoice or deposit ID must be provided');
   }
+
+  // One batch id per call: every system event of the submission carries it (ADR-040 W5)
+  const batchId = randomUUID();
 
   const claimedInvoiceIds: string[] = [];
   const claimedDepositIds: string[] = [];
@@ -626,12 +731,7 @@ export function markInvoicesClaimed(
       const hasClaimableDeposits =
         invoiceSweepEligibleDeposits.length > 0 &&
         invoiceSweepEligibleDeposits.some((dep) => {
-          const depStatus = dep.status as string;
-          return (
-            ALLOWED_TRANSITIONS[depStatus as keyof typeof ALLOWED_TRANSITIONS]?.includes(
-              'claimed',
-            ) ?? false
-          );
+          return ALLOWED_TRANSITIONS[dep.status].includes('claimed');
         });
 
       const isClaimable = claimableDirectly || hasClaimableDeposits;
@@ -693,21 +793,19 @@ export function markInvoicesClaimed(
         // Fire diary event
         onInvoiceStatusChanged(
           tx,
-          diaryAutoEvents,
           invoiceId,
-          invoice.invoiceNumber || 'N/A',
+          invoice.invoiceNumber,
           invoiceStatus,
           'claimed',
+          { userId },
+          { amount: invoice.amount, batchId, budgetSourceId: sourceId },
         );
       }
     }
 
     // Step f: Write deposits (sweep every sweep-eligible deposit whose status allows transition to claimed)
     for (const deposit of sweepEligibleDeposits) {
-      const depStatus = deposit.status as string;
-      const allowedTransitions = ALLOWED_TRANSITIONS[depStatus as keyof typeof ALLOWED_TRANSITIONS];
-
-      if (allowedTransitions?.includes('claimed')) {
+      if (ALLOWED_TRANSITIONS[deposit.status].includes('claimed')) {
         tx.update(invoiceDeposits)
           .set({
             status: 'claimed',
@@ -723,18 +821,206 @@ export function markInvoicesClaimed(
         const invoice = invoiceById.get(deposit.invoiceId)!;
         onDepositStatusChanged(
           tx,
-          diaryAutoEvents,
-          deposit.id,
-          invoice.invoiceNumber || 'N/A',
-          depStatus,
+          {
+            id: deposit.id,
+            invoiceId: deposit.invoiceId,
+            amount: deposit.amount,
+            entryType: deposit.entryType as 'deposit' | 'refund',
+          },
+          invoice.invoiceNumber,
+          deposit.status,
           'claimed',
+          { userId },
+          { batchId, budgetSourceId: sourceId },
         );
       }
     }
   });
 
   return {
+    batchId,
     claimedInvoiceIds,
     claimedDepositIds,
   };
+}
+
+/** One item of a submission batch to restore. */
+type RevertItem =
+  { kind: 'invoice'; id: string; from: unknown } | { kind: 'deposit'; id: string; from: unknown };
+
+/**
+ * Revert a bank-report submission (#2243, contract 14): every invoice and progress payment the
+ * batch moved to `claimed` goes back to the status it had (`pending` or `paid`). All or nothing,
+ * in one transaction; a 409 writes nothing. Reads only the batch's own events.
+ *
+ * @throws NotFoundError if no submission events carry `batchId` (unknown id or a revert batch)
+ * @throws SubmissionAlreadyRevertedError if a revert batch already names this batch
+ * @throws SubmissionChangedError if any item is no longer `claimed` (or is gone)
+ */
+export function revertSubmission(
+  db: DbType,
+  batchId: string,
+  userId: string | null = null,
+): RevertSubmissionResponse {
+  const revertBatchId = randomUUID();
+  const restoredInvoiceIds: string[] = [];
+  const restoredDepositIds: string[] = [];
+
+  db.transaction((tx: typeof db) => {
+    const eventRows = tx
+      .select({
+        sourceEntityId: diaryEntries.sourceEntityId,
+        metadata: diaryEntries.metadata,
+      })
+      .from(diaryEntries)
+      .where(
+        and(
+          eq(diaryEntries.isAutomatic, true),
+          eq(diaryEntries.entryType, 'invoice_status'),
+          sql`json_valid(${diaryEntries.metadata})`,
+          sql`json_extract(${diaryEntries.metadata}, '$.batchId') = ${batchId}`,
+          sql`json_extract(${diaryEntries.metadata}, '$.to') = 'claimed'`,
+          sql`json_extract(${diaryEntries.metadata}, '$.revertOf') IS NULL`,
+        ),
+      )
+      .orderBy(asc(diaryEntries.createdAt), asc(diaryEntries.id))
+      .all();
+    if (eventRows.length === 0) {
+      throw new NotFoundError('Submission not found');
+    }
+
+    const alreadyReverted = tx
+      .select({ id: diaryEntries.id })
+      .from(diaryEntries)
+      .where(
+        and(
+          eq(diaryEntries.isAutomatic, true),
+          eq(diaryEntries.entryType, 'invoice_status'),
+          sql`json_valid(${diaryEntries.metadata})`,
+          sql`json_extract(${diaryEntries.metadata}, '$.revertOf') = ${batchId}`,
+        ),
+      )
+      .limit(1)
+      .get();
+    if (alreadyReverted) {
+      throw new SubmissionAlreadyRevertedError();
+    }
+
+    // Items in event order, first event per key
+    const items: RevertItem[] = [];
+    const seen = new Set<string>();
+    let budgetSourceId: string | undefined;
+    for (const row of eventRows) {
+      const meta = JSON.parse(row.metadata as string) as Record<string, unknown>;
+      if (budgetSourceId === undefined && typeof meta.budgetSourceId === 'string') {
+        budgetSourceId = meta.budgetSourceId;
+      }
+      const isDeposit = typeof meta.depositId === 'string';
+      const id = (isDeposit ? meta.depositId : row.sourceEntityId) as string;
+      const key = `${isDeposit ? 'd' : 'i'}:${id}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      items.push({ kind: isDeposit ? 'deposit' : 'invoice', id, from: meta.from });
+    }
+
+    const invoiceItems = items.filter((i) => i.kind === 'invoice');
+    const depositItems = items.filter((i) => i.kind === 'deposit');
+    const invoiceById = new Map(
+      tx
+        .select()
+        .from(invoices)
+        .where(
+          inArray(
+            invoices.id,
+            invoiceItems.map((i) => i.id),
+          ),
+        )
+        .all()
+        .map((r) => [r.id, r]),
+    );
+    const depositById = new Map(
+      tx
+        .select()
+        .from(invoiceDeposits)
+        .where(
+          inArray(
+            invoiceDeposits.id,
+            depositItems.map((i) => i.id),
+          ),
+        )
+        .all()
+        .map((r) => [r.id, r]),
+    );
+
+    const changed: SubmissionChangedItem[] = [];
+    for (const item of items) {
+      const live = item.kind === 'invoice' ? invoiceById.get(item.id) : depositById.get(item.id);
+      const validFrom = item.from === 'pending' || item.from === 'paid';
+      if (!live || live.status !== 'claimed' || !validFrom) {
+        changed.push({
+          type: item.kind === 'invoice' ? 'invoice' : 'progress_payment',
+          id: item.id,
+          status: live ? live.status : null,
+        });
+      }
+    }
+    if (changed.length > 0) {
+      throw new SubmissionChangedError(undefined, { items: changed });
+    }
+
+    const parentIds = [...new Set(depositItems.map((i) => depositById.get(i.id)!.invoiceId))];
+    const parentById = new Map(
+      tx
+        .select({ id: invoices.id, invoiceNumber: invoices.invoiceNumber })
+        .from(invoices)
+        .where(inArray(invoices.id, parentIds))
+        .all()
+        .map((r) => [r.id, r.invoiceNumber]),
+    );
+
+    const now = new Date().toISOString();
+    for (const item of items) {
+      const from = item.from as 'pending' | 'paid';
+      if (item.kind === 'invoice') {
+        const invoice = invoiceById.get(item.id)!;
+        tx.update(invoices)
+          .set({ status: from, updatedAt: now })
+          .where(eq(invoices.id, item.id))
+          .run();
+        restoredInvoiceIds.push(item.id);
+        onInvoiceStatusChanged(
+          tx,
+          item.id,
+          invoice.invoiceNumber,
+          'claimed',
+          from,
+          { userId },
+          { amount: invoice.amount, batchId: revertBatchId, budgetSourceId, revertOf: batchId },
+        );
+      } else {
+        const deposit = depositById.get(item.id)!;
+        tx.update(invoiceDeposits)
+          .set({ status: from, claimedDate: null, updatedAt: now })
+          .where(eq(invoiceDeposits.id, item.id))
+          .run();
+        restoredDepositIds.push(item.id);
+        onDepositStatusChanged(
+          tx,
+          {
+            id: deposit.id,
+            invoiceId: deposit.invoiceId,
+            amount: deposit.amount,
+            entryType: deposit.entryType as 'deposit' | 'refund',
+          },
+          parentById.get(deposit.invoiceId) ?? null,
+          'claimed',
+          from,
+          { userId },
+          { batchId: revertBatchId, budgetSourceId, revertOf: batchId },
+        );
+      }
+    }
+  });
+
+  return { batchId: revertBatchId, restoredInvoiceIds, restoredDepositIds };
 }

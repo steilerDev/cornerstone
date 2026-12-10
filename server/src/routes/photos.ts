@@ -8,19 +8,17 @@
  * Auth required: Yes (session cookie) on all endpoints.
  */
 
+import { effectivePhotoMaxFileSizeBytes } from '../plugins/config.js';
 import type { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
 import type { BetterSQLite3Database } from 'drizzle-orm/better-sqlite3';
 import type * as schemaTypes from '../db/schema.js';
 import type {
   UpdatePhotoRequest,
+  UpdatePhotoTagsRequest,
   ReorderPhotosRequest,
   PhotoEntityType,
 } from '@cornerstone/shared';
-import {
-  hasDiarySignatures,
-  isDiaryEntrySignatureLocked,
-  PHOTO_SPOT_NONE,
-} from '@cornerstone/shared';
+import { PHOTO_SPOT_ANY, PHOTO_SPOT_NONE } from '@cornerstone/shared';
 import { createReadStream } from 'node:fs';
 import { eq } from 'drizzle-orm';
 import {
@@ -31,6 +29,7 @@ import {
   ImmutableEntryError,
 } from '../errors/AppError.js';
 import * as photoService from '../services/photoService.js';
+import { issueRestoreToken, undoStore } from '../services/undoService.js';
 import * as photoSpotService from '../services/photoSpotService.js';
 import * as photoAnnotationService from '../services/photoAnnotationService.js';
 import { diaryEntries } from '../db/schema.js';
@@ -55,29 +54,58 @@ function isDiaryEntryLocked(
   if (!entry) {
     return false;
   }
+  return photoService.isDiaryRowSignatureLocked(entry);
+}
 
-  let parsed: unknown;
-  try {
-    parsed = entry.metadata ? JSON.parse(entry.metadata) : null;
-  } catch {
-    return false;
+/**
+ * Upload target check for diary photos (#2220): the entry must exist, be manual, and not be
+ * signature-locked. Throws; returns nothing.
+ * @throws NotFoundError (404) if the entry does not exist
+ * @throws ImmutableEntryError (403) if the entry is automatic or signature-locked
+ */
+function assertDiaryPhotoUploadTarget(
+  db: BetterSQLite3Database<typeof schemaTypes>,
+  diaryEntryId: string,
+): void {
+  const entry = db
+    .select({
+      isAutomatic: diaryEntries.isAutomatic,
+      status: diaryEntries.status,
+      metadata: diaryEntries.metadata,
+    })
+    .from(diaryEntries)
+    .where(eq(diaryEntries.id, diaryEntryId))
+    .get();
+
+  if (!entry) {
+    throw new NotFoundError('Diary entry not found');
   }
-  return isDiaryEntrySignatureLocked({
-    isSigned: hasDiarySignatures(parsed),
-    status: entry.status,
-  });
+  if (entry.isAutomatic) {
+    throw new ImmutableEntryError('Automatic diary entries cannot be modified');
+  }
+  if (photoService.isDiaryRowSignatureLocked(entry)) {
+    throw new ImmutableEntryError('Signed diary entries cannot be modified');
+  }
 }
 
 // ─── JSON schemas ─────────────────────────────────────────────────────────────
 
 // No JSON schema for upload — multipart body parsed via request.file()
 
+/** Photo ids become directory names on disk: only the exact UUID form is accepted. */
+const photoIdParamSchema = {
+  type: 'string',
+  minLength: 36,
+  maxLength: 36,
+  pattern: '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$',
+} as const;
+
 const getPhotoFileSchema = {
   params: {
     type: 'object',
     required: ['id'],
     properties: {
-      id: { type: 'string' },
+      id: photoIdParamSchema,
     },
   },
   querystring: {
@@ -128,6 +156,26 @@ const updatePhotoSchema = {
   },
 };
 
+const updatePhotoTagsSchema = {
+  body: {
+    type: 'object',
+    required: ['photoIds'],
+    properties: {
+      photoIds: {
+        type: 'array',
+        minItems: 1,
+        maxItems: 1000,
+        uniqueItems: true,
+        items: { type: 'string', minLength: 1, maxLength: 36 },
+      },
+      areaId: { type: ['string', 'null'], minLength: 1, maxLength: 36 },
+      orientationId: { type: ['string', 'null'], minLength: 1, maxLength: 36 },
+    },
+    anyOf: [{ required: ['areaId'] }, { required: ['orientationId'] }],
+    additionalProperties: false,
+  },
+};
+
 const reorderPhotosSchema = {
   body: {
     type: 'object',
@@ -149,12 +197,7 @@ const getPhotoSchema = {
     type: 'object',
     required: ['id'],
     properties: {
-      id: {
-        type: 'string',
-        minLength: 36,
-        maxLength: 36,
-        pattern: '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$',
-      },
+      id: photoIdParamSchema,
     },
   },
 };
@@ -164,7 +207,7 @@ const getPhotoThumbnailSchema = {
     type: 'object',
     required: ['id'],
     properties: {
-      id: { type: 'string' },
+      id: photoIdParamSchema,
     },
   },
   querystring: {
@@ -189,7 +232,8 @@ export default async function photoRoutes(fastify: FastifyInstance): Promise<voi
    *   - entityId: entity ID (UUID)
    *   - caption (optional): photo caption
    *
-   * Returns: 201 with { photo } or 403 if the diary entry is signed and saved
+   * Returns: 201 with { photo }; for entityType 'diary_entry': 404 if the entry does not exist,
+   * 403 IMMUTABLE_ENTRY if it is automatic or signed and saved (#2220)
    */
   fastify.post('/', async (request: FastifyRequest, reply: FastifyReply) => {
     if (!request.user) throw new UnauthorizedError();
@@ -226,15 +270,15 @@ export default async function photoRoutes(fastify: FastifyInstance): Promise<voi
     const areaId = areaIdField?.value ?? undefined;
     const orientationId = orientationIdField?.value ?? undefined;
 
-    if (entityType === 'diary_entry' && isDiaryEntryLocked(fastify.db, entityId)) {
-      throw new ImmutableEntryError('Signed diary entries cannot be modified');
+    if (entityType === 'diary_entry') {
+      assertDiaryPhotoUploadTarget(fastify.db, entityId);
     }
 
     // Validate file size against config limit
-    const maxFileSizeBytes = fastify.config.photoMaxFileSizeMb * 1024 * 1024;
+    const maxFileSizeBytes = effectivePhotoMaxFileSizeBytes(fastify.config);
     if (fileBuffer.length > maxFileSizeBytes) {
       throw new PayloadTooLargeError(
-        `File size exceeds maximum of ${fastify.config.photoMaxFileSizeMb}MB`,
+        `File size exceeds maximum of ${maxFileSizeBytes / (1024 * 1024)}MB`,
       );
     }
 
@@ -298,10 +342,10 @@ export default async function photoRoutes(fastify: FastifyInstance): Promise<voi
    * List every saved-diary-entry photo of exactly one spot, newest first.
    *
    * Query params:
-   *   - areaId: area id or '__none__'
-   *   - orientationId: orientation id or '__none__'
+   *   - areaId: area id or '__none__' ('__any__' is rejected with 400)
+   *   - orientationId: orientation id, '__none__', or '__any__' (no orientation filter, #2226)
    *
-   * Returns: 200 with { area, orientation, photos } or 404
+   * Returns: 200 with { area, orientation, photos } or 400/404
    */
   fastify.get(
     '/spots/photos',
@@ -314,10 +358,18 @@ export default async function photoRoutes(fastify: FastifyInstance): Promise<voi
         orientationId: string;
       };
 
+      if (areaId === PHOTO_SPOT_ANY) {
+        throw new ValidationError('areaId cannot be __any__');
+      }
+
       const result = photoSpotService.listSpotPhotos(
         fastify.db,
         areaId === PHOTO_SPOT_NONE ? null : areaId,
-        orientationId === PHOTO_SPOT_NONE ? null : orientationId,
+        orientationId === PHOTO_SPOT_NONE
+          ? null
+          : orientationId === PHOTO_SPOT_ANY
+            ? PHOTO_SPOT_ANY
+            : orientationId,
       );
 
       return reply.status(200).send(result);
@@ -435,11 +487,12 @@ export default async function photoRoutes(fastify: FastifyInstance): Promise<voi
 
   /**
    * PATCH /:id
-   * Update a photo's metadata (caption, sort order).
+   * Update a photo's metadata (caption, area, orientation, sort order).
    *
-   * Request body: { caption?, sortOrder? }
+   * Request body: { caption?, areaId?, orientationId?, sortOrder? }
    *
-   * Returns: 200 with { photo }, 404, or 403 if the diary entry is signed and saved
+   * Returns: 200 with { photo } plus { undo } when area or orientation changed (#2226),
+   * 404, or 403 if the diary entry is signed and saved
    */
   fastify.patch(
     '/:id',
@@ -464,7 +517,53 @@ export default async function photoRoutes(fastify: FastifyInstance): Promise<voi
         throw new NotFoundError('Photo not found');
       }
 
+      if (photo.areaId !== existing.areaId || photo.orientationId !== existing.orientationId) {
+        const entries = [
+          {
+            photoId: id,
+            before: { areaId: existing.areaId, orientationId: existing.orientationId },
+            after: { areaId: photo.areaId, orientationId: photo.orientationId },
+          },
+        ];
+        const undo = issueRestoreToken(undoStore, {
+          userId: request.user.id,
+          subject: { type: 'photo', id },
+          restore: (tx) => photoService.restorePhotoTags(tx, entries),
+        });
+        return reply.status(200).send({ photo, undo });
+      }
+
       return reply.status(200).send({ photo });
+    },
+  );
+
+  /**
+   * PATCH /tags
+   * Set area and/or orientation on several photos at once (#2226). One value for the whole
+   * selection; an absent key leaves that tag unchanged, null clears it. All or nothing.
+   *
+   * Request body: { photoIds, areaId?, orientationId? } (at least one of the two keys)
+   *
+   * Returns: 200 { updated, undo }; 400 unknown area/orientation; 403 IMMUTABLE_ENTRY
+   * (details.lockedPhotoIds); 404 (details.missingPhotoIds)
+   */
+  fastify.patch(
+    '/tags',
+    { schema: updatePhotoTagsSchema },
+    async (request: FastifyRequest, reply: FastifyReply) => {
+      if (!request.user) throw new UnauthorizedError();
+
+      const body = request.body as UpdatePhotoTagsRequest;
+      const [firstPhotoId] = body.photoIds;
+      if (!firstPhotoId) throw new ValidationError('photoIds must not be empty');
+      const entries = photoService.updatePhotoTags(fastify.db, body);
+      const undo = issueRestoreToken(undoStore, {
+        userId: request.user.id,
+        subject: { type: 'photo', id: firstPhotoId },
+        restore: (tx) => photoService.restorePhotoTags(tx, entries),
+      });
+
+      return reply.status(200).send({ updated: entries.length, undo });
     },
   );
 
@@ -533,10 +632,10 @@ export default async function photoRoutes(fastify: FastifyInstance): Promise<voi
 
       const webpBuffer = await file.toBuffer();
 
-      const maxFileSizeBytes = fastify.config.photoMaxFileSizeMb * 1024 * 1024;
+      const maxFileSizeBytes = effectivePhotoMaxFileSizeBytes(fastify.config);
       if (webpBuffer.length > maxFileSizeBytes) {
         throw new PayloadTooLargeError(
-          `File size exceeds maximum of ${fastify.config.photoMaxFileSizeMb}MB`,
+          `File size exceeds maximum of ${maxFileSizeBytes / (1024 * 1024)}MB`,
         );
       }
 
@@ -585,9 +684,10 @@ export default async function photoRoutes(fastify: FastifyInstance): Promise<voi
 
   /**
    * DELETE /:id
-   * Delete a photo and its associated files.
+   * Delete a photo (#2221): the row is removed and its files move to the photo trash for the
+   * Undo window.
    *
-   * Returns: 204 No Content, 404, or 403 if the diary entry is signed and saved
+   * Returns: 200 { undo }, 404, or 403 if the diary entry is signed and saved
    */
   fastify.delete(
     '/:id',
@@ -606,9 +706,23 @@ export default async function photoRoutes(fastify: FastifyInstance): Promise<voi
         throw new ImmutableEntryError('Signed diary entries cannot be modified');
       }
 
-      await photoService.deletePhoto(fastify.db, fastify.config.photoStoragePath, id);
+      const storage = fastify.config.photoStoragePath;
+      const snapshot = photoService.trashPhoto(fastify.db, storage, id);
+      if (snapshot.moveError) {
+        request.log.warn(
+          { err: snapshot.moveError, photoId: id },
+          'Failed to move a deleted photo to the trash',
+        );
+      }
+      const log = request.log;
+      const undo = issueRestoreToken(undoStore, {
+        userId: request.user.id,
+        subject: { type: 'photo', id },
+        restore: (tx) => photoService.restoreTrashedPhoto(tx, storage, snapshot),
+        discard: () => photoService.purgeTrashedPhoto(storage, id, log),
+      });
 
-      return reply.status(204).send();
+      return reply.status(200).send({ undo });
     },
   );
 }

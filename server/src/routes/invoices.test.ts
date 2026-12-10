@@ -6,6 +6,7 @@ import { buildApp } from '../app.js';
 import * as userService from '../services/userService.js';
 import * as sessionService from '../services/sessionService.js';
 import type { FastifyInstance } from 'fastify';
+import { eq } from 'drizzle-orm';
 import type { Invoice, ApiErrorResponse } from '@cornerstone/shared';
 import {
   vendors,
@@ -13,6 +14,10 @@ import {
   invoiceDeposits,
   invoiceBudgetLines,
   workItemBudgets,
+  workItems,
+  householdItems,
+  documentLinks,
+  diaryEntries,
 } from '../db/schema.js';
 
 describe('Invoice Routes', () => {
@@ -536,6 +541,227 @@ describe('Invoice Routes', () => {
     });
   });
 
+  // ─── POST with costLine / paperlessDocumentId (#2241) ───────────────────────
+
+  describe('POST /api/vendors/:vendorId/invoices with a cost line and a document (#2241)', () => {
+    function seedWorkItem(id = 'wi-cost'): string {
+      const now = new Date().toISOString();
+      app.db
+        .insert(workItems)
+        .values({ id, title: 'Roof', status: 'not_started', createdAt: now, updatedAt: now })
+        .run();
+      return id;
+    }
+
+    function seedHouseholdItem(id = 'hi-cost'): string {
+      const now = new Date().toISOString();
+      app.db
+        .insert(householdItems)
+        .values({ id, name: 'Sofa', categoryId: 'hic-furniture', createdAt: now, updatedAt: now })
+        .run();
+      return id;
+    }
+
+    function post(cookie: string, vendorId: string, payload: unknown) {
+      return app.inject({
+        method: 'POST',
+        url: `/api/vendors/${vendorId}/invoices`,
+        headers: { cookie },
+        payload: payload as Record<string, unknown>,
+      });
+    }
+
+    function rowCounts() {
+      const c = (t: string) =>
+        (app.db.$client.prepare(`SELECT COUNT(*) AS c FROM ${t}`).get() as { c: number }).c;
+      return {
+        invoices: c('invoices'),
+        workItemBudgets: c('work_item_budgets'),
+        householdItemBudgets: c('household_item_budgets'),
+        links: c('invoice_budget_lines'),
+        documentLinks: c('document_links'),
+      };
+    }
+
+    it('creates a work-item cost line for the full amount and reports nothing remaining', async () => {
+      const { cookie } = await createUserWithSession('u@test.com', 'User', 'password');
+      const vendorId = createTestVendor('Cost Line Vendor');
+      const workItemId = seedWorkItem();
+
+      const response = await post(cookie, vendorId, {
+        amount: 900,
+        date: '2026-02-01',
+        costLine: { targetType: 'work_item', targetId: workItemId },
+      });
+
+      expect(response.statusCode).toBe(201);
+      const { invoice } = response.json<{ invoice: Invoice }>();
+      expect(invoice.remainingAmount).toBe(0);
+      const line = app.db.select().from(workItemBudgets).get()!;
+      expect(line).toMatchObject({
+        workItemId,
+        plannedAmount: 900,
+        includesVat: true,
+        confidence: 'invoice',
+        vendorId,
+        budgetSourceId: 'discretionary-system',
+      });
+      const link = app.db
+        .select()
+        .from(invoiceBudgetLines)
+        .where(eq(invoiceBudgetLines.invoiceId, invoice.id))
+        .get()!;
+      expect(link.workItemBudgetId).toBe(line.id);
+      expect(link.itemizedAmount).toBe(900);
+    });
+
+    it('creates a household-item cost line for the full amount', async () => {
+      const { cookie } = await createUserWithSession('u@test.com', 'User', 'password');
+      const vendorId = createTestVendor('Purchase Vendor');
+      const householdItemId = seedHouseholdItem();
+
+      const response = await post(cookie, vendorId, {
+        amount: 300,
+        date: '2026-02-01',
+        costLine: { targetType: 'household_item', targetId: householdItemId },
+      });
+
+      expect(response.statusCode).toBe(201);
+      expect(response.json<{ invoice: Invoice }>().invoice.remainingAmount).toBe(0);
+      expect(rowCounts()).toMatchObject({ householdItemBudgets: 1, links: 1, workItemBudgets: 0 });
+    });
+
+    it('uses quote confidence and a quotation attachment for an offer', async () => {
+      const { cookie } = await createUserWithSession('u@test.com', 'User', 'password');
+      const vendorId = createTestVendor('Offer Vendor');
+      const workItemId = seedWorkItem();
+
+      const response = await post(cookie, vendorId, {
+        amount: 450,
+        date: '2026-02-01',
+        status: 'quotation',
+        paperlessDocumentId: 5,
+        costLine: { targetType: 'work_item', targetId: workItemId },
+      });
+
+      expect(response.statusCode).toBe(201);
+      expect(app.db.select().from(workItemBudgets).get()!.confidence).toBe('quote');
+      expect(app.db.select().from(documentLinks).get()!.attachmentType).toBe('quotation');
+    });
+
+    it('answers 404 and leaves zero rows when the cost-line target does not exist', async () => {
+      const { cookie } = await createUserWithSession('u@test.com', 'User', 'password');
+      const vendorId = createTestVendor('Missing Target Vendor');
+
+      const response = await post(cookie, vendorId, {
+        amount: 450,
+        date: '2026-02-01',
+        paperlessDocumentId: 5,
+        costLine: { targetType: 'work_item', targetId: 'does-not-exist' },
+      });
+
+      expect(response.statusCode).toBe(404);
+      expect(rowCounts()).toEqual({
+        invoices: 0,
+        workItemBudgets: 0,
+        householdItemBudgets: 0,
+        links: 0,
+        documentLinks: 0,
+      });
+    });
+
+    it('links the document as an invoice attachment', async () => {
+      const { cookie } = await createUserWithSession('u@test.com', 'User', 'password');
+      const vendorId = createTestVendor('Doc Vendor');
+
+      const response = await post(cookie, vendorId, {
+        amount: 450,
+        date: '2026-02-01',
+        paperlessDocumentId: 12,
+      });
+
+      expect(response.statusCode).toBe(201);
+      const { invoice } = response.json<{ invoice: Invoice }>();
+      const link = app.db.select().from(documentLinks).get()!;
+      expect(link).toMatchObject({
+        entityType: 'invoice',
+        entityId: invoice.id,
+        paperlessDocumentId: 12,
+        attachmentType: 'invoice',
+      });
+    });
+
+    it.each([
+      ['an unknown targetType', { costLine: { targetType: 'vendor', targetId: 'x' } }],
+      ['an empty targetId', { costLine: { targetType: 'work_item', targetId: '' } }],
+      ['a missing targetId', { costLine: { targetType: 'work_item' } }],
+      ['paperlessDocumentId 0', { paperlessDocumentId: 0 }],
+      ['a non-numeric paperlessDocumentId', { paperlessDocumentId: 'x' }],
+    ])('rejects %s with 400 and creates nothing', async (_name, extra) => {
+      const { cookie } = await createUserWithSession('u@test.com', 'User', 'password');
+      const vendorId = createTestVendor('Bad Body Vendor');
+
+      const response = await post(cookie, vendorId, {
+        amount: 450,
+        date: '2026-02-01',
+        ...extra,
+      });
+
+      expect(response.statusCode).toBe(400);
+      expect(rowCounts().invoices).toBe(0);
+    });
+
+    it('strips an unknown costLine property (removeAdditional) and still creates the line', async () => {
+      const { cookie } = await createUserWithSession('u@test.com', 'User', 'password');
+      const vendorId = createTestVendor('Nested Extra Vendor');
+      const workItemId = seedWorkItem();
+
+      const response = await post(cookie, vendorId, {
+        amount: 450,
+        date: '2026-02-01',
+        costLine: { targetType: 'work_item', targetId: workItemId, bogus: 1 },
+      });
+
+      expect(response.statusCode).toBe(201);
+      expect(rowCounts().workItemBudgets).toBe(1);
+    });
+
+    it('strips an unknown top-level property and still creates the invoice', async () => {
+      const { cookie } = await createUserWithSession('u@test.com', 'User', 'password');
+      const vendorId = createTestVendor('Extra Prop Vendor');
+
+      const response = await post(cookie, vendorId, {
+        amount: 450,
+        date: '2026-02-01',
+        bogus: true,
+      });
+
+      expect(response.statusCode).toBe(201);
+    });
+
+    it('emits the invoice-created diary event exactly once', async () => {
+      const { cookie } = await createUserWithSession('u@test.com', 'User', 'password');
+      const vendorId = createTestVendor('Diary Vendor');
+      const workItemId = seedWorkItem();
+
+      const response = await post(cookie, vendorId, {
+        amount: 450,
+        date: '2026-02-01',
+        paperlessDocumentId: 3,
+        costLine: { targetType: 'work_item', targetId: workItemId },
+      });
+
+      expect(response.statusCode).toBe(201);
+      const { invoice } = response.json<{ invoice: Invoice }>();
+      const entries = app.db
+        .select()
+        .from(diaryEntries)
+        .where(eq(diaryEntries.entryType, 'invoice_created'))
+        .all();
+      expect(entries.filter((e) => e.sourceEntityId === invoice.id)).toHaveLength(1);
+    });
+  });
+
   // ─── PATCH /api/vendors/:vendorId/invoices/:invoiceId ───────────────────────
 
   describe('PATCH /api/vendors/:vendorId/invoices/:invoiceId', () => {
@@ -1043,7 +1269,7 @@ describe('Invoice Routes', () => {
       expect(error.details).toEqual({ invoiceTotal: 800, itemizedTotal: 900 });
     });
 
-    it('returns 400 DEPOSITS_EXCEED_INVOICE_TOTAL with details when lowering below net deposits', async () => {
+    it('returns 200 when lowering the amount below net deposits (#2188), leaving deposits untouched', async () => {
       const { userId, cookie } = await createUserWithSession('u2109@test.com', 'User', 'password');
       const vendorId = createTestVendor('Deposit Route Vendor');
       const invoiceId = createTestInvoice(vendorId, { amount: 1000 });
@@ -1075,16 +1301,14 @@ describe('Invoice Routes', () => {
         payload: { amount: 499.99 },
       });
 
-      expect(response.statusCode).toBe(400);
-      const error = response.json<ApiErrorResponse>().error;
-      expect(error.code).toBe('DEPOSITS_EXCEED_INVOICE_TOTAL');
-      expect(error.details).toEqual({
-        invoiceTotal: 499.99,
-        depositTotal: 700,
-        refundTotal: 200,
-        netDeposits: 500,
-        shortfall: 0.01,
-      });
+      expect(response.statusCode).toBe(200);
+      expect(response.json<{ invoice: { amount: number } }>().invoice.amount).toBe(499.99);
+      const rows = app.db
+        .select()
+        .from(invoiceDeposits)
+        .where(eq(invoiceDeposits.invoiceId, invoiceId))
+        .all();
+      expect(rows.map((r) => r.amount).sort((x, y) => x - y)).toEqual([200, 700]);
     });
 
     it('POST with impossible date 2026-02-31 returns 400 VALIDATION_ERROR', async () => {

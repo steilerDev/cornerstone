@@ -1,131 +1,420 @@
 {
-  "nav": {
-    "project": "Project",
-    "budget": "Budget",
-    "schedule": "Schedule",
-    "diary": "Diary",
+  "authGuard": {
+    "errorHeading": "Can't check that you're signed in",
+    "retry": "Try again",
+    "retrying": "Trying again…",
+    "retryFailed": "Still can't reach the server. Try again in a moment."
+  },
+  "navigation": {
+    "home": "Home",
+    "tasks": "Tasks",
+    "purchases": "Purchases",
+    "siteDiary": "Site diary",
     "photos": "Photos",
-    "settings": "Settings"
+    "money": "Money",
+    "companies": "Companies",
+    "areas": "Areas",
+    "history": "History",
+    "documents": "Documents",
+    "settings": "Settings",
+    "schedule": "Schedule",
+    "calendar": "Calendar",
+    "milestones": "Milestones",
+    "invoices": "Invoices",
+    "financing": "Financing",
+    "projectSetup": "Project setup",
+    "account": "Account",
+    "users": "Users",
+    "backups": "Backups",
+    "integrations": "Integrations",
+    "youAreHere": "You are here",
+    "backTo": "Back to {{origin}}",
+    "more": "More",
+    "homeAttention_one": "Home, {{count}} needs attention",
+    "homeAttention_other": "Home, {{count}} need attention",
+    "task": "Task",
+    "purchase": "Purchase",
+    "milestone": "Milestone",
+    "untitledTask": "Untitled task",
+    "untitledPurchase": "Untitled purchase",
+    "untitledMilestone": "Untitled milestone",
+    "newTask": "New task",
+    "newPurchase": "New purchase",
+    "newMilestone": "New milestone",
+    "taskNotFound": "Task not found",
+    "purchaseNotFound": "Purchase not found",
+    "invoice": "Invoice",
+    "offer": "Offer",
+    "invoiceNotFound": "Invoice not found",
+    "newInvoice": "New invoice",
+    "splitWithAi": "Split with AI",
+    "bankReport": "Bank report",
+    "diaryEntry": "Diary entry",
+    "diaryEntryNotFound": "Diary entry not found",
+    "diaryEntryUntitled": "{{type}} · {{date}}"
   },
   "name": "Name",
   "noArea": "No Area",
-  "noAreaDescription": "No Area — show items without an area assignment",
   "button": {
-    "logout": "Logout",
     "close": "Close",
     "save": "Save",
     "cancel": "Cancel",
     "delete": "Delete",
     "edit": "Edit",
     "add": "Add",
-    "create": "Create",
-    "confirm": "Confirm",
     "back": "Back",
-    "search": "Search",
     "clearFilters": "Clear Filters",
     "next": "Next",
     "retry": "Retry"
   },
-  "optional": "(optional)",
   "aria": {
-    "closeMenu": "Close menu",
-    "openMenu": "Open menu",
-    "goToOverview": "Go to project overview",
+    "logoHome": "{{appName}}, Go to Home",
     "closeDialog": "Close dialog",
     "clearSelection": "Clear selection",
     "noArea": "No area",
-    "noTrade": "No trade",
     "noOrientation": "No orientation",
     "selectArea": "Select an area",
     "selectTrade": "Select a trade",
     "selectOrientation": "Select an orientation",
-    "selectAssignment": "Select user or vendor",
-    "unassigned": "Unassigned",
-    "mainNavigation": "Main navigation"
+    "mainNavigation": "Main navigation",
+    "settingsNavigation": "Settings",
+    "skipToContent": "Skip to content",
+    "clearSelectionOf": "Clear selection: {{title}}"
   },
   "loading": "Loading...",
   "searching": "Searching...",
   "appName": "Cornerstone",
   "search": {
-    "placeholder": "Search items...",
-    "emptyHint": "Type to search items",
-    "noResults": "No matching items found",
-    "loadError": "Failed to load items",
-    "searchError": "Failed to search items"
-  },
-  "status": {
-    "notStarted": "Not Started",
-    "inProgress": "In Progress",
-    "completed": "Completed",
-    "onHold": "On Hold",
-    "cancelled": "Cancelled"
+    "placeholder": "Search…",
+    "emptyHint": "Type to search",
+    "noResults": "Nothing matches",
+    "loadError": "Couldn't load the list.",
+    "searchError": "Couldn't search. Try again."
   },
   "theme": {
     "light": "Light",
     "dark": "Dark",
-    "system": "System",
-    "switchTo": "Switch to {{mode}} mode",
-    "current": "Current: {{current}} — click to switch to {{next}}"
+    "system": "System"
+  },
+  "topBar": {
+    "search": "Search",
+    "searchShortcutApple": "⌘K",
+    "searchShortcutOther": "Ctrl K",
+    "new": "New",
+    "attention": "Needs attention",
+    "attentionCount_one": "Needs attention, {{count}}",
+    "attentionCount_other": "Needs attention, {{count}}",
+    "attentionOpenHome": "Open Home",
+    "attentionLoadFailed": "Couldn't load Needs attention.",
+    "attentionRetry": "Try again",
+    "accountMenu": "Account menu for {{name}}, {{initials}}"
+  },
+  "attention": {
+    "tier": {
+      "late": "Late",
+      "overdue": "Overdue",
+      "due": "Due",
+      "ready": "Ready",
+      "follow_up": "Follow up",
+      "tidy": "Tidy up"
+    },
+    "criticalLevel": {
+      "on_track": "On track",
+      "warning": "Warning",
+      "critical": "Critical",
+      "overdue": "Overdue"
+    },
+    "action": {
+      "mark_done": "Mark done",
+      "start": "Start",
+      "reschedule": "Reschedule",
+      "change_target": "Change target",
+      "open": "Open",
+      "mark_paid": "Mark paid",
+      "prepare_bank_report": "Prepare bank report",
+      "convert": "Convert",
+      "mark_delivered": "Mark delivered",
+      "continue": "Continue",
+      "discard": "Discard",
+      "split": "Split"
+    },
+    "kind": {
+      "milestone": "Milestone",
+      "invoice": "Invoice",
+      "offer": "Offer",
+      "progressPayment": "Progress payment",
+      "purchase": "Purchase",
+      "grant": "Grant",
+      "defect": "Defect",
+      "fundingSource": "Funding source",
+      "unfinishedLog": "Unfinished log"
+    },
+    "sentence": {
+      "n1_one": "In progress, {{count}} day late (planned end {{date}}).",
+      "n1_other": "In progress, {{count}} days late (planned end {{date}}).",
+      "n1NoDate_one": "In progress, {{count}} day late.",
+      "n1NoDate_other": "In progress, {{count}} days late.",
+      "n2Task_one": "Not started, {{count}} day late (planned start {{date}}).",
+      "n2Task_other": "Not started, {{count}} days late (planned start {{date}}).",
+      "n2TaskNoDate_one": "Not started, {{count}} day late.",
+      "n2TaskNoDate_other": "Not started, {{count}} days late.",
+      "n2GroupTitle_one": "{{count}} task not started",
+      "n2GroupTitle_other": "{{count}} tasks not started",
+      "n2Group": "All were due to start on {{date}}.",
+      "n3Passed": "Target {{target}} has passed.",
+      "n3PassedProjected_one": "Target {{target}} has passed; now expected {{projected}} ({{count}} day later).",
+      "n3PassedProjected_other": "Target {{target}} has passed; now expected {{projected}} ({{count}} days later).",
+      "n3PassedProjectedNoDays": "Target {{target}} has passed; now expected {{projected}}.",
+      "n3Projected_one": "Expected {{projected}}, {{count}} day after its target of {{target}}.",
+      "n3Projected_other": "Expected {{projected}}, {{count}} days after its target of {{target}}.",
+      "n4": "Payment was due {{date}} ({{when}}).",
+      "n5": "Payment due {{date}} ({{when}}).",
+      "n6_one": "Open since {{date}} ({{count}} day), no due date.",
+      "n6_other": "Open since {{date}} ({{count}} days), no due date.",
+      "n8_one": "{{count}} invoice or progress payment is ready to submit.",
+      "n8_other": "{{count}} invoices and progress payments are ready to submit.",
+      "n9": "Offer due {{date}} ({{when}}).",
+      "n9Passed": "Offer due date {{date}} has passed ({{when}}).",
+      "n10Late_one": "{{status}}, {{count}} day late (delivery planned {{date}}).",
+      "n10Late_other": "{{status}}, {{count}} days late (delivery planned {{date}}).",
+      "n10Due": "{{status}}, delivery due {{date}} ({{when}}).",
+      "n11Eligible": "Eligible. Deadline {{date}} ({{when}}).",
+      "n11Applied": "Applied. Deadline {{date}} ({{when}}).",
+      "n12Open": "Open since {{date}}.",
+      "n12InProgress": "Being fixed, logged {{date}}.",
+      "n12Severity": "Severity: {{severity}}",
+      "h1": "{{type}} from {{date}} is still a draft.",
+      "h2": "{{unsplit}} of {{total}} is not yet split.",
+      "h2NoAmount": "Not yet split.",
+      "h4": "Ended {{date}} but still In progress."
+    },
+    "when": {
+      "today": "today",
+      "inDays_one": "in {{count}} day",
+      "inDays_other": "in {{count}} days",
+      "daysAgo_one": "{{count}} day ago",
+      "daysAgo_other": "{{count}} days ago"
+    },
+    "holdsUp": {
+      "tasks_one": "Holds up {{count}} task",
+      "tasks_other": "Holds up {{count}} tasks",
+      "soon_one": "{{count}} starts within 2 weeks",
+      "soon_other": "{{count}} start within 2 weeks",
+      "soonNone": "none start within 2 weeks"
+    },
+    "group": {
+      "show": "Show tasks",
+      "hide": "Hide tasks",
+      "daysLate_one": "{{count}} day late",
+      "daysLate_other": "{{count}} days late"
+    },
+    "discardWaiting_one": "{{count}} photo still waiting to upload is deleted too.",
+    "discardWaiting_other": "{{count}} photos still waiting to upload are deleted too.",
+    "amountPrefix": "Amount:",
+    "notNow": "Not now",
+    "notNowToast": "Hidden for 7 days.",
+    "notNowFailed": "Couldn't hide this row.",
+    "backOn": "Back on {{date}}",
+    "showAgain": "Show again",
+    "showAll": "Show all ({{count}})",
+    "showFewer": "Show fewer",
+    "showingAll": "Showing all {{count}} rows",
+    "showingFirst": "Showing the first {{count}} rows",
+    "catchUp": {
+      "line_one": "{{count}} task is late",
+      "line_other": "{{count}} tasks are late",
+      "review": "Review all"
+    }
+  },
+  "createSheet": {
+    "logNow": "Log now",
+    "quickLog": {
+      "photo": "Photo",
+      "note": "Note",
+      "delivery": "Delivery"
+    },
+    "lastUsed": "{{label}}, last used"
+  },
+  "createMenu": {
+    "entry": {
+      "diaryEntry": "Diary entry",
+      "task": "Task",
+      "purchase": "Purchase",
+      "invoice": "Invoice",
+      "offer": "Offer",
+      "company": "Company",
+      "milestone": "Milestone",
+      "fundingSource": "Funding source",
+      "grant": "Grant"
+    },
+    "shortcut": "Open the New menu"
+  },
+  "objectForm": {
+    "required": "(required)",
+    "moreDetails": "More details",
+    "fewerDetails": "Fewer details",
+    "addAnother": "Add another after saving",
+    "saving": "Saving…",
+    "saveFailed": "Couldn't save. Check your connection and try again.",
+    "fieldInvalid": "Check this value.",
+    "backTo": "Back to {{title}}"
+  },
+  "userMenu": {
+    "account": "Account",
+    "theme": "Theme",
+    "language": "Language",
+    "shortcuts": "Keyboard shortcuts",
+    "help": "Help",
+    "about": "About",
+    "version": "v{{version}}",
+    "github": "GitHub",
+    "logOut": "Log out",
+    "loggingOut": "Logging out…",
+    "opensInNewTab": "(opens in a new tab)"
   },
   "notFound": {
-    "title": "404 - Page Not Found",
+    "title": "Page not found",
     "description": "The page you are looking for does not exist or has been moved.",
-    "backLink": "Go back to Project Overview"
+    "backLink": "Go to Home"
   },
-  "tagPicker": {
-    "placeholderEmpty": "Add tags...",
-    "placeholderMore": "Add more...",
-    "createHeader": "Create new tag:",
-    "colorLabel": "Color:",
-    "createButton": "Create Tag",
-    "creating": "Creating...",
-    "createError": "Failed to create tag. Please try again.",
-    "noMatchingTags": "No matching tags found",
-    "noMoreTags": "No more tags available"
+  "noAccess": {
+    "title": "No access",
+    "description": "Ask an administrator if you need it",
+    "backLink": "Back to Home"
   },
-  "tagPill": {
-    "removeAriaLabel": "Remove tag {{name}}"
+  "objectHeader": {
+    "pageActions": "Page actions",
+    "copyLink": "Copy link",
+    "print": "Print",
+    "log": "Log",
+    "linkCopied": "Link copied.",
+    "linkCopyFailed": "Couldn't copy the link."
+  },
+  "summaryStrip": {
+    "label": "{{type}} summary",
+    "notSet": "Not set"
+  },
+  "objectTabs": {
+    "listLabel": "{{type}} sections",
+    "withCount": "{{label}} ({{count}})",
+    "tab": {
+      "overview": "Overview",
+      "timing": "Timing",
+      "work": "Work",
+      "cost": "Cost",
+      "payments": "Payments",
+      "diary": "Site diary",
+      "history": "History"
+    }
+  },
+  "sectionCard": {
+    "editSection": "Edit {{section}}",
+    "saving": "Saving…",
+    "saved": "{{section}} saved.",
+    "saveHint": "Ctrl+Enter to save",
+    "saveHintMac": "⌘+Enter to save",
+    "discardLead": "Your changes to {{section}} are not saved."
+  },
+  "entityPicker": {
+    "new": {
+      "area": "New area {{name}}",
+      "orientation": "New orientation {{name}}",
+      "trade": "New trade {{name}}",
+      "category": "New category {{name}}"
+    },
+    "who": {
+      "group": {
+        "company": "Companies",
+        "member": "Household members"
+      },
+      "kind": {
+        "company": "Company",
+        "member": "Household member"
+      }
+    },
+    "placeholder": {
+      "company": "Search companies",
+      "who": "Search companies or household members",
+      "category": "Select a category",
+      "taskOrPurchase": "Search tasks or purchases",
+      "taskOrMilestone": "Search tasks and milestones",
+      "document": "Search your documents",
+      "milestone": "Search milestones",
+      "grant": "Type to find a grant"
+    },
+    "typeMore": "Type at least 2 letters.",
+    "task": {
+      "placeholder": "Search tasks",
+      "emptyHint": "Type to search tasks",
+      "noResults": "No matching tasks",
+      "loadError": "Tasks could not be loaded.",
+      "searchError": "The search did not work. Try again."
+    },
+    "taskOrPurchase": {
+      "noResults": "No tasks or purchases match.",
+      "kindTask": "Task",
+      "kindPurchase": "Purchase"
+    },
+    "taskOrMilestone": {
+      "noResults": "No task or milestone matches this search",
+      "kindTask": "Task",
+      "kindMilestone": "Milestone"
+    },
+    "forms": {
+      "tradeTitle": "New trade",
+      "categoryTitle": "New purchase category",
+      "name": "Name"
+    },
+    "document": {
+      "noResults": "No documents found.",
+      "loadError": "Couldn't load documents.",
+      "linkedHidden": "Documents already linked are not listed."
+    },
+    "milestone": {
+      "noResults": "No milestone matches this search"
+    },
+    "grant": {
+      "noResults": "No grant matches this search"
+    }
+  },
+  "relatedList": {
+    "titleWithCount": "{{title}} ({{count}})",
+    "showAll": "Show all ({{count}})",
+    "rowActions": "{{title}}, actions",
+    "edit": "Edit {{title}}",
+    "remove": "Remove",
+    "removed": "{{title}} removed from {{list}}.",
+    "removeFailed": "{{title}} could not be removed. Try again.",
+    "retry": "Try again"
   },
   "keyboardShortcuts": {
-    "title": "Keyboard Shortcuts",
-    "closeAriaLabel": "Close",
-    "keyColumn": "Key",
-    "actionColumn": "Action"
+    "title": "Keyboard shortcuts",
+    "noPageShortcuts": "This page has no shortcuts of its own.",
+    "everywhere": "Everywhere",
+    "groupPage": "On this page",
+    "groupGoTo": "Go to",
+    "then": "then",
+    "showHelp": "Show keyboard shortcuts",
+    "closeOpen": "Close the open dialog, menu or search",
+    "goTo": "Go to {{destination}}",
+    "singleKeySwitch": "Single-key shortcuts",
+    "turnedOff": "Turned off",
+    "keyCapEscape": "Esc",
+    "keyCapDelete": "Delete",
+    "keyNameCommandK": "Command K",
+    "keyNameCommandZ": "Command Z",
+    "keyNameQuestionMark": "Question mark",
+    "keyNameSlash": "Slash",
+    "keyNameEscape": "Escape"
   },
   "toast": {
     "dismissAriaLabel": "Dismiss notification"
   },
   "actions": "Actions",
-  "assignmentPicker": {
-    "usersGroup": "Users",
-    "vendorsGroup": "Vendors"
-  },
-  "subnav": {
-    "project": {
-      "overview": "Overview",
-      "workItems": "Work Items",
-      "householdItems": "Household Items",
-      "milestones": "Milestones"
-    },
-    "budget": {
-      "overview": "Overview",
-      "invoices": "Invoices",
-      "sources": "Sources",
-      "subsidies": "Subsidies",
-      "reports": "Reports"
-    },
-    "settings": {
-      "profile": "Profile",
-      "manage": "Manage",
-      "vendors": "Vendors",
-      "userManagement": "User Management",
-      "backups": "Backups"
-    }
-  },
   "dataTable": {
     "search": {
       "placeholder": "Search...",
-      "ariaLabel": "Search items"
+      "ariaLabel": "Search this list"
     },
     "filter": {
       "all": "All",
@@ -133,23 +422,14 @@
       "no": "No",
       "min": "Min",
       "max": "Max",
-      "from": "From",
-      "to": "To",
-      "clearFilter": "Clear",
-      "applyFilter": "Apply",
       "filterByColumn": "Filter by {{column}}",
       "textPlaceholder": "Search...",
       "searchPlaceholder": "Search...",
       "booleanAriaLabel": "Boolean filter",
       "selectAll": "Select All",
       "selectNone": "Select None",
-      "dateRangeAriaLabel": "Date range picker"
-    },
-    "sort": {
-      "ascending": "Sort ascending",
-      "descending": "Sort descending",
-      "none": "No sort",
-      "ariaLabel": "Sort by {{column}}"
+      "dateRangeAriaLabel": "Date range picker",
+      "groupOption": "{{label}} (group)"
     },
     "columnSettings": {
       "ariaLabel": "Column settings",
@@ -159,15 +439,14 @@
       "saveError": "Failed to save column settings"
     },
     "pagination": {
-      "showing": "Showing {{from}}–{{to}} of {{total}} items",
-      "page": "Page {{page}} of {{totalPages}}",
+      "showing": "Showing {{from}}–{{to}} of {{total}}",
       "previous": "Previous",
       "next": "Next",
       "pageSize": "Per page"
     },
     "empty": {
-      "defaultMessage": "No items found",
-      "filteredMessage": "No items match the current filters"
+      "defaultMessage": "Nothing here yet",
+      "filteredMessage": "Nothing matches the current filters"
     },
     "loading": "Loading table data..."
   },
@@ -186,10 +465,453 @@
     "network": "Can't reach the server. Check your connection and try again.",
     "unexpected": "An unexpected error occurred. Please try again."
   },
-  "subNav": {
-    "project": "Project section navigation",
-    "budget": "Budget section navigation",
-    "settings": "Settings section navigation",
-    "schedule": "Schedule section navigation"
+  "statusVocabulary": {
+    "costLine": {
+      "estimate": "Estimate",
+      "offered": "Offered",
+      "invoiced": "Invoiced",
+      "paid": "Paid",
+      "submitted": "Submitted"
+    },
+    "invoice": {
+      "pending": "To pay",
+      "paid": "Paid",
+      "claimed": "Submitted",
+      "quotation": "Offer"
+    },
+    "progressPayment": {
+      "pending": "To pay",
+      "paid": "Paid",
+      "claimed": "Submitted"
+    },
+    "task": {
+      "not_started": "Not started",
+      "in_progress": "In progress",
+      "completed": "Done"
+    },
+    "scheduleSignal": {
+      "late": "Late · {{days}} d",
+      "held_up": "Held up",
+      "critical": "Critical"
+    },
+    "purchase": {
+      "planned": "Planned",
+      "purchased": "Ordered",
+      "scheduled": "Delivery scheduled",
+      "arrived": "Delivered"
+    },
+    "milestone": {
+      "upcoming": "Upcoming",
+      "late": "Late · {{days}} d",
+      "early": "Early · {{days}} d",
+      "reached": "Reached"
+    },
+    "grant": {
+      "eligible": "Eligible",
+      "applied": "Applied",
+      "approved": "Approved",
+      "received": "Received",
+      "rejected": "Rejected"
+    },
+    "fundingSource": {
+      "active": "Active",
+      "exhausted": "Used up",
+      "closed": "Closed"
+    },
+    "defect": {
+      "open": "Open",
+      "in_progress": "Being fixed",
+      "resolved": "Fixed"
+    },
+    "budgetVerdict": {
+      "on_budget": "On budget",
+      "over_budget": "Over budget"
+    },
+    "diaryType": {
+      "daily_log": "Daily log",
+      "site_visit": "Site visit",
+      "delivery": "Delivery",
+      "issue": "Defect",
+      "general_note": "Note"
+    }
+  },
+  "statusAction": {
+    "task": {
+      "start": "Start",
+      "markDone": "Mark done"
+    },
+    "purchase": {
+      "markOrdered": "Mark ordered",
+      "markDeliveryScheduled": "Mark delivery scheduled",
+      "markDelivered": "Mark delivered"
+    },
+    "milestone": {
+      "markReached": "Mark reached"
+    },
+    "invoice": {
+      "markPaid": "Mark paid"
+    },
+    "progressPayment": {
+      "markPaid": "Mark paid",
+      "markSubmitted": "Mark submitted"
+    },
+    "grant": {
+      "markApplied": "Mark applied",
+      "markApproved": "Mark approved",
+      "markReceived": "Mark received",
+      "markRejected": "Mark rejected"
+    },
+    "fundingSource": {
+      "markUsedUp": "Mark used up",
+      "markClosed": "Mark closed"
+    },
+    "defect": {
+      "markBeingFixed": "Mark being fixed",
+      "markFixed": "Mark fixed"
+    }
+  },
+  "statusMenu": {
+    "nowLabel": "Now: {{status}}",
+    "changeStatus": "Change status",
+    "changeStatusTitle": "Change status",
+    "setStatus": "Set status",
+    "backTo": "Back to “{{status}}”",
+    "back": "Back",
+    "today": "Today",
+    "asPlanned": "As planned",
+    "onTarget": "On target",
+    "plannedChipAria": "{{label}}, {{date}}",
+    "pickDate": "Pick a date",
+    "dateLabel": "Date",
+    "setDate": "Set date",
+    "dateInFuture": "Pick a date on or before today.",
+    "dateBeforeStart": "Pick a date on or after the start date.",
+    "whenStarted": "When did it start?",
+    "whenFinished": "When was it finished?",
+    "whenArrived": "When did it arrive?",
+    "whenOrdered": "When was it ordered?",
+    "whenReached": "When was it reached?",
+    "whenPaid": "When was this payment made?",
+    "whenSubmitted": "When was it submitted?",
+    "changeFailed": "The status could not be changed."
+  },
+  "undoToast": {
+    "undo": "Undo",
+    "undoing": "Undoing…",
+    "undone": "Change undone.",
+    "tooLate": "It is too late to undo this.",
+    "changedSince": "This changed since, so it can't be undone.",
+    "failed": "The change could not be undone.",
+    "statusChanged": "{{name}} is now “{{status}}”.",
+    "shortcutHelp": "Undo the last change",
+    "shortcutKeyApple": "⌘Z",
+    "shortcutKeyOther": "Ctrl Z"
+  },
+  "confirmDialog": {
+    "alsoAffects": "This also affects:",
+    "blocker": {
+      "grantTasks_one": "This grant covers {{count}} task. Remove it on the Work tab first.",
+      "grantTasks_other": "This grant covers {{count}} tasks. Remove them on the Work tab first."
+    },
+    "cannotBeUndone": "This can't be undone.",
+    "countsFailed": "Couldn't load what else is affected.",
+    "deleteTitle": "Delete {{name}}?",
+    "deleting": "Deleting…",
+    "discardChangesTitle": "Discard changes?",
+    "discardEntryTitle": "Discard this entry?",
+    "discard": "Discard",
+    "discarding": "Discarding…",
+    "keepEditing": "Keep editing",
+    "keepEntry": "Keep entry",
+    "impact": {
+      "childAreas": "Sub-areas deleted with it:",
+      "photosLoseArea": "Photos that lose their area:",
+      "photosLoseOrientation": "Photos that lose their orientation:",
+      "contacts": "Contact persons deleted with it:",
+      "tasksUnassigned": "Tasks that lose this company:",
+      "purchasesUnassigned": "Purchases that lose this company:",
+      "costLinesUnassigned": "Cost lines that lose this company:",
+      "progressPayments": "Progress payments deleted with it:",
+      "costLinesUnlinked": "Cost lines removed from this invoice:",
+      "documentLinks": "Linked documents (they stay in Paperless):",
+      "purchasesUnlinked": "Purchases no longer linked to it:",
+      "progressPaymentsUnassigned": "Progress payments that lose this funding source:",
+      "tasksUnlinked": "Tasks no longer linked to it:",
+      "dependencies": "Tasks that no longer wait for it:",
+      "purchaseDependencies": "Purchases that no longer wait for it:",
+      "costLines": "Cost lines deleted with it:",
+      "invoiceLinks": "Invoice links removed with it:",
+      "subtasks": "Checklist items deleted with it:",
+      "notes": "Notes deleted with it:",
+      "taskDependencies": "Dependencies removed with it:",
+      "milestoneLinks": "Milestones it no longer counts toward:",
+      "milestoneWaits": "Milestones it no longer waits for:",
+      "grantLinks": "Grants no longer linked to it:",
+      "photos": "Photos deleted with it:"
+    }
+  },
+  "callButton": {
+    "call": "Call",
+    "callNumber": "Call {{number}}",
+    "aria": "Call {{name}} on {{number}}",
+    "ariaNumberFirst": "Call {{number}}, {{name}}"
+  },
+  "commandSearch": {
+    "title": "Search everywhere",
+    "inputLabel": "Search everywhere",
+    "placeholder": "Search tasks, companies, invoices…",
+    "hintEmpty": "Type to search tasks, purchases, invoices, companies, diary entries, areas and cost lines.",
+    "hintTooShort": "Type at least 2 characters to search everything.",
+    "goTo": "Go to",
+    "goToItem": "Go to {{name}}",
+    "formerly": "Formerly “{{name}}”",
+    "groupCount": "{{shown}} of {{total}}",
+    "showMore": "Show {{count}} more",
+    "capped": "Showing {{shown}} of {{total}}. Narrow your search to see the rest.",
+    "foundIn": "Found in {{field}}",
+    "groups": {
+      "work_item": "Tasks",
+      "milestone": "Milestones",
+      "household_item": "Purchases",
+      "invoice": "Invoices and offers",
+      "vendor": "Companies",
+      "diary_entry": "Site diary",
+      "area": "Areas",
+      "budget_line": "Cost lines",
+      "paperless_document": "Documents"
+    },
+    "fields": {
+      "title": "Title",
+      "description": "Description",
+      "name": "Name",
+      "invoiceNumber": "Invoice number",
+      "notes": "Notes",
+      "companyName": "Company",
+      "tradeName": "Trade",
+      "phone": "Phone",
+      "email": "E-mail",
+      "contactName": "Contact person",
+      "contactPhone": "Contact person's phone",
+      "contactEmail": "Contact person's e-mail",
+      "body": "Entry text",
+      "fullText": "Document text"
+    },
+    "parent": {
+      "workItem": "In task {{label}}",
+      "householdItem": "In purchase {{label}}",
+      "invoice": "In invoice {{label}}",
+      "invoiceUnnamed": "In an invoice without a number"
+    },
+    "callHint": "Press Shift+Enter to call",
+    "cannotOpen": "Can't be opened from here",
+    "documentsUnavailable": "Documents can't be reached right now. Other results are shown.",
+    "documentsUnavailableLive": "Documents are not available right now.",
+    "noResults": "No results for “{{query}}”",
+    "noResultsHint": "Try another spelling, a company name, an invoice number or part of a phone number.",
+    "noResultsLive": "No results for {{query}}",
+    "nothingElse": "Nothing else found for “{{query}}”.",
+    "error": "Search didn't work. Check your connection and try again.",
+    "retry": "Try again",
+    "clear": "Clear search",
+    "results": "Search results",
+    "resultCount_one": "{{count}} result",
+    "resultCount_other": "{{count}} results",
+    "resultCountMore_one": "{{count}} result shown. More are available.",
+    "resultCountMore_other": "{{count}} results shown. More are available.",
+    "footerMove": "↑ ↓ to move",
+    "footerOpen": "Enter to open",
+    "footerClose": "Esc to close",
+    "footerCall": "Shift+Enter to call",
+    "escKey": "Esc",
+    "searchEverywhere": "Search everywhere for “{{text}}”",
+    "shortcutSlash": "Search this list, or search everywhere",
+    "shortcutHelp": "Search everywhere"
+  },
+  "listShortcuts": {
+    "newPurchase": "New purchase",
+    "newCompany": "New company",
+    "newMilestone": "New milestone",
+    "newInvoice": "New invoice",
+    "newDiaryEntry": "New diary entry",
+    "newTask": "New task"
+  },
+  "referenceList": {
+    "new": "New",
+    "nameLabel": "Name",
+    "descriptionLabel": "Description",
+    "colorLabel": "Color",
+    "noColor": "No color",
+    "nameRequired": "Enter a name.",
+    "translatedHint": "This name is translated. If you change it, your text is shown in every language.",
+    "actionsFor": "Actions for {{name}}",
+    "reorderHandle": "Reorder {{name}}",
+    "reorderInstructions": "Press Space to pick up. Use the arrow keys to move, Space to drop, Escape to cancel.",
+    "pickedUp": "{{name}} picked up. Position {{position}} of {{total}}.",
+    "position": "{{name}}, position {{position}} of {{total}}.",
+    "dropped": "{{name}} moved to position {{position}} of {{total}}.",
+    "reorderCanceled": "Reorder canceled. {{name}} is back at position {{position}}.",
+    "moveUp": "Move up",
+    "moveDown": "Move down",
+    "reorderFailed": "Couldn't save the new order. Try again.",
+    "added": "{{name}} added.",
+    "saved": "{{name}} saved.",
+    "deleted": "{{name}} deleted.",
+    "count": "({{count}})",
+    "reorderWhileSearching": "Clear the search to reorder.",
+    "clearSearch": "Clear search",
+    "matches_one": "{{count}} match",
+    "matches_other": "{{count}} matches"
+  },
+  "objectList": {
+    "count": "({{count}})",
+    "countOf": "({{count}} of {{total}})",
+    "loading": "Loading the list",
+    "searchLabel": "{{label}} in this list",
+    "chips": {
+      "label": "Filter by status",
+      "all": "All"
+    },
+    "filters": {
+      "button": "Filters",
+      "buttonActive_one": "Filters, {{count}} active",
+      "buttonActive_other": "Filters, {{count}} active",
+      "done": "Done",
+      "clear": "Clear filters"
+    },
+    "groupBy": {
+      "label": "Group by",
+      "trigger": "Group: {{label}}",
+      "none": "None",
+      "unavailable": "Grouping needs all rows. Narrow the list to 100 or fewer."
+    },
+    "sort": {
+      "label": "Sort",
+      "trigger": "Sort: {{label}}",
+      "direction": "Direction",
+      "ascending": "Ascending",
+      "descending": "Descending"
+    },
+    "searchingAll": {
+      "none": "Searching all",
+      "inChip_one": "Searching all · {{count}} more in {{chip}}",
+      "inChip_other": "Searching all · {{count}} more in {{chip}}",
+      "inTwo_one": "Searching all · {{count}} more in {{first}} and {{second}}",
+      "inTwo_other": "Searching all · {{count}} more in {{first}} and {{second}}",
+      "inOther_one": "Searching all · {{count}} more in other statuses",
+      "inOther_other": "Searching all · {{count}} more in other statuses"
+    },
+    "group": {
+      "count": "({{count}})",
+      "countOf": "({{loaded}} of {{count}})",
+      "collapsed": "{{group}} collapsed",
+      "expanded": "{{group}} expanded"
+    },
+    "selection": {
+      "selectAllShort": "Select all",
+      "selectRow": "Select {{title}}",
+      "selectGroup": "Select {{group}}",
+      "count_one": "{{count}} selected",
+      "count_other": "{{count}} selected",
+      "countNotLoaded_one": "{{count}} selected, {{rest}} more not loaded",
+      "countNotLoaded_other": "{{count}} selected, {{rest}} more not loaded",
+      "clear": "Clear selection"
+    },
+    "row": {
+      "actionsFor": "Actions for {{title}}"
+    },
+    "columns": {
+      "menuItem": "Columns…",
+      "title": "Columns",
+      "actions": "Actions"
+    },
+    "footer": {
+      "showing": "Showing {{count}} of {{total}}",
+      "loading": "Loading more…",
+      "loadingAria": "Loading more rows",
+      "loadMore": "Load more",
+      "error": "Couldn't load more rows.",
+      "end": "All rows shown.",
+      "appended_one": "{{count}} more row loaded.",
+      "appended_other": "{{count}} more rows loaded.",
+      "appendedEnd_one": "{{count}} more row loaded. All rows shown.",
+      "appendedEnd_other": "{{count}} more rows loaded. All rows shown."
+    }
+  },
+  "integrationStatus": {
+    "connected": "Connected",
+    "unreachable": "Can't connect",
+    "on": "On",
+    "off": "Off",
+    "notSetUp": "Not set up"
+  },
+  "backupRun": {
+    "succeeded": "Succeeded",
+    "failed": "Failed"
+  },
+  "backupOrigin": {
+    "uploaded": "Uploaded"
+  },
+  "userAccountStatus": {
+    "active": "Active",
+    "locked": "Locked",
+    "deactivated": "Deactivated"
+  },
+  "apiTokenStatus": {
+    "expired": "Expired"
+  },
+  "apiTokenExpiry": {
+    "30": "30 days",
+    "90": "90 days",
+    "365": "1 year",
+    "none": "No expiry"
+  },
+  "secretReveal": {
+    "copyFailed": "Could not copy. Select the token and copy it by hand."
+  },
+  "integrationsLink": {
+    "label": "See Integrations"
+  },
+  "termHint": {
+    "explain": "Explain these terms",
+    "explainTerm": "Explain “{{term}}”",
+    "panelLabel": "What these terms mean",
+    "term": {
+      "late": "Late",
+      "heldUp": "Held up",
+      "waitsFor": "Waits for",
+      "holdsUp": "Holds up",
+      "critical": "Critical",
+      "notNow": "Not now",
+      "range": "Range",
+      "split": "Split",
+      "notYetSplit": "Not yet split",
+      "submitted": "Submitted",
+      "readyToSubmit": "Ready to submit",
+      "drawDownRequest": "Draw-down request",
+      "remainingOnOffer": "Remaining on offer",
+      "allocated": "Allocated",
+      "unallocated": "Unallocated",
+      "overAllocated": "Over-allocated",
+      "spot": "Spot"
+    },
+    "definition": {
+      "late": "A task or purchase past its planned date, or a milestone projected after its target.",
+      "heldUp": "A task waiting for a late task.",
+      "waitsFor": "The tasks or milestones this one cannot start before.",
+      "holdsUp": "Every unfinished task that moves if this one slips, milestone gates included.",
+      "critical": "On the chain of tasks that sets the end date: if it slips, the end date moves.",
+      "notNow": "Hides a row on Home for 7 days.",
+      "range": "The best and the worst case around a money figure.",
+      "split": "Divide an offer or invoice into cost lines.",
+      "notYetSplit": "The part of an offer or invoice not divided into cost lines yet.",
+      "submitted": "Paid or due, and included in a draw-down request to the bank.",
+      "readyToSubmit": "Paid or due amounts funded by a loan or credit line that no draw-down request includes yet.",
+      "drawDownRequest": "A bank report asking the lender to pay out against invoices.",
+      "remainingOnOffer": "An offer's amount minus the progress payments made against it.",
+      "allocated": "The cost of the cost lines a funding source pays for.",
+      "unallocated": "A funding source's amount minus what is allocated, when that is zero or more.",
+      "overAllocated": "What is allocated beyond a funding source's amount.",
+      "spot": "One area plus one orientation, seen over time in its photos."
+    }
   }
 }

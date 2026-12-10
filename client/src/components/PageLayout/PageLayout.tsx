@@ -1,48 +1,69 @@
 import type { ReactNode, Ref } from 'react';
+import { PageTitle } from './PageTitle.js';
 import styles from './PageLayout.module.css';
 
-export interface PageLayoutProps {
-  title: string;
-  maxWidth?: 'narrow' | 'wide';
-  action?: ReactNode;
-  subNav?: ReactNode;
+interface PageLayoutCommonProps {
   children: ReactNode;
+  /** Location trail and origin Back (`PageBreadcrumbs`), rendered above the header row. */
+  breadcrumbs?: ReactNode;
   testId?: string;
+}
+
+/** The built-in title row: h1, optional subtitle and action. */
+interface PageLayoutTitleProps extends PageLayoutCommonProps {
+  title: string;
+  /** A muted line under the title (Home: house name and date). */
+  subtitle?: ReactNode;
+  action?: ReactNode;
   /** Optional ref to the <h1>; when set the heading is programmatically focusable (tabIndex -1). */
   headingRef?: Ref<HTMLHeadingElement>;
+  header?: never;
 }
+
+/** A custom header (an object page's `ObjectHeader`) replaces the built-in title row. */
+interface PageLayoutHeaderProps extends PageLayoutCommonProps {
+  header: ReactNode;
+  title?: never;
+  subtitle?: never;
+  action?: never;
+  headingRef?: never;
+}
+
+export type PageLayoutProps = PageLayoutTitleProps | PageLayoutHeaderProps;
 
 /**
  * PageLayout — shared page structure for consistent headers, navigation, and content layout.
  *
- * Provides a standard container with optional sub-navigation tabs, title heading, and action button.
+ * Provides a standard container with title heading, and action button.
  * Handles responsive layout with proper spacing and alignment.
  */
-export function PageLayout({
-  title,
-  maxWidth = 'wide',
-  action,
-  subNav,
-  children,
-  testId,
-  headingRef,
-}: PageLayoutProps) {
+export function PageLayout(props: PageLayoutProps) {
+  const { children, breadcrumbs, testId } = props;
+  if (props.title === undefined) {
+    return (
+      <div className={styles.container} {...(testId ? { 'data-testid': testId } : {})}>
+        {breadcrumbs}
+        {props.header}
+        <div className={styles.content}>{children}</div>
+      </div>
+    );
+  }
+  const { title, subtitle, action, headingRef } = props;
+  const titleBlock = <PageTitle title={title} headingRef={headingRef} className={styles.title} />;
   return (
-    <div
-      className={`${styles.container} ${maxWidth === 'narrow' ? styles.containerNarrow : ''}`}
-      {...(testId ? { 'data-testid': testId } : {})}
-    >
-      <div className={styles.header}>
-        {headingRef ? (
-          <h1 className={styles.title} ref={headingRef} tabIndex={-1}>
-            {title}
-          </h1>
+    <div className={styles.container} {...(testId ? { 'data-testid': testId } : {})}>
+      {breadcrumbs}
+      <div className={subtitle ? `${styles.header} ${styles.headerWithSubtitle}` : styles.header}>
+        {subtitle ? (
+          <div className={styles.titleColumn}>
+            {titleBlock}
+            <p className={styles.subtitle}>{subtitle}</p>
+          </div>
         ) : (
-          <h1 className={styles.title}>{title}</h1>
+          titleBlock
         )}
         {action && <div className={styles.action}>{action}</div>}
       </div>
-      {subNav && <div className={styles.subNav}>{subNav}</div>}
       <div className={styles.content}>{children}</div>
     </div>
   );

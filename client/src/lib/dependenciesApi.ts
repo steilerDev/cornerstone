@@ -1,7 +1,9 @@
-import { get, post, del } from './apiClient.js';
+import { get, post, patch, del } from './apiClient.js';
+import type { UndoableDeleteResponse } from '@cornerstone/shared';
 import type {
   WorkItemDependenciesResponse,
   CreateDependencyRequest,
+  UpdateDependencyRequest,
   DependencyCreatedResponse,
 } from '@cornerstone/shared';
 
@@ -25,6 +27,23 @@ export function createDependency(
 /**
  * Deletes a dependency.
  */
-export function deleteDependency(workItemId: string, predecessorId: string): Promise<void> {
-  return del<void>(`/work-items/${workItemId}/dependencies/${predecessorId}`);
+export function deleteDependency(
+  workItemId: string,
+  predecessorId: string,
+): Promise<UndoableDeleteResponse> {
+  return del<UndoableDeleteResponse>(`/work-items/${workItemId}/dependencies/${predecessorId}`);
+}
+
+/**
+ * Changes a dependency's type and/or lag (the successor is the task that waits).
+ */
+export function updateDependency(
+  successorId: string,
+  predecessorId: string,
+  data: UpdateDependencyRequest,
+): Promise<DependencyCreatedResponse> {
+  return patch<DependencyCreatedResponse>(
+    `/work-items/${successorId}/dependencies/${predecessorId}`,
+    data,
+  );
 }
