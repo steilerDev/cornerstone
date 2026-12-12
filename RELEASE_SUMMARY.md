@@ -19,6 +19,8 @@ This release reorganises Cornerstone around your build. The start page is now **
 - **Find anything with one search** -- Press Ctrl K or ⌘K to search the whole project. On a list, `/` jumps to the list's search field.
 - **Personal API tokens** -- Create a token under **Settings > Account > API access** to let a script or an AI agent work in Cornerstone as you. Cornerstone shows the token once.
 - **Settings in clear groups** -- **Project setup** (house, cost and purchase categories, photo orientations), **Account**, **Users** and **Backups**. **Integrations** shows the status of Paperless-ngx, AI, single sign-on, calendar and contact sync, backups, History, and currency and VAT.
+- **Download and upload backups** -- Admins can download any backup, and upload a backup from another Cornerstone instance, on the **Settings > Backups** page. An uploaded backup is checked before it can be restored.
+- **Safer restores** -- A restore that fails keeps your current data. If the swap itself fails, the server rolls back and restarts. After a restore, everyone signs in again. Restored files are readable only by the Cornerstone user, so other accounts on the host cannot read your data.
 - **Clearer words** -- German uses the informal "du" form, and both languages use plain words for money, status and schedule terms.
 - **Accessibility pass** -- Focus, labels and touch targets were checked across the shell, sign-in pages and pickers.
 
@@ -52,6 +54,7 @@ Bookmarks still open the right page. These are the main moves. The full list of 
   - A new Home section starts hidden only if you had hidden all the old cards it replaces. The old preference is kept.
   - The built-in funding source named "Discretionary Funding" is renamed to "Own funds". A source you renamed keeps its name.
   - A new table stores API tokens (migration 0050). Existing records are not changed.
+- **Large backup uploads may need a proxy setting.** Uploads are limited by `BACKUP_UPLOAD_MAX_SIZE_MB` (20 GB by default). If Cornerstone runs behind a reverse proxy, raise its body size and timeout limits so large uploads get through. The settings for nginx, Caddy and Traefik are in the [backup guide](https://cornerstone.steiler.dev/guides/backup#large-uploads-behind-a-reverse-proxy).
 - **Left to spend counts only approved and received grants.** Before this release, eligible and applied grants were counted too. Grants that are eligible or applied now show a note that they do not count yet.
 - **A grant set to only "No category" now counts only costs without a category.** Before, it counted every cost of its tasks and purchases. If such a grant is approved or received, Left to spend can go down, even to "Over budget". It pays nothing for purchases, because their costs always have a category.
 - **A fixed grant pays nothing for an item without eligible cost lines.**
@@ -59,3 +62,4 @@ Bookmarks still open the right page. These are the main moves. The full list of 
 - **Documents have no Paperless tag filter.** Use the Linked filter and the type filter instead. The `PAPERLESS_FILTER_TAG` setting still limits which documents Cornerstone shows.
 - **Custom Node setups need Node 24.15 or newer.** If you run Cornerstone with Docker, you do nothing: the image includes its own Node 24.
 - **Security:** This release fixes an authentication check that could be skipped for certain forms of API request paths, which could expose the user list (names, e-mail addresses, roles) to unauthenticated requests. Calendar and contacts sync tokens of deactivated users now stop working. We recommend that all users update.
+- **Security (backups):** The library that reads backup archives was upgraded to tar 8, which includes fixes for known vulnerabilities in the runtime image.
