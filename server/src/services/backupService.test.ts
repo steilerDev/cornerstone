@@ -4,21 +4,27 @@
  * EPIC-19: Backup and Restore Feature
  */
 
-import { jest, describe, it, expect, beforeEach, afterEach } from '@jest/globals';
+import { jest, describe, it, expect, beforeEach, afterEach, afterAll } from '@jest/globals';
 import fs, {
   writeFileSync,
   chmodSync,
   existsSync,
   mkdirSync,
+  mkdtempSync,
   readdirSync,
   readFileSync,
+  rmSync,
   statSync,
   symlinkSync,
   linkSync,
 } from 'node:fs';
 import { join, basename, dirname, resolve } from 'node:path';
-import * as tar from 'tar';
-import { gzipSync } from 'node:zlib';
+import { tmpdir } from 'node:os';
+import { execFileSync } from 'node:child_process';
+import { createRequire } from 'node:module';
+import type * as FsPromises from 'node:fs/promises';
+import { gzipSync, gunzipSync } from 'node:zlib';
+import { randomBytes } from 'node:crypto';
 import BetterSqlite3 from 'better-sqlite3';
 import { drizzle } from 'drizzle-orm/better-sqlite3';
 import { getTasks } from 'node-cron';
@@ -27,7 +33,9 @@ import type { FastifyInstance } from 'fastify';
 import { disposableTempDir, disposableDb } from '../test-helpers/disposables.js';
 import type { DisposableTempDir, DisposableDatabase } from '../test-helpers/disposables.js';
 import type { FastifyBaseLogger } from 'fastify';
-import { listMigrationFiles } from '../db/migrate.js';
+import { fileURLToPath } from 'node:url';
+import { listMigrationFiles, runMigrations } from '../db/migrate.js';
+import { registerSqlFunctions } from '../db/sqlFunctions.js';
 import {
   BACKUP_MANIFEST_FILE,
   RESTORE_STATE_FILE,
@@ -38,6 +46,46 @@ import {
 // ─── Import service functions ───────────────────────────────────────────────
 
 import {
+  TAR7_LONG_PATH,
+  TAR7_UNICODE_PATH,
+  tar7BackupArchive,
+} from '../test-helpers/tar7Archive.js';
+import {
+  backupArchive,
+  gzip,
+  forgedIndexDatabase,
+  migratedDatabase,
+  tarBytes,
+  PHOTO_ID,
+  SNAPSHOT_NAME,
+} from '../test-helpers/backupArchives.js';
+// tar 8 opens the files it extracts with `open` of `node:fs/promises`, taken from a namespace
+// import, so spying on `fs.promises.open` does not reach it. The module itself is wrapped here,
+// before tar is loaded: a test makes opens fail (a full disk, an I/O error) through `injectOpen`.
+const injectOpen: {
+  fail: ((path: string) => Error | undefined) | null;
+  seen: string[];
+} = { fail: null, seen: [] };
+jest.unstable_mockModule('node:fs/promises', () => {
+  // The real module, through require: an `import` here would resolve to this very mock
+  const real = createRequire(import.meta.url)('node:fs/promises') as typeof FsPromises;
+  const open = (async (...args: Parameters<typeof real.open>) => {
+    const target = String(args[0]);
+    injectOpen.seen.push(target);
+    const error = injectOpen.fail?.(target);
+    if (error) throw error;
+    return real.open(...args);
+  }) as typeof real.open;
+  return { ...real, open, default: { ...real, open } };
+});
+const tar = await import('tar');
+
+// The check of an uploaded database runs in a child process that does not exist under ts-jest:
+// the in-process stand-in runs the same check (the runner has its own tests)
+jest.unstable_mockModule('./backupCheckRunner.js', async () =>
+  (await import('../test-helpers/inProcessCheckRunner.js')).inProcessCheckRunner(),
+);
+const {
   generateBackupFilename,
   parseBackupFilename,
   validateBackupFilename,
@@ -46,6 +94,8 @@ import {
   createBackup,
   beginRestore,
   executeRestore,
+  openBackup,
+  sweepBackupDir,
   initScheduler,
   getSchedulerStatus,
   stopScheduler,
@@ -53,7 +103,7 @@ import {
   RESTORE_MAX_ENTRIES,
   RESTORE_FREE_SPACE_MARGIN_BYTES,
   PER_ENTRY_OVERHEAD_BYTES,
-} from './backupService.js';
+} = await import('./backupService.js');
 
 import type { AppConfig } from '../plugins/config.js';
 
@@ -81,11 +131,11 @@ const makeConfig = (overrides: Partial<AppConfig> = {}): AppConfig => ({
   externalUrl: undefined,
   photoStoragePath: '/app/data/photos',
   photoMaxFileSizeMb: 20,
-  diaryAutoEvents: false,
   diaryDraftRetentionDays: 30,
   currency: 'EUR',
   vatRate: 0.19,
   backupDir: '/tmp/test-backups',
+  backupUploadMaxSizeMb: 20480,
   backupCadence: undefined,
   backupRetention: undefined,
   llmBaseUrl: undefined,
@@ -604,16 +654,24 @@ describe('backupService', () => {
       });
     });
 
-    it('beginRestore throws RESTORE_FAILED when the backup path cannot be stat-ed for a reason other than ENOENT', async () => {
+    it('beginRestore throws RESTORE_FAILED when the backup cannot be opened for a reason other than "not there" (EIO)', async () => {
       const config = makeConfig({
         databaseUrl: join(tempDir.path, 'test.db'),
-        backupDir: pathUnderRegularFile(),
+        backupDir: backupTempDir.path,
       });
+      writeFileSync(join(backupTempDir.path, 'cornerstone-backup-2026-01-15T020000Z.tar.gz'), 'x');
+      jest
+        .spyOn(fs.promises, 'open')
+        .mockRejectedValue(
+          Object.assign(new Error(`EIO at ${backupTempDir.path}`), { code: 'EIO' }),
+        );
 
       const failure = await beginRestore(
         config,
         'cornerstone-backup-2026-01-15T020000Z.tar.gz',
       ).catch((e: unknown) => e);
+      jest.restoreAllMocks();
+
       expect(failure).toMatchObject({ name: 'RestoreFailedError' });
       expectSanitizedFailure(
         failure,
@@ -629,6 +687,59 @@ describe('backupService', () => {
           makeConfig({ databaseUrl: join(tempDir.path, 'test.db'), backupDir: backupTempDir.path }),
         ),
       ).resolves.toMatchObject({ filename: expect.stringMatching(/\.tar\.gz$/) });
+    });
+
+    it('beginRestore throws RESTORE_FAILED when the backup directory is not a directory (ENOTDIR)', async () => {
+      const config = makeConfig({
+        databaseUrl: join(tempDir.path, 'test.db'),
+        backupDir: pathUnderRegularFile(),
+      });
+
+      const failure = await beginRestore(
+        config,
+        'cornerstone-backup-2026-01-15T020000Z.tar.gz',
+      ).catch((e: unknown) => e);
+
+      expectSanitizedFailure(
+        failure,
+        { code: 'RESTORE_FAILED', message: 'Backup archive could not be read' },
+        [config.backupDir, backupTempDir.path],
+      );
+      // The lock was never taken
+      using rawDb = disposableDb(join(tempDir.path, 'test.db'));
+      await expect(
+        createBackup(
+          drizzle(rawDb),
+          makeConfig({ databaseUrl: join(tempDir.path, 'test.db'), backupDir: backupTempDir.path }),
+        ),
+      ).resolves.toMatchObject({ filename: expect.stringMatching(/\.tar\.gz$/) });
+    });
+
+    it('beginRestore answers "not found" for a symbolic link and a directory with a backup name, taking no lock', async () => {
+      const config = makeConfig({
+        databaseUrl: join(tempDir.path, 'test.db'),
+        backupDir: backupTempDir.path,
+      });
+      writeFileSync(join(backupTempDir.path, 'real.tar.gz'), 'x');
+      symlinkSync(
+        join(backupTempDir.path, 'real.tar.gz'),
+        join(backupTempDir.path, 'cornerstone-backup-2026-01-15T020000Z.tar.gz'),
+      );
+      mkdirSync(join(backupTempDir.path, 'cornerstone-backup-2026-01-16T020000Z.tar.gz'));
+
+      for (const name of [
+        'cornerstone-backup-2026-01-15T020000Z.tar.gz',
+        'cornerstone-backup-2026-01-16T020000Z.tar.gz',
+      ]) {
+        await expect(beginRestore(config, name)).rejects.toMatchObject({
+          code: 'BACKUP_NOT_FOUND',
+          statusCode: 404,
+        });
+      }
+      using rawDb = disposableDb(join(tempDir.path, 'test.db'));
+      await expect(createBackup(drizzle(rawDb), config)).resolves.toMatchObject({
+        source: 'local',
+      });
     });
 
     // chmod cannot make a file unreadable for root, so this case only runs unprivileged
@@ -920,8 +1031,13 @@ describe('backupService', () => {
 
     it('beginRestore takes the lock on success: backups and further restores are rejected until executeRestore finishes', async () => {
       using rawDb = disposableDb(join(tempDir.path, 'test.db'));
-      // A restorable database carries a _migrations table (an empty one passes validation)
-      rawDb.exec('CREATE TABLE _migrations (name TEXT PRIMARY KEY)');
+      // A restorable database carries a _migrations table (all migrations recorded, so the upgrade run is a no-op)
+      rawDb.exec(
+        `CREATE TABLE _migrations (name TEXT PRIMARY KEY, applied_at TEXT NOT NULL DEFAULT (datetime('now')))`,
+      );
+      for (const name of listMigrationFiles()) {
+        rawDb.prepare('INSERT INTO _migrations (name) VALUES (?)').run(name);
+      }
       const db = drizzle(rawDb);
       const config = makeConfig({
         databaseUrl: join(tempDir.path, 'test.db'),
@@ -1154,7 +1270,7 @@ function makeLogger() {
 interface SchemaOptions {
   /** Create the _migrations table (default true). */
   migrations?: boolean;
-  /** Migration names recorded as applied. */
+  /** Migration names recorded as applied (default: all of listMigrationFiles()). */
   applied?: string[];
 }
 
@@ -1164,7 +1280,8 @@ function initSchema(db: BetterSqlite3.Database, items: string[], opts: SchemaOpt
     db.exec(
       `CREATE TABLE _migrations (name TEXT PRIMARY KEY, applied_at TEXT NOT NULL DEFAULT (datetime('now')))`,
     );
-    for (const name of opts.applied ?? []) {
+    // Default: every bundled migration, so the migration run on the staged copy is a no-op
+    for (const name of opts.applied ?? listMigrationFiles()) {
       db.prepare('INSERT INTO _migrations (name) VALUES (?)').run(name);
     }
   }
@@ -1205,6 +1322,103 @@ function readItems(file: string): string[] {
     db.close();
   }
 }
+
+/** Names recorded in the database's `_migrations` table, sorted. */
+function appliedMigrations(file: string): string[] {
+  const db = new BetterSqlite3(file, { readonly: true });
+  try {
+    return (
+      db.prepare('SELECT name FROM _migrations ORDER BY name').all() as { name: string }[]
+    ).map((r) => r.name);
+  } finally {
+    db.close();
+  }
+}
+
+/**
+ * A really migrated database at `file`: the bundled migration files minus the last `skipLast`
+ * (plus an `items` table with one row, so readItems works). Closed on return; `wal` leaves the
+ * file in WAL journal mode (the mode persists in the header).
+ */
+function buildMigratedDb(
+  file: string,
+  items: string[],
+  opts: { skipLast?: number; wal?: boolean } = {},
+): void {
+  const all = listMigrationFiles();
+  using migrations = disposableTempDir('cornerstone-migrations-subset-');
+  const bundled = join(dirname(fileURLToPath(import.meta.url)), '../db/migrations');
+  for (const name of all.slice(0, all.length - (opts.skipLast ?? 0))) {
+    fs.copyFileSync(join(bundled, name), join(migrations.path, name));
+  }
+  mkdirSync(dirname(file), { recursive: true });
+  const db = new BetterSqlite3(file);
+  try {
+    if (opts.wal) db.pragma('journal_mode = WAL');
+    registerSqlFunctions(db);
+    runMigrations(db, migrations.path);
+    db.exec('CREATE TABLE items (v TEXT NOT NULL)');
+    for (const v of items) db.prepare('INSERT INTO items (v) VALUES (?)').run(v);
+  } finally {
+    db.close();
+  }
+}
+
+interface RawTarEntry {
+  name: string;
+  type?: string;
+  data?: Buffer | string;
+}
+
+/** A ustar archive written by hand, for entry types `tar.create` never produces. */
+function rawTar(entries: RawTarEntry[]): Buffer {
+  const octal = (v: number, len: number): string => v.toString(8).padStart(len - 1, '0') + '\0';
+  const blocks: Buffer[] = [];
+  for (const entry of entries) {
+    const data =
+      entry.data === undefined
+        ? Buffer.alloc(0)
+        : Buffer.isBuffer(entry.data)
+          ? entry.data
+          : Buffer.from(entry.data);
+    const header = Buffer.alloc(512);
+    header.write(entry.name, 0, 100, 'utf-8');
+    header.write(octal(entry.type === '5' ? 0o755 : 0o644, 8), 100, 8, 'ascii');
+    header.write(octal(0, 8), 108, 8, 'ascii');
+    header.write(octal(0, 8), 116, 8, 'ascii');
+    header.write(octal(data.length, 12), 124, 12, 'ascii');
+    header.write(octal(1_700_000_000, 12), 136, 12, 'ascii');
+    header.write('        ', 148, 8, 'ascii');
+    header.write(entry.type ?? '0', 156, 1, 'ascii');
+    header.write('ustar\0', 257, 6, 'ascii');
+    header.write('00', 263, 2, 'ascii');
+    let sum = 0;
+    for (const byte of header) sum += byte;
+    header.write(sum.toString(8).padStart(6, '0') + '\0 ', 148, 8, 'ascii');
+    blocks.push(header);
+    if (data.length > 0) blocks.push(data, Buffer.alloc((512 - (data.length % 512)) % 512));
+  }
+  blocks.push(Buffer.alloc(1024));
+  return Buffer.concat(blocks);
+}
+
+let cachedTemplateDb: string | undefined;
+/** Path of a small valid toy database file (all migrations recorded) reused by raw archives. */
+function templateDbFile(): string {
+  if (cachedTemplateDb === undefined || !existsSync(cachedTemplateDb)) {
+    const dir = mkdtempSync(join(tmpdir(), 'cornerstone-template-db-'));
+    cachedTemplateDb = join(dir, 'template.db');
+    buildDbFile(cachedTemplateDb, ['from-archive']).close();
+  }
+  return cachedTemplateDb;
+}
+
+afterAll(() => {
+  if (cachedTemplateDb !== undefined) {
+    rmSync(dirname(cachedTemplateDb), { recursive: true, force: true });
+    cachedTemplateDb = undefined;
+  }
+});
 
 function put(root: string, rel: string, content: string | Buffer): void {
   const full = join(root, rel);
@@ -1355,6 +1569,7 @@ describe('createBackup() v2 archive', () => {
         formatVersion: 2,
         database: `${stem}.db`,
         createdAt: parseBackupFilename(created.filename),
+        appVersion: process.env.APP_VERSION ?? null,
       });
     } finally {
       live.close();
@@ -1404,6 +1619,75 @@ describe('createBackup() v2 archive', () => {
     expect(names).toContain(`${root}/photos/lost+found/keep2.txt`);
     expect(names).toContain(`${root}/photos/cornerstone-backup-nested.db`);
     expect(names).toContain(`${root}/photos/${DB_NAME}`);
+  });
+
+  describe('photo trash (#2221)', () => {
+    it('leaves the photo trash out of the archive but keeps the live photo directories', async () => {
+      using live = seedLive(env, ['x']);
+      put(env.dataDir, 'photos/photo-keep/original.jpg', 'live');
+      put(env.dataDir, 'photos/.trash/photo-gone/original.jpg', 'trashed');
+      put(env.dataDir, 'photos/.trash/photo-gone/thumbnail.webp', 'trashed thumb');
+
+      const created = await createBackup(drizzle(live), {
+        ...env.config,
+        photoStoragePath: join(env.dataDir, 'photos'),
+      });
+
+      const names = await listArchive(join(env.backupDir, created.filename));
+      const root = basename(env.dataDir);
+      expect(names).toContain(`${root}/photos/photo-keep/original.jpg`);
+      expect(names.some((n) => n.includes('.trash'))).toBe(false);
+      expect(names.some((n) => n.includes('photo-gone'))).toBe(false);
+    });
+
+    it('works with a photo directory nested deeper inside the data directory', async () => {
+      using live = seedLive(env, ['x']);
+      put(env.dataDir, 'media/pics/photo-keep/original.jpg', 'live');
+      put(env.dataDir, 'media/pics/.trash/photo-gone/original.jpg', 'trashed');
+
+      const created = await createBackup(drizzle(live), {
+        ...env.config,
+        photoStoragePath: join(env.dataDir, 'media', 'pics'),
+      });
+
+      const names = await listArchive(join(env.backupDir, created.filename));
+      const root = basename(env.dataDir);
+      expect(names).toContain(`${root}/media/pics/photo-keep/original.jpg`);
+      expect(names.some((n) => n.includes('.trash'))).toBe(false);
+    });
+
+    it('does not exclude a .trash directory elsewhere when photos are stored outside the data directory', async () => {
+      using live = seedLive(env, ['x']);
+      put(env.dataDir, 'photos/.trash/unrelated/file.txt', 'user content');
+
+      const created = await createBackup(drizzle(live), {
+        ...env.config,
+        photoStoragePath: join(backups.path, 'external-photos'),
+      });
+
+      const names = await listArchive(join(env.backupDir, created.filename));
+      expect(names).toContain(`${basename(env.dataDir)}/photos/.trash/unrelated/file.txt`);
+    });
+
+    it('excludes <data dir>/.trash when the photo storage path is the data directory itself', async () => {
+      using live = seedLive(env, ['x']);
+      put(env.dataDir, '.trash/photo-gone/original.jpg', 'trashed');
+      put(env.dataDir, 'photo-keep/original.jpg', 'live');
+      put(env.dataDir, 'notes/.trash/kept.txt', 'user content');
+
+      const created = await createBackup(drizzle(live), {
+        ...env.config,
+        photoStoragePath: env.dataDir,
+      });
+
+      const names = await listArchive(join(env.backupDir, created.filename));
+      const root = basename(env.dataDir);
+      expect(names).toContain(`${root}/notes/.trash/kept.txt`);
+      expect(names).toContain(`${root}/photo-keep/original.jpg`);
+      expect(names.some((n) => n === `${root}/.trash` || n.startsWith(`${root}/.trash/`))).toBe(
+        false,
+      );
+    });
   });
 
   const itNonRoot = process.getuid?.() === 0 ? it.skip : it;
@@ -1769,27 +2053,44 @@ describe('executeRestore() in place', () => {
       expect(readdirSync(env.dataDir)).toEqual([DB_NAME]);
     });
 
-    it('accepts a backup whose applied migrations are older than the bundled ones', async () => {
+    it('accepts a backup whose applied migrations are older than the bundled ones and migrates it before the swap', async () => {
       const rawDb = seedLive(env, ['current']);
       using _db = rawDb;
-      const oldest = listMigrationFiles()[0]!;
+      const all = listMigrationFiles();
+      const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
       await buildArchive(env, V1_ARCHIVE, (root) => {
-        buildDbFile(join(root, 'data', DB_NAME), ['old'], { applied: [oldest] }).close();
+        buildMigratedDb(join(root, 'data', DB_NAME), ['old'], { skipLast: 3 });
       });
+      warn.mockClear(); // drop the fixture's own "Applied migration" lines
+      // Non-vacuous: the archived database really lacks the last three migrations
+      using extracted = disposableTempDir('cornerstone-older-extracted-');
+      await extractArchive(join(env.backupDir, V1_ARCHIVE), extracted.path);
+      expect(appliedMigrations(join(extracted.path, DB_NAME))).toEqual(all.slice(0, -3));
+      // Capture the restored database's state at the moment of exit (before the app restarts)
+      let appliedAtExit: string[] | undefined;
+      exitSpy.mockImplementation(((code?: number) => {
+        appliedAtExit = appliedMigrations(env.dbPath);
+        return code as never;
+      }) as never);
 
       await restore(drizzle(rawDb), V1_ARCHIVE);
 
-      // Guards: rejecting everything that is not exactly the newest bundled migration
+      // Guards: restoring an older database un-migrated (the app would then migrate after the swap)
       expect(exitSpy).toHaveBeenCalledWith(0);
+      expect(appliedAtExit).toEqual(all);
+      expect(warn.mock.calls.map((c) => c[0])).toEqual(
+        all.slice(-3).map((n) => `Applied migration: ${n}`),
+      );
       expect(readItems(env.dbPath)).toEqual(['old']);
+      expect(appliedMigrations(env.dbPath)).toEqual(all);
     });
 
     it('accepts a backup whose newest applied migration equals the newest bundled one', async () => {
       const rawDb = seedLive(env, ['current']);
       using _db = rawDb;
-      const newest = listMigrationFiles().at(-1)!;
+      const all = listMigrationFiles();
       await buildArchive(env, V1_ARCHIVE, (root) => {
-        buildDbFile(join(root, 'data', DB_NAME), ['same'], { applied: [newest] }).close();
+        buildDbFile(join(root, 'data', DB_NAME), ['same'], { applied: all }).close();
       });
 
       await restore(drizzle(rawDb), V1_ARCHIVE);
@@ -2138,16 +2439,75 @@ describe('executeRestore() in place', () => {
         expect(bytes).toBeGreaterThan(10_000); // the size term is really non-zero
         jest
           .spyOn(fs.promises, 'statfs')
-          .mockResolvedValue({ bavail: required - 1, bsize: 1 } as never);
+          .mockResolvedValue({ bavail: required - 1, bsize: 1, blocks: required * 2 } as never);
       }, 'Not enough free disk space to restore this backup');
       // Guards: required dropping the entries' size, the per-entry overhead or the margin
       // (each lowers `required` below available, so the restore would go ahead and exit)
     });
 
+    describe('inodes (F2)', () => {
+      const archive = (): Promise<{ count: number; bytes: number }> =>
+        buildArchive(env, V1_ARCHIVE, (root) => {
+          validDb(root);
+          put(root, 'data/photos/a.jpg', 'a');
+          put(root, 'data/photos/b.jpg', 'b');
+        }).then(() => archiveTotals(join(env.backupDir, V1_ARCHIVE)));
+
+      /** Room in bytes; `files` is the volume's inode total, from which the margin is derived. */
+      const volume = (ffree: number, files: number) =>
+        ({ bavail: 1e9, bsize: 4096, blocks: 2e9, ffree, files }) as never;
+      // The margin the restore keeps free besides the entries: max(1000, 5% of all inodes)
+      const margin = (files: number): number => Math.max(1000, Math.floor(files * 0.05));
+
+      it.each([
+        ['a small volume (margin 1000)', 10_000],
+        ['a large volume (margin 5% of 4,000,000)', 4_000_000],
+      ])(
+        'refuses an archive that would leave fewer free inodes than the margin on %s',
+        async (_l, files) => {
+          await expectPhaseAFailure(async () => {
+            const { count } = await archive();
+            jest
+              .spyOn(fs.promises, 'statfs')
+              .mockResolvedValue(volume(count + margin(files) - 1, files));
+          }, 'Not enough free disk space to restore this backup');
+        },
+      );
+
+      it.each([
+        ['a small volume (margin 1000)', 10_000],
+        ['a large volume (margin 5% of 4,000,000)', 4_000_000],
+      ])('restores an archive that leaves exactly the margin free on %s', async (_l, files) => {
+        const rawDb = seedLive(env, ['live']);
+        using _db = rawDb;
+        const { count } = await archive();
+        jest.spyOn(fs.promises, 'statfs').mockResolvedValue(volume(count + margin(files), files));
+
+        await beginRestore(env.config, V1_ARCHIVE);
+        await executeRestore(drizzle(rawDb), env.config, V1_ARCHIVE, makeLogger().asFastify);
+
+        expect(exitSpy).toHaveBeenCalledWith(0);
+      });
+
+      it('does not check inodes on a volume that reports none (0)', async () => {
+        const rawDb = seedLive(env, ['live']);
+        using _db = rawDb;
+        await archive();
+        jest.spyOn(fs.promises, 'statfs').mockResolvedValue(volume(0, 0));
+
+        await beginRestore(env.config, V1_ARCHIVE);
+        await executeRestore(drizzle(rawDb), env.config, V1_ARCHIVE, makeLogger().asFastify);
+
+        expect(exitSpy).toHaveBeenCalledWith(0);
+      });
+    });
+
     it('rejects when the volume has no free blocks at all', async () => {
       await expectPhaseAFailure(async () => {
         await buildArchive(env, V1_ARCHIVE, (root) => validDb(root));
-        jest.spyOn(fs.promises, 'statfs').mockResolvedValue({ bavail: 0, bsize: 4096 } as never);
+        jest
+          .spyOn(fs.promises, 'statfs')
+          .mockResolvedValue({ bavail: 0, bsize: 4096, blocks: 1_000_000 } as never);
       }, 'Not enough free disk space to restore this backup');
     });
 
@@ -2175,6 +2535,466 @@ describe('executeRestore() in place', () => {
         'Backup archive could not be extracted',
         () => chmodSync(env.dataDir, 0o755),
       );
+    });
+
+    // ─── #2405 Part A: strict extraction, migrations before the swap ───────────
+
+    it('rejects a restore whose extraction write fails (ENOSPC) and keeps the originals', async () => {
+      let injected = 0;
+      await expectPhaseAFailure(
+        async () => {
+          await buildArchive(env, V1_ARCHIVE, (root) => {
+            validDb(root);
+            put(root, 'data/photos/a.jpg', 'a photo that needs a write');
+          });
+          // Extraction opens every file inside the staging directory; make those opens fail
+          injectOpen.fail = (target) => {
+            if (!target.includes('.restore-staging-')) return undefined;
+            injected += 1;
+            return Object.assign(new Error('ENOSPC: no space left on device'), { code: 'ENOSPC' });
+          };
+        },
+        'Backup archive could not be extracted',
+        () => {
+          injectOpen.fail = null;
+        },
+      );
+      // Non-vacuous: the failure came from the injected error, not from somewhere else
+      expect(injected).toBeGreaterThan(0);
+      // Guards: a failed write being only a warning while the restore carries on
+    });
+
+    it('rejects a restore whose database cannot be upgraded and says so', async () => {
+      jest.spyOn(console, 'warn').mockImplementation(() => {});
+      await expectPhaseAFailure(
+        () =>
+          buildArchive(env, V1_ARCHIVE, (root) => {
+            const file = join(root, 'data', DB_NAME);
+            buildMigratedDb(file, ['x']);
+            // The last migration's table stays, its record goes: re-running it must fail
+            const broken = new BetterSqlite3(file);
+            broken
+              .prepare('DELETE FROM _migrations WHERE name = ?')
+              .run(listMigrationFiles().at(-1)!);
+            expect(
+              broken.prepare("SELECT 1 AS x FROM sqlite_master WHERE name = 'api_tokens'").get(),
+            ).toEqual({ x: 1 });
+            broken.close();
+          }),
+        'Backup database could not be upgraded',
+      );
+      // Guards: a half-applied migration being swapped in
+    });
+
+    it('skips every later entry once a write has failed, and fails only after tar has finished', async () => {
+      await expectPhaseAFailure(
+        async () => {
+          await buildArchive(env, V1_ARCHIVE, (root) => {
+            validDb(root);
+            put(root, 'data/a-fails.txt', 'cannot be opened');
+            // Tar needs time to pass this entry, so the failure is recorded before the next ones
+            put(root, 'data/b-large.bin', randomBytes(6 * 1024 * 1024));
+            put(root, 'data/z-later-1.txt', 'must be skipped');
+            put(root, 'data/z-later-2.txt', 'must be skipped');
+          });
+          injectOpen.seen = [];
+          injectOpen.fail = (target) =>
+            target.endsWith('a-fails.txt')
+              ? Object.assign(new Error('EIO: i/o error'), { code: 'EIO' })
+              : undefined;
+        },
+        'Backup archive could not be extracted',
+        () => {
+          injectOpen.fail = null;
+        },
+      );
+      const opened = injectOpen.seen
+        .filter((target) => target.includes('.restore-staging-'))
+        .map((target) => basename(target));
+      // Non-vacuous: the failing file was really attempted
+      expect(opened).toContain('a-fails.txt');
+      // Guards: carrying on after the first problem (the entries after it are not written)
+      expect(opened.some((n) => n.startsWith('z-later'))).toBe(false);
+    });
+
+    it.each([
+      ['a sparse file', 'S'],
+      ['an unknown entry type', 'Z'],
+    ])(
+      'refuses an archive with %s, which tar skips without any other signal',
+      async (_label, type) => {
+        await expectPhaseAFailure(() => {
+          mkdirSync(env.backupDir, { recursive: true });
+          writeFileSync(
+            join(env.backupDir, V1_ARCHIVE),
+            gzipSync(
+              rawTar([
+                { name: 'data/', type: '5' },
+                { name: `data/${DB_NAME}`, data: readFileSync(templateDbFile()) },
+                { name: 'data/odd', type, data: 'x' },
+              ]),
+            ),
+          );
+        }, 'Backup archive could not be extracted');
+      },
+    );
+
+    /** Archive on disk that preflight (which reads it first) sees as valid; extraction gets `bad`. */
+    function swapAfterPreflight(bad: Buffer): { swapped: () => boolean } {
+      let done = false;
+      const real = fs.promises.statfs.bind(fs.promises);
+      jest.spyOn(fs.promises, 'statfs').mockImplementation((async (...args: unknown[]) => {
+        const result = await (real as (...a: unknown[]) => Promise<unknown>)(...args);
+        // statfs is the last step of preflight: from here on extraction reads the swapped file
+        if (!done) {
+          done = true;
+          writeFileSync(join(env.backupDir, V1_ARCHIVE), bad);
+        }
+        return result;
+      }) as never);
+      return { swapped: () => done };
+    }
+
+    it('refuses a sparse or unknown entry in extraction too, when preflight saw a valid archive', async () => {
+      let state: { swapped: () => boolean } | undefined;
+      await expectPhaseAFailure(() => {
+        mkdirSync(env.backupDir, { recursive: true });
+        const db = readFileSync(templateDbFile());
+        writeFileSync(
+          join(env.backupDir, V1_ARCHIVE),
+          gzipSync(
+            rawTar([
+              { name: 'data/', type: '5' },
+              { name: `data/${DB_NAME}`, data: db },
+            ]),
+          ),
+        );
+        state = swapAfterPreflight(
+          gzipSync(
+            rawTar([
+              { name: 'data/', type: '5' },
+              { name: `data/${DB_NAME}`, data: db },
+              { name: 'data/odd', type: 'S', data: Buffer.alloc(512) },
+            ]),
+          ),
+        );
+      }, 'Backup archive could not be extracted');
+      // Non-vacuous: extraction really read the swapped archive
+      expect(state!.swapped()).toBe(true);
+    });
+
+    it('refuses an archive that is swapped for a symbolic link after the checks, and keeps the data', async () => {
+      let swapped = false;
+      await expectPhaseAFailure(async () => {
+        await buildArchive(env, V1_ARCHIVE, (root) => validDb(root));
+        const real = fs.promises.statfs.bind(fs.promises);
+        jest.spyOn(fs.promises, 'statfs').mockImplementation((async (...args: unknown[]) => {
+          const result = await (real as (...a: unknown[]) => Promise<unknown>)(...args);
+          if (!swapped) {
+            swapped = true;
+            // The last step of preflight is done: now the name points somewhere else
+            const archivePath = join(env.backupDir, V1_ARCHIVE);
+            const target = join(env.backupDir, 'elsewhere.tar.gz');
+            fs.renameSync(archivePath, target);
+            symlinkSync(target, archivePath);
+          }
+          return result;
+        }) as never);
+      }, 'Backup archive could not be extracted');
+      // Non-vacuous: the swap really happened between the checks and the extraction
+      expect(swapped).toBe(true);
+    });
+
+    describe('the watchdog of the extraction (T2)', () => {
+      const STALL_MS = 300;
+      let writerFd: number | undefined;
+      let feeder: NodeJS.Timeout | undefined;
+      const defaultStall = restoreLimits.stallTimeoutMs;
+
+      afterEach(() => {
+        restoreLimits.stallTimeoutMs = defaultStall;
+        if (feeder) clearInterval(feeder);
+        feeder = undefined;
+        if (writerFd !== undefined) {
+          try {
+            fs.closeSync(writerFd);
+          } catch {
+            // already closed
+          }
+          writerFd = undefined;
+        }
+      });
+
+      /**
+       * Right after preflight (the last step of which is statfs) the archive's name becomes a
+       * FIFO. The extraction opens it (a writer exists, so the open does not block) and then
+       * gets exactly what the test delivers: `chunks` of the original bytes, `everyMs` apart,
+       * and then either an end of file or silence.
+       */
+      function swapForFifo(
+        original: Buffer,
+        deliver: { chunks: number; everyMs: number; thenEnd: boolean },
+      ): { swapped: () => boolean } {
+        let done = false;
+        const real = fs.promises.statfs.bind(fs.promises);
+        jest.spyOn(fs.promises, 'statfs').mockImplementation((async (...args: unknown[]) => {
+          const result = await (real as (...a: unknown[]) => Promise<unknown>)(...args);
+          if (!done) {
+            done = true;
+            const archivePath = join(env.backupDir, V1_ARCHIVE);
+            fs.unlinkSync(archivePath);
+            execFileSync('mkfifo', [archivePath]);
+            // Read-write: opening does not wait for a reader, and nothing arrives unless written
+            writerFd = fs.openSync(archivePath, fs.constants.O_RDWR);
+            const size = Math.ceil(original.length / Math.max(1, deliver.chunks));
+            let at = 0;
+            const fd = writerFd;
+            feeder = setInterval(() => {
+              if (at >= original.length) {
+                clearInterval(feeder);
+                if (deliver.thenEnd) {
+                  fs.closeSync(fd);
+                  writerFd = undefined;
+                }
+                return;
+              }
+              fs.writeSync(fd, original.subarray(at, at + size));
+              at += size;
+            }, deliver.everyMs);
+          }
+          return result;
+        }) as never);
+        return { swapped: () => done };
+      }
+
+      it('fails a restore whose extraction stops receiving data, keeps the data, removes staging and frees the lock', async () => {
+        restoreLimits.stallTimeoutMs = STALL_MS;
+        let state: { swapped: () => boolean } | undefined;
+        const started = Date.now();
+        await expectPhaseAFailure(async () => {
+          await buildArchive(env, V1_ARCHIVE, (root) => validDb(root));
+          const original = readFileSync(join(env.backupDir, V1_ARCHIVE));
+          // Half of the archive arrives, then nothing, and the stream never ends
+          state = swapForFifo(original.subarray(0, Math.floor(original.length / 2)), {
+            chunks: 4,
+            everyMs: 20,
+            thenEnd: false,
+          });
+        }, 'Backup archive could not be extracted');
+        // Non-vacuous: extraction really read the FIFO, and the watchdog (not a timeout of the
+        // test, not an end of file) ended it
+        expect(state!.swapped()).toBe(true);
+        expect(Date.now() - started).toBeGreaterThanOrEqual(STALL_MS);
+        expect(Date.now() - started).toBeLessThan(10_000);
+        // No staging folder is left, also not later
+        await new Promise((resolve) => setTimeout(resolve, 200));
+        expect(readdirSync(env.dataDir).filter((n) => n.startsWith('.restore-staging-'))).toEqual(
+          [],
+        );
+      });
+
+      it('fails when not a single byte arrives at all', async () => {
+        restoreLimits.stallTimeoutMs = STALL_MS;
+        let state: { swapped: () => boolean } | undefined;
+        await expectPhaseAFailure(async () => {
+          await buildArchive(env, V1_ARCHIVE, (root) => validDb(root));
+          state = swapForFifo(Buffer.alloc(0), { chunks: 1, everyMs: 20, thenEnd: false });
+        }, 'Backup archive could not be extracted');
+        expect(state!.swapped()).toBe(true);
+      });
+
+      it('does not cut off slow but steady progress, however long the whole takes', async () => {
+        restoreLimits.stallTimeoutMs = STALL_MS;
+        const rawDb = seedLive(env, ['live']);
+        using _db = rawDb;
+        put(env.dataDir, 'photos/live.jpg', 'live photo');
+        await buildArchive(env, V1_ARCHIVE, (root) => {
+          validDb(root, ['restored']);
+          put(root, 'data/photos/a.jpg', 'a photo');
+        });
+        const original = readFileSync(join(env.backupDir, V1_ARCHIVE));
+        // 40 pieces, 25 ms apart: about a second in total, over three stall limits, with a
+        // gap between pieces of a twelfth of the limit
+        const state = swapForFifo(original, { chunks: 40, everyMs: 25, thenEnd: true });
+        const started = Date.now();
+
+        await restore(drizzle(rawDb), V1_ARCHIVE);
+
+        expect(state.swapped()).toBe(true);
+        expect(Date.now() - started).toBeGreaterThan(STALL_MS);
+        expect(exitSpy).toHaveBeenCalledWith(0);
+        expect(readItems(env.dbPath)).toEqual(['restored']);
+        expect(readFileSync(join(env.dataDir, 'photos/a.jpg'), 'utf-8')).toBe('a photo');
+      });
+
+      it('leaves a normal restore alone with the default limit', async () => {
+        const rawDb = seedLive(env, ['live']);
+        using _db = rawDb;
+        await buildArchive(env, V1_ARCHIVE, (root) => validDb(root, ['normal']));
+        await restore(drizzle(rawDb), V1_ARCHIVE);
+        expect(exitSpy).toHaveBeenCalledWith(0);
+        expect(readItems(env.dbPath)).toEqual(['normal']);
+      });
+    });
+
+    describe('a link target and control characters (T1)', () => {
+      const dbBytes = (): Buffer => readFileSync(templateDbFile());
+      const bad: Array<[string, Record<string, unknown>]> = [
+        [
+          'a file with a PAX link target',
+          { name: 'data/photos/a.jpg', data: 'x', pax: { linkpath: 'data/x' } },
+        ],
+        [
+          'a file with a link target in its header',
+          { name: 'data/photos/a.jpg', data: 'x', linkname: 'data/x' },
+        ],
+        ['a path with a newline', { name: 'data/photos/a\nb.jpg', data: 'x' }],
+        ['a path with an escape character', { name: 'data/photos/a\x1bb.jpg', data: 'x' }],
+        [
+          'a PAX path with an escape character',
+          { name: 'data/photos/ok.jpg', data: 'x', pax: { path: 'data/photos/a\x1bb.jpg' } },
+        ],
+        ['a directory with a link target', { name: 'data/photos/', type: '5', linkname: 'data/x' }],
+      ];
+      const archiveWith = (entry: Record<string, unknown>): Buffer =>
+        gzipSync(
+          tarBytes([
+            { name: 'data/', type: '5' },
+            { name: `data/${DB_NAME}`, data: dbBytes() },
+            entry as never,
+          ]),
+        );
+      const place = (bytes: Buffer): void => {
+        mkdirSync(env.backupDir, { recursive: true });
+        writeFileSync(join(env.backupDir, V1_ARCHIVE), bytes);
+      };
+
+      it.each(bad)('refuses %s in preflight', async (_label, entry) => {
+        await expectPhaseAFailure(
+          () => place(archiveWith(entry)),
+          'Backup archive could not be extracted',
+        );
+      });
+
+      it.each(bad)(
+        'refuses %s in extraction, when preflight saw a valid archive',
+        async (_label, entry) => {
+          let state: { swapped: () => boolean } | undefined;
+          await expectPhaseAFailure(() => {
+            place(
+              gzipSync(
+                tarBytes([
+                  { name: 'data/', type: '5' },
+                  { name: `data/${DB_NAME}`, data: dbBytes() },
+                ]),
+              ),
+            );
+            state = swapAfterPreflight(archiveWith(entry));
+          }, 'Backup archive could not be extracted');
+          // Non-vacuous: extraction really read the swapped archive
+          expect(state!.swapped()).toBe(true);
+        },
+      );
+    });
+
+    it('fails with RESTORE_FAILED and no uncaught exception when the archive has many invalid headers', async () => {
+      const uncaught: unknown[] = [];
+      const record = (e: unknown): void => void uncaught.push(e);
+      process.on('uncaughtException', record);
+      process.on('unhandledRejection', record);
+      try {
+        let state: { swapped: () => boolean } | undefined;
+        await expectPhaseAFailure(() => {
+          mkdirSync(env.backupDir, { recursive: true });
+          writeFileSync(
+            join(env.backupDir, V1_ARCHIVE),
+            gzipSync(
+              rawTar([
+                { name: 'data/', type: '5' },
+                { name: `data/${DB_NAME}`, data: readFileSync(templateDbFile()) },
+              ]),
+            ),
+          );
+          // 400 blocks of non-zero bytes: every one is an invalid header (bad checksum)
+          state = swapAfterPreflight(gzipSync(Buffer.alloc(512 * 400, 0x41)));
+        }, 'Backup archive could not be extracted');
+        expect(state!.swapped()).toBe(true);
+        // Late warnings from tar must not surface after the failure
+        await new Promise((resolve) => setTimeout(resolve, 300));
+      } finally {
+        process.off('uncaughtException', record);
+        process.off('unhandledRejection', record);
+      }
+      expect(uncaught).toEqual([]);
+    });
+
+    it('refuses an archive of invalid headers already in preflight, with no uncaught exception', async () => {
+      const uncaught: unknown[] = [];
+      const record = (e: unknown): void => void uncaught.push(e);
+      process.on('uncaughtException', record);
+      process.on('unhandledRejection', record);
+      try {
+        await expectPhaseAFailure(() => {
+          mkdirSync(env.backupDir, { recursive: true });
+          writeFileSync(join(env.backupDir, V1_ARCHIVE), gzipSync(Buffer.alloc(512 * 400, 0x41)));
+        }, 'Backup archive could not be extracted');
+        await new Promise((resolve) => setTimeout(resolve, 300));
+      } finally {
+        process.off('uncaughtException', record);
+        process.off('unhandledRejection', record);
+      }
+      expect(uncaught).toEqual([]);
+    });
+
+    it('fails when the staged database does not leave WAL mode', async () => {
+      const real = BetterSqlite3.prototype.pragma;
+      let spy: jest.SpiedFunction<typeof BetterSqlite3.prototype.pragma> | undefined;
+      let attempted = false;
+      await expectPhaseAFailure(
+        () => {
+          return buildArchive(env, V1_ARCHIVE, (root) => validDb(root)).then(() => {
+            spy = jest.spyOn(BetterSqlite3.prototype, 'pragma').mockImplementation(function (
+              this: BetterSqlite3.Database,
+              source: string,
+              options?: unknown,
+            ) {
+              if (/journal_mode = DELETE/i.test(source)) {
+                attempted = true;
+                return 'wal';
+              }
+              return (real as (...a: unknown[]) => unknown).call(this, source, options);
+            } as never);
+          });
+        },
+        'Backup database could not be upgraded',
+        () => spy?.mockRestore(),
+      );
+      // Non-vacuous: the switch was really attempted
+      expect(attempted).toBe(true);
+    });
+
+    it('leaves no staging files when a write fails in the middle of a large archive (tar drains before cleanup)', async () => {
+      await expectPhaseAFailure(
+        async () => {
+          await buildArchive(env, V1_ARCHIVE, (root) => {
+            validDb(root);
+            // Written first and large, so its writes are still in flight when the next open fails
+            put(root, 'data/a-large.bin', randomBytes(6 * 1024 * 1024));
+            put(root, 'data/b-fails.txt', 'this file cannot be opened');
+          });
+          injectOpen.fail = (target) =>
+            target.endsWith('b-fails.txt')
+              ? Object.assign(new Error('ENOSPC: no space left on device'), { code: 'ENOSPC' })
+              : undefined;
+        },
+        'Backup archive could not be extracted',
+        () => {
+          injectOpen.fail = null;
+        },
+      );
+      // Late writes would re-create the staging directory after it was removed
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      expect(readdirSync(env.dataDir).filter((n) => n.startsWith('.restore-staging-'))).toEqual([]);
     });
   });
 
@@ -2249,6 +3069,7 @@ describe('executeRestore() in place', () => {
       const statfsSpy = jest.spyOn(fs.promises, 'statfs').mockResolvedValue({
         bavail: bytes + count * PER_ENTRY_OVERHEAD_BYTES + 5,
         bsize: 1,
+        blocks: 10_000_000,
       } as never);
 
       await restore(drizzle(rawDb), filename);
@@ -2270,6 +3091,110 @@ describe('executeRestore() in place', () => {
       // Guards: an off-by-one `>=` in the entry cap
       expect(exitSpy).toHaveBeenCalledWith(0);
       expect(readItems(env.dbPath)).toEqual(['A']);
+    });
+  });
+
+  describe('free space on odd volumes', () => {
+    it('does not check free space on a volume that reports no blocks at all (some network mounts)', async () => {
+      const { rawDb, filename } = await backupStateA();
+      using _db = rawDb;
+      mutateToStateB(rawDb);
+      jest
+        .spyOn(fs.promises, 'statfs')
+        .mockResolvedValue({ bavail: 0, bsize: 4096, blocks: 0 } as never);
+
+      await restore(drizzle(rawDb), filename);
+
+      expect(exitSpy).toHaveBeenCalledWith(0);
+      expect(readItems(env.dbPath)).toEqual(['A']);
+    });
+  });
+
+  describe('an archive written by node-tar 7 (before the upgrade to 8)', () => {
+    const TAR7_ARCHIVE = 'cornerstone-backup-2026-01-15T020000Z.tar.gz';
+
+    it('lists as a valid archive: the entries node-tar 7 wrote, in the layout we expect', async () => {
+      mkdirSync(env.backupDir, { recursive: true });
+      writeFileSync(join(env.backupDir, TAR7_ARCHIVE), tar7BackupArchive());
+      const names = await listArchive(join(env.backupDir, TAR7_ARCHIVE));
+      expect(names).toContain('data/');
+      expect(names).toContain(`data/${DB_NAME}`);
+      expect(names).toContain(`data/${TAR7_LONG_PATH}`);
+      expect(names).toContain(`data/${TAR7_UNICODE_PATH}`);
+    });
+
+    it('restores completely: data, long and non-ASCII paths, owner-only modes', async () => {
+      const rawDb = seedLive(env, ['live']);
+      using _db = rawDb;
+      put(env.dataDir, 'photos/live.jpg', 'live photo');
+      mkdirSync(env.backupDir, { recursive: true });
+      writeFileSync(join(env.backupDir, TAR7_ARCHIVE), tar7BackupArchive());
+
+      await restore(drizzle(rawDb), TAR7_ARCHIVE);
+
+      expect(exitSpy).toHaveBeenCalledWith(0);
+      expect(readItems(env.dbPath)).toEqual(['from-tar7']);
+      const read = (rel: string) => readFileSync(join(env.dataDir, rel), 'utf-8');
+      expect(read('notes.txt')).toBe('notes written by tar 7');
+      expect(read('photos/a.jpg')).toBe('photo written by tar 7');
+      expect(read(TAR7_LONG_PATH)).toBe('long path file');
+      expect(read(TAR7_UNICODE_PATH)).toBe('unicode name');
+      // What was in the data directory before is gone, as with every restore
+      expect(existsSync(join(env.dataDir, 'photos/live.jpg'))).toBe(false);
+      // Whatever tar 7 recorded (mode 0600 files, uid and gid of its writer), the result is ours
+      const mode = (rel: string) => statSync(join(env.dataDir, rel)).mode & 0o7777;
+      expect(mode('notes.txt')).toBe(0o600);
+      expect(mode('photos/a.jpg')).toBe(0o600);
+      expect(mode('photos')).toBe(0o700);
+      expect(mode('photos/deep')).toBe(0o700);
+    });
+
+    it('is not refused by the checks of tar 8: no entry is ignored, none carries a link target', async () => {
+      const rawDb = seedLive(env, ['live']);
+      using _db = rawDb;
+      mkdirSync(env.backupDir, { recursive: true });
+      writeFileSync(join(env.backupDir, TAR7_ARCHIVE), tar7BackupArchive());
+      await beginRestore(env.config, TAR7_ARCHIVE);
+      const failure = await executeRestore(
+        drizzle(rawDb),
+        env.config,
+        TAR7_ARCHIVE,
+        makeLogger().asFastify,
+      ).catch((e: unknown) => e);
+      expect(failure).toBeUndefined();
+    });
+  });
+
+  describe('genuine archives with unusual but ordinary paths (T1)', () => {
+    it('restores a file with a long path from a PAX header, spaces and unicode', async () => {
+      const rawDb = seedLive(env, ['live']);
+      using _db = rawDb;
+      const long = `${'a'.repeat(40)}/${'b'.repeat(40)}/${'c'.repeat(60)}.jpg`;
+      mkdirSync(env.backupDir, { recursive: true });
+      writeFileSync(
+        join(env.backupDir, V1_ARCHIVE),
+        gzipSync(
+          tarBytes([
+            { name: 'data/', type: '5' },
+            { name: `data/${DB_NAME}`, data: readFileSync(templateDbFile()) },
+            { name: 'data/photos/', type: '5' },
+            {
+              name: 'data/photos/short.jpg',
+              data: 'long one',
+              pax: { path: `data/photos/${long}` },
+            },
+            { name: 'data/photos/Küche final (1).jpg', data: 'unicode' },
+          ]),
+        ),
+      );
+
+      await restore(drizzle(rawDb), V1_ARCHIVE);
+
+      expect(exitSpy).toHaveBeenCalledWith(0);
+      expect(readFileSync(join(env.dataDir, 'photos', long), 'utf-8')).toBe('long one');
+      expect(readFileSync(join(env.dataDir, 'photos', 'Küche final (1).jpg'), 'utf-8')).toBe(
+        'unicode',
+      );
     });
   });
 
@@ -2302,6 +3227,152 @@ describe('executeRestore() in place', () => {
         expect(preMode).toBe(0o700);
       },
     );
+
+    /** Builds a v1 archive whose tree has a read-only directory; permissions are restored for cleanup. */
+    async function buildArchiveWithModes(
+      populate: (treeRoot: string) => void,
+      lock: (treeRoot: string) => void,
+      unlock: (treeRoot: string) => void,
+    ): Promise<void> {
+      using tree = disposableTempDir('cornerstone-archive-modes-');
+      populate(tree.path);
+      lock(tree.path);
+      try {
+        mkdirSync(env.backupDir, { recursive: true });
+        await tar.create({ gzip: true, file: join(env.backupDir, V1_ARCHIVE), cwd: tree.path }, [
+          'data',
+        ]);
+      } finally {
+        unlock(tree.path);
+      }
+    }
+
+    itNonRoot(
+      'restores an archive with a read-only (0500) directory that has children',
+      async () => {
+        const rawDb = seedLive(env, ['live']);
+        using _db = rawDb;
+        await buildArchiveWithModes(
+          (root) => {
+            buildDbFile(join(root, 'data', DB_NAME), ['from-archive']).close();
+            put(root, 'data/photos/a.jpg', 'photo a');
+            put(root, 'data/photos/deep/b.jpg', 'photo b');
+          },
+          (root) => chmodSync(join(root, 'data/photos'), 0o500),
+          (root) => chmodSync(join(root, 'data/photos'), 0o700),
+        );
+        // Non-vacuous: the archive really records the read-only directory
+        const modes: Record<string, number> = {};
+        await tar.list({
+          file: join(env.backupDir, V1_ARCHIVE),
+          onReadEntry: (entry) => void (modes[entry.path] = (entry.mode ?? 0) & 0o777),
+        });
+        expect(modes['data/photos/']).toBe(0o500);
+
+        await restore(drizzle(rawDb), V1_ARCHIVE);
+
+        // Guards: strict extraction failing on the read-only directory (EACCES writing its children)
+        expect(exitSpy).toHaveBeenCalledWith(0);
+        expect(readItems(env.dbPath)).toEqual(['from-archive']);
+        expect(readFileSync(join(env.dataDir, 'photos/a.jpg'), 'utf-8')).toBe('photo a');
+        expect(readFileSync(join(env.dataDir, 'photos/deep/b.jpg'), 'utf-8')).toBe('photo b');
+        // The restored directory is owner-writable again
+        expect(statSync(join(env.dataDir, 'photos')).mode & 0o700).toBe(0o700);
+      },
+    );
+
+    itNonRoot(
+      'restores files as 0600 and directories as 0700, whatever the archive says (no setuid, setgid, group or other bits)',
+      async () => {
+        const rawDb = seedLive(env, ['live']);
+        using _db = rawDb;
+        await buildArchiveWithModes(
+          (root) => {
+            buildDbFile(join(root, 'data', DB_NAME), ['from-archive']).close();
+            put(root, 'data/photos/run.sh', 'echo');
+            put(root, 'data/photos/readonly.txt', 'ro');
+          },
+          (root) => {
+            chmodSync(join(root, 'data/photos/run.sh'), 0o4755);
+            chmodSync(join(root, 'data/photos/readonly.txt'), 0o400);
+            chmodSync(join(root, 'data/photos'), 0o2755);
+          },
+          () => {},
+        );
+        const modes: Record<string, number> = {};
+        await tar.list({
+          file: join(env.backupDir, V1_ARCHIVE),
+          onReadEntry: (entry) => void (modes[entry.path] = (entry.mode ?? 0) & 0o7777),
+        });
+        // Non-vacuous: the archive really carries the special bits
+        expect(modes['data/photos/run.sh']! & 0o4000).toBe(0o4000);
+        expect(modes['data/photos/']! & 0o2000).toBe(0o2000);
+
+        await restore(drizzle(rawDb), V1_ARCHIVE);
+
+        // Guards: restoring setuid/setgid (privilege escalation) or unreadable/unwritable entries
+        expect(exitSpy).toHaveBeenCalledWith(0);
+        expect(statSync(join(env.dataDir, 'photos/run.sh')).mode & 0o7777).toBe(0o600);
+        expect(statSync(join(env.dataDir, 'photos/readonly.txt')).mode & 0o7777).toBe(0o600);
+        expect(statSync(join(env.dataDir, 'photos')).mode & 0o7777).toBe(0o700);
+      },
+    );
+
+    itNonRoot(
+      'restores group- and world-writable entries owner-only, nested ones too',
+      async () => {
+        const rawDb = seedLive(env, ['live']);
+        using _db = rawDb;
+        await buildArchiveWithModes(
+          (root) => {
+            buildDbFile(join(root, 'data', DB_NAME), ['from-archive']).close();
+            put(root, 'data/photos/deep/a.jpg', 'a');
+            put(root, 'data/photos/b.jpg', 'b');
+          },
+          (root) => {
+            chmodSync(join(root, 'data/photos/deep/a.jpg'), 0o777);
+            chmodSync(join(root, 'data/photos/b.jpg'), 0o666);
+            chmodSync(join(root, 'data/photos/deep'), 0o777);
+            chmodSync(join(root, 'data/photos'), 0o775);
+          },
+          () => {},
+        );
+
+        await restore(drizzle(rawDb), V1_ARCHIVE);
+
+        expect(exitSpy).toHaveBeenCalledWith(0);
+        const mode = (rel: string) => statSync(join(env.dataDir, rel)).mode & 0o7777;
+        expect(mode('photos/deep/a.jpg')).toBe(0o600);
+        expect(mode('photos/b.jpg')).toBe(0o600);
+        expect(mode('photos/deep')).toBe(0o700);
+        expect(mode('photos')).toBe(0o700);
+        expect(mode(DB_NAME)).toBe(0o600);
+      },
+    );
+
+    it('leaves no -wal or -shm next to a WAL-mode backup that had to be migrated', async () => {
+      const rawDb = seedLive(env, ['live']);
+      using _db = rawDb;
+      jest.spyOn(console, 'warn').mockImplementation(() => {});
+      await buildArchive(env, V1_ARCHIVE, (root) => {
+        buildMigratedDb(join(root, 'data', DB_NAME), ['old-wal'], { skipLast: 2, wal: true });
+      });
+      // Non-vacuous: the archived database is in WAL mode, so opening it creates sidecars
+      using extracted = disposableTempDir('cornerstone-wal-extracted-');
+      await extractArchive(join(env.backupDir, V1_ARCHIVE), extracted.path);
+      const probe = new BetterSqlite3(join(extracted.path, DB_NAME));
+      expect(probe.pragma('journal_mode', { simple: true })).toBe('wal');
+      probe.close();
+
+      await restore(drizzle(rawDb), V1_ARCHIVE);
+
+      // Guards: a sidecar of the staged copy (opened for the migration run) surviving into the data dir
+      expect(exitSpy).toHaveBeenCalledWith(0);
+      // Checked before any read below: opening a WAL database itself creates sidecars
+      expect(readdirSync(env.dataDir)).toEqual([DB_NAME]);
+      expect(readItems(env.dbPath)).toEqual(['old-wal']);
+      expect(appliedMigrations(env.dbPath)).toEqual(listMigrationFiles());
+    });
   });
 
   // ─── Scenarios 11-13: Phase B rollback, end to end ─────────────────────────
@@ -2487,4 +3558,765 @@ function readItemsMainFileOnly(file: string): string[] {
   } finally {
     dir[Symbol.dispose]();
   }
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// Backup transfer (#2405): names, list, retention, open, sweep, restore of uploads
+// ═══════════════════════════════════════════════════════════════════════════
+
+const UPLOAD_ARCHIVE = 'cornerstone-upload-2026-04-01T101500Z-created-2026-03-22T020000Z.tar.gz';
+const LOCAL_ARCHIVE = 'cornerstone-backup-2026-03-22T020000Z.tar.gz';
+
+describe('backup names (#2405)', () => {
+  it('accept local and uploaded archive names and nothing else', () => {
+    expect(validateBackupFilename(LOCAL_ARCHIVE)).toBe(true);
+    expect(validateBackupFilename(UPLOAD_ARCHIVE)).toBe(true);
+    for (const bad of [
+      `.${LOCAL_ARCHIVE}`,
+      `${UPLOAD_ARCHIVE}.bak`,
+      `../${UPLOAD_ARCHIVE}`,
+      `a/${UPLOAD_ARCHIVE}`,
+      `a\\${UPLOAD_ARCHIVE}`,
+      '.cornerstone-backup-2026-03-22T020000Z.partial',
+      'cornerstone-upload-2026-04-01T101500Z.tar.gz',
+      '',
+    ]) {
+      expect(validateBackupFilename(bad)).toBe(false);
+    }
+  });
+
+  it('keep the local name format and the parse of local names unchanged', () => {
+    expect(generateBackupFilename()).toMatch(
+      /^cornerstone-backup-\d{4}-\d{2}-\d{2}T\d{6}Z\.tar\.gz$/,
+    );
+    expect(parseBackupFilename(LOCAL_ARCHIVE)).toBe('2026-03-22T02:00:00.000Z');
+  });
+});
+
+describe('listBackups() and retention with uploads (#2405)', () => {
+  let backups: DisposableTempDir;
+  let dir: string;
+
+  beforeEach(() => {
+    backups = disposableTempDir('cornerstone-xfer-list-');
+    dir = backups.path;
+  });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+    backups[Symbol.dispose]();
+  });
+
+  it('lists local and uploaded backups with source and upload time, newest creation first', async () => {
+    writeFileSync(join(dir, LOCAL_ARCHIVE), 'local');
+    writeFileSync(join(dir, UPLOAD_ARCHIVE), 'uploaded!');
+    writeFileSync(join(dir, 'cornerstone-backup-2026-05-01T000000Z.tar.gz'), 'newer local');
+
+    const list = await listBackups(dir);
+
+    expect(list).toEqual(
+      [
+        {
+          filename: 'cornerstone-backup-2026-05-01T000000Z.tar.gz',
+          createdAt: '2026-05-01T00:00:00.000Z',
+          sizeBytes: 11,
+          source: 'local',
+          uploadedAt: null,
+        },
+        {
+          filename: LOCAL_ARCHIVE,
+          createdAt: '2026-03-22T02:00:00.000Z',
+          sizeBytes: 5,
+          source: 'local',
+          uploadedAt: null,
+        },
+        {
+          filename: UPLOAD_ARCHIVE,
+          createdAt: '2026-03-22T02:00:00.000Z',
+          sizeBytes: 9,
+          source: 'upload',
+          uploadedAt: '2026-04-01T10:15:00.000Z',
+        },
+      ].sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
+    );
+  });
+
+  it('skips partial files, upload temp directories, snapshots and symlinks', async () => {
+    writeFileSync(join(dir, LOCAL_ARCHIVE), 'x');
+    writeFileSync(join(dir, '.cornerstone-backup-2026-03-22T020000Z.partial'), 'x');
+    mkdirSync(join(dir, '.cornerstone-upload-123'));
+    writeFileSync(join(dir, 'cornerstone-backup-2026-03-22T020000Z.db'), 'x');
+    symlinkSync(
+      join(dir, LOCAL_ARCHIVE),
+      join(dir, 'cornerstone-backup-2026-01-01T000000Z.tar.gz'),
+    );
+
+    expect((await listBackups(dir)).map((b) => b.filename)).toEqual([LOCAL_ARCHIVE]);
+  });
+
+  it('skips a file that vanishes between the directory read and the stat', async () => {
+    writeFileSync(join(dir, LOCAL_ARCHIVE), 'x');
+    writeFileSync(join(dir, UPLOAD_ARCHIVE), 'y');
+    const realStat = fs.promises.stat.bind(fs.promises);
+    jest.spyOn(fs.promises, 'stat').mockImplementation((async (...args: unknown[]) => {
+      if (String(args[0]).endsWith(UPLOAD_ARCHIVE)) {
+        throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' });
+      }
+      return (realStat as (...a: unknown[]) => Promise<unknown>)(...args);
+    }) as never);
+
+    expect((await listBackups(dir)).map((b) => b.filename)).toEqual([LOCAL_ARCHIVE]);
+  });
+
+  it('still fails for a stat error that is not "vanished"', async () => {
+    writeFileSync(join(dir, LOCAL_ARCHIVE), 'x');
+    jest
+      .spyOn(fs.promises, 'stat')
+      .mockRejectedValue(Object.assign(new Error('EACCES'), { code: 'EACCES' }));
+    await expect(listBackups(dir)).rejects.toMatchObject({ code: 'EACCES' });
+  });
+
+  it('retention counts and deletes local backups only: uploads stay, however many there are', async () => {
+    using appData = disposableTempDir('cornerstone-xfer-ret-data-');
+    const db = new BetterSqlite3(join(appData.path, 'test.db'));
+    try {
+      db.exec('CREATE TABLE _migrations (name TEXT PRIMARY KEY)');
+      const uploads = [
+        'cornerstone-upload-2020-01-01T000000Z-created-2019-01-01T000000Z.tar.gz',
+        'cornerstone-upload-2020-01-02T000000Z-created-2019-01-02T000000Z.tar.gz',
+        'cornerstone-upload-2020-01-03T000000Z-created-2019-01-03T000000Z.tar.gz',
+      ];
+      for (const name of uploads) writeFileSync(join(dir, name), 'upload');
+      const oldLocals = [
+        'cornerstone-backup-2021-01-01T000000Z.tar.gz',
+        'cornerstone-backup-2021-01-02T000000Z.tar.gz',
+        'cornerstone-backup-2021-01-03T000000Z.tar.gz',
+      ];
+      for (const name of oldLocals) writeFileSync(join(dir, name), 'local');
+      const config = makeConfig({
+        databaseUrl: join(appData.path, 'test.db'),
+        backupDir: dir,
+        backupRetention: 2,
+      });
+
+      const created = await createBackup(drizzle(db), config);
+
+      const remaining = readdirSync(dir).sort();
+      // Two locals kept (the new one and the newest old one), the older locals deleted
+      expect(remaining.filter((n) => n.startsWith('cornerstone-backup-'))).toEqual(
+        [oldLocals[2]!, created.filename].sort(),
+      );
+      // Every upload stays
+      for (const name of uploads) expect(remaining).toContain(name);
+    } finally {
+      db.close();
+    }
+  });
+
+  it('retention does not count uploads against the limit', async () => {
+    using appData = disposableTempDir('cornerstone-xfer-ret2-data-');
+    const db = new BetterSqlite3(join(appData.path, 'test.db'));
+    try {
+      db.exec('CREATE TABLE _migrations (name TEXT PRIMARY KEY)');
+      for (let i = 1; i <= 5; i++) {
+        writeFileSync(
+          join(
+            dir,
+            `cornerstone-upload-2020-01-0${i}T000000Z-created-2019-01-0${i}T000000Z.tar.gz`,
+          ),
+          'u',
+        );
+      }
+      const config = makeConfig({
+        databaseUrl: join(appData.path, 'test.db'),
+        backupDir: dir,
+        backupRetention: 1,
+      });
+      const created = await createBackup(drizzle(db), config);
+      // The one local backup is within the limit although five uploads sit next to it
+      expect(readdirSync(dir)).toContain(created.filename);
+      expect(readdirSync(dir)).toHaveLength(6);
+    } finally {
+      db.close();
+    }
+  });
+});
+
+describe('createBackup() contents (#2405)', () => {
+  let appData: DisposableTempDir;
+  let backups: DisposableTempDir;
+  let env: Env;
+
+  beforeEach(() => {
+    appData = disposableTempDir('cornerstone-xfer-create-data-');
+    backups = disposableTempDir('cornerstone-xfer-create-backups-');
+    env = makeEnv(appData, backups);
+  });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+    delete process.env.APP_VERSION;
+    appData[Symbol.dispose]();
+    backups[Symbol.dispose]();
+  });
+
+  /** A live, fully migrated database with live and deleted sessions. */
+  function liveWithSessions(): { db: BetterSqlite3.Database; live: string[]; gone: string[] } {
+    writeFileSync(env.dbPath, migratedDatabase());
+    const db = new BetterSqlite3(env.dbPath);
+    const live: string[] = [];
+    const gone: string[] = [];
+    const insert = db.prepare(
+      `INSERT INTO sessions (id, user_id, expires_at, created_at) VALUES (?, 'u1', '2099-01-01', '2026-01-01')`,
+    );
+    for (let i = 0; i < 200; i++) {
+      const id = `SESSION-SECRET-${String(i).padStart(4, '0')}-${'z'.repeat(40)}`;
+      insert.run(id);
+      (i % 2 === 0 ? gone : live).push(id);
+    }
+    // Sessions that were deleted before the backup stay readable in free pages of the file
+    for (const id of gone) db.prepare('DELETE FROM sessions WHERE id = ?').run(id);
+    return { db, live, gone };
+  }
+
+  it('contains no session id anywhere in the archive bytes, deleted ones included', async () => {
+    const { db, live, gone } = liveWithSessions();
+    try {
+      // Non-vacuous: the ids are readable in the live file
+      const liveBytes = readFileSync(env.dbPath);
+      expect(liveBytes.includes(Buffer.from(live[0]!))).toBe(true);
+
+      const created = await createBackup(drizzle(db), env.config);
+
+      const archiveBytes = readFileSync(join(env.backupDir, created.filename));
+      const tarBytesOut = zlibGunzip(archiveBytes);
+      for (const id of [...live, ...gone, 'session-from-archive-1']) {
+        expect(tarBytesOut.includes(Buffer.from(id))).toBe(false);
+      }
+      // The data itself is there
+      const extracted = join(backups.path, 'extracted');
+      await extractArchive(join(env.backupDir, created.filename), extracted);
+      const snapshot = new BetterSqlite3(
+        join(
+          extracted,
+          readdirSync(extracted).find((n) => n.endsWith('.db'))!,
+        ),
+        { readonly: true },
+      );
+      try {
+        expect(snapshot.prepare('SELECT id FROM users').all()).toEqual([{ id: 'u1' }]);
+        expect(snapshot.prepare('SELECT COUNT(*) AS n FROM sessions').get()).toEqual({ n: 0 });
+        // Tokens stay in a local backup
+        expect(snapshot.prepare('SELECT id FROM api_tokens').all()).toEqual([{ id: 't1' }]);
+      } finally {
+        snapshot.close();
+      }
+      // The live database keeps its sessions
+      // The 101st is the one the template database brings along
+      expect(db.prepare('SELECT COUNT(*) AS n FROM sessions').get()).toEqual({
+        n: live.length + 1,
+      });
+    } finally {
+      db.close();
+    }
+  });
+
+  it('leaves no raw snapshot, partial file or sidecar in the data or backup directory', async () => {
+    const { db } = liveWithSessions();
+    try {
+      const created = await createBackup(drizzle(db), env.config);
+      expect(readdirSync(env.backupDir)).toEqual([created.filename]);
+      expect(
+        readdirSync(env.dataDir).filter((n) => /raw|snapshot|partial|manifest/.test(n)),
+      ).toEqual([]);
+    } finally {
+      db.close();
+    }
+  });
+
+  it('returns a local entry with a null upload time', async () => {
+    const { db } = liveWithSessions();
+    try {
+      const created = await createBackup(drizzle(db), env.config);
+      expect(created).toMatchObject({ source: 'local', uploadedAt: null });
+    } finally {
+      db.close();
+    }
+  });
+
+  it('records the app version in the manifest, or null when it is not set', async () => {
+    const { db } = liveWithSessions();
+    try {
+      for (const [value, expected] of [
+        ['1.4.2-test', '1.4.2-test'],
+        [undefined, null],
+      ] as const) {
+        if (value === undefined) delete process.env.APP_VERSION;
+        else process.env.APP_VERSION = value;
+        const created = await createBackup(drizzle(db), env.config);
+        const out = join(backups.path, `m-${String(expected)}`);
+        await extractArchive(join(env.backupDir, created.filename), out);
+        expect(JSON.parse(readFileSync(join(out, BACKUP_MANIFEST_FILE), 'utf-8'))).toMatchObject({
+          formatVersion: 2,
+          appVersion: expected,
+        });
+        fs.unlinkSync(join(env.backupDir, created.filename));
+        // Backups of the same second share a name
+        await new Promise((resolve) => setTimeout(resolve, 1100));
+      }
+    } finally {
+      db.close();
+    }
+  });
+
+  it('writes under a hidden .partial name and lists the final name only when complete', async () => {
+    const { db } = liveWithSessions();
+    try {
+      const seen: string[][] = [];
+      const realRename = fs.promises.rename.bind(fs.promises);
+      jest.spyOn(fs.promises, 'rename').mockImplementation((async (...args: unknown[]) => {
+        seen.push(readdirSync(env.backupDir));
+        return (realRename as (...a: unknown[]) => Promise<void>)(...args);
+      }) as never);
+      const created = await createBackup(drizzle(db), env.config);
+      // At the moment of the rename only the partial file existed
+      expect(seen[0]).toHaveLength(1);
+      expect(seen[0]![0]).toMatch(/^\.cornerstone-backup-.*\.partial$/);
+      expect(readdirSync(env.backupDir)).toEqual([created.filename]);
+    } finally {
+      db.close();
+    }
+  });
+
+  it('removes the partial file and the snapshot when the final rename fails', async () => {
+    const { db } = liveWithSessions();
+    try {
+      jest
+        .spyOn(fs.promises, 'rename')
+        .mockRejectedValue(Object.assign(new Error('EXDEV'), { code: 'EXDEV' }));
+      await expect(createBackup(drizzle(db), env.config)).rejects.toMatchObject({
+        code: 'BACKUP_FAILED',
+      });
+      expect(readdirSync(env.backupDir)).toEqual([]);
+      expect(
+        readdirSync(env.dataDir).filter((n) => /raw|snapshot|partial|manifest/.test(n)),
+      ).toEqual([]);
+    } finally {
+      db.close();
+    }
+  });
+});
+
+describe('openBackup() (#2405)', () => {
+  let backups: DisposableTempDir;
+  let dir: string;
+
+  beforeEach(() => {
+    backups = disposableTempDir('cornerstone-xfer-open-');
+    dir = backups.path;
+  });
+
+  afterEach(() => backups[Symbol.dispose]());
+
+  const readAll = async (handle: fs.promises.FileHandle): Promise<Buffer> => {
+    const chunks: Buffer[] = [];
+    for await (const chunk of handle.createReadStream()) chunks.push(chunk as Buffer);
+    return Buffer.concat(chunks);
+  };
+
+  it.each([LOCAL_ARCHIVE, UPLOAD_ARCHIVE])(
+    'opens %s with its exact size and bytes',
+    async (name) => {
+      const content = randomBytes(4096);
+      writeFileSync(join(dir, name), content);
+      const { handle, sizeBytes } = await openBackup(dir, name);
+      expect(sizeBytes).toBe(4096);
+      expect((await readAll(handle)).equals(content)).toBe(true);
+    },
+  );
+
+  it('still reads the whole file when it is deleted after it was opened', async () => {
+    const content = randomBytes(10_000);
+    writeFileSync(join(dir, LOCAL_ARCHIVE), content);
+    const { handle, sizeBytes } = await openBackup(dir, LOCAL_ARCHIVE);
+    fs.unlinkSync(join(dir, LOCAL_ARCHIVE));
+    expect(sizeBytes).toBe(10_000);
+    expect((await readAll(handle)).equals(content)).toBe(true);
+  });
+
+  it.each([
+    ['an unknown name', 'cornerstone-backup-2020-01-01T000000Z.tar.gz'],
+    ['a name with traversal', `../${LOCAL_ARCHIVE}`],
+    ['a name that is not a backup', 'notes.txt'],
+    ['a partial file', '.cornerstone-backup-2026-03-22T020000Z.partial'],
+    ['an empty name', ''],
+  ])('refuses %s as not found', async (_label, name) => {
+    writeFileSync(join(dir, 'notes.txt'), 'x');
+    writeFileSync(join(dir, '.cornerstone-backup-2026-03-22T020000Z.partial'), 'x');
+    await expect(openBackup(dir, name)).rejects.toMatchObject({
+      code: 'BACKUP_NOT_FOUND',
+      statusCode: 404,
+    });
+  });
+
+  it('refuses a symbolic link with a backup name as not found, without following it', async () => {
+    using outside = disposableTempDir('cornerstone-xfer-outside-');
+    writeFileSync(join(outside.path, 'secret.txt'), 'secret');
+    symlinkSync(join(outside.path, 'secret.txt'), join(dir, LOCAL_ARCHIVE));
+    await expect(openBackup(dir, LOCAL_ARCHIVE)).rejects.toMatchObject({
+      code: 'BACKUP_NOT_FOUND',
+    });
+  });
+
+  it('refuses a directory and a FIFO with a backup name as not found, without blocking', async () => {
+    mkdirSync(join(dir, LOCAL_ARCHIVE));
+    await expect(openBackup(dir, LOCAL_ARCHIVE)).rejects.toMatchObject({
+      code: 'BACKUP_NOT_FOUND',
+    });
+    const { execFileSync } = await import('node:child_process');
+    execFileSync('mkfifo', [join(dir, UPLOAD_ARCHIVE)]);
+    await expect(openBackup(dir, UPLOAD_ARCHIVE)).rejects.toMatchObject({
+      code: 'BACKUP_NOT_FOUND',
+    });
+  });
+
+  it('passes other errors on (a directory that cannot be read)', async () => {
+    if (process.getuid?.() === 0) return;
+    writeFileSync(join(dir, LOCAL_ARCHIVE), 'x');
+    fs.chmodSync(join(dir), 0o000);
+    try {
+      await expect(openBackup(dir, LOCAL_ARCHIVE)).rejects.toMatchObject({ code: 'EACCES' });
+    } finally {
+      fs.chmodSync(dir, 0o755);
+    }
+  });
+
+  it('closes the handle when the stat fails', async () => {
+    writeFileSync(join(dir, LOCAL_ARCHIVE), 'x');
+    const real = fs.promises.open.bind(fs.promises);
+    let closed = false;
+    jest.spyOn(fs.promises, 'open').mockImplementation((async (...args: unknown[]) => {
+      const handle = await (real as (...a: unknown[]) => Promise<fs.promises.FileHandle>)(...args);
+      handle.stat = (async () => {
+        throw Object.assign(new Error('EIO'), { code: 'EIO' });
+      }) as never;
+      const realClose = handle.close.bind(handle);
+      handle.close = (async () => {
+        closed = true;
+        return realClose();
+      }) as never;
+      return handle;
+    }) as never);
+    await expect(openBackup(dir, LOCAL_ARCHIVE)).rejects.toMatchObject({ code: 'EIO' });
+    expect(closed).toBe(true);
+    jest.restoreAllMocks();
+  });
+});
+
+describe('sweepBackupDir() (#2405)', () => {
+  let backups: DisposableTempDir;
+  let dir: string;
+  const logger = {
+    info: jest.fn(),
+    warn: jest.fn(),
+    error: jest.fn(),
+    debug: jest.fn(),
+  };
+
+  beforeEach(() => {
+    backups = disposableTempDir('cornerstone-xfer-sweep-');
+    dir = backups.path;
+    jest.clearAllMocks();
+  });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+    backups[Symbol.dispose]();
+  });
+
+  it('removes partial files and upload temp directories, and keeps archives and other files', async () => {
+    writeFileSync(join(dir, LOCAL_ARCHIVE), 'keep');
+    writeFileSync(join(dir, UPLOAD_ARCHIVE), 'keep');
+    writeFileSync(join(dir, 'notes.txt'), 'keep');
+    writeFileSync(join(dir, '.cornerstone-backup-2026-03-22T020000Z.partial'), 'half');
+    writeFileSync(join(dir, '.cornerstone-backup-2026-03-23T020000Z.partial'), 'half');
+    mkdirSync(join(dir, '.cornerstone-upload-aaaa/nested'), { recursive: true });
+    writeFileSync(join(dir, '.cornerstone-upload-aaaa/archive.tar.gz'), 'half');
+    writeFileSync(join(dir, '.cornerstone-upload-aaaa/nested/x'), 'half');
+    mkdirSync(join(dir, '.cornerstone-upload-bbbb'));
+
+    await sweepBackupDir(dir, logger as unknown as FastifyBaseLogger);
+
+    expect(readdirSync(dir).sort()).toEqual([LOCAL_ARCHIVE, UPLOAD_ARCHIVE, 'notes.txt'].sort());
+    expect(logger.warn).not.toHaveBeenCalled();
+    expect(logger.info).toHaveBeenCalled();
+    // Log lines carry no path of the directory
+    expect(JSON.stringify(logger.info.mock.calls)).not.toContain(dir);
+  });
+
+  it('does nothing and stays quiet when the directory does not exist', async () => {
+    await sweepBackupDir(join(dir, 'missing'), logger as unknown as FastifyBaseLogger);
+    expect(logger.warn).not.toHaveBeenCalled();
+    expect(logger.info).not.toHaveBeenCalled();
+  });
+
+  it('logs and does not throw when the directory cannot be read', async () => {
+    writeFileSync(join(dir, 'a-file'), 'x');
+    await expect(
+      sweepBackupDir(join(dir, 'a-file'), logger as unknown as FastifyBaseLogger),
+    ).resolves.toBeUndefined();
+    expect(logger.warn).toHaveBeenCalledTimes(1);
+  });
+
+  it('logs and carries on when a leftover cannot be removed', async () => {
+    writeFileSync(join(dir, '.cornerstone-backup-2026-03-22T020000Z.partial'), 'half');
+    writeFileSync(join(dir, '.cornerstone-backup-2026-03-23T020000Z.partial'), 'half');
+    const real = fs.promises.rm.bind(fs.promises);
+    let first = true;
+    jest.spyOn(fs.promises, 'rm').mockImplementation((async (...args: unknown[]) => {
+      if (first) {
+        first = false;
+        throw Object.assign(new Error('EBUSY'), { code: 'EBUSY' });
+      }
+      return (real as (...a: unknown[]) => Promise<void>)(...args);
+    }) as never);
+
+    await expect(
+      sweepBackupDir(dir, logger as unknown as FastifyBaseLogger),
+    ).resolves.toBeUndefined();
+
+    expect(logger.warn).toHaveBeenCalledTimes(1);
+    expect(readdirSync(dir)).toHaveLength(1);
+  });
+});
+
+describe('restoring uploaded and local backups (#2405)', () => {
+  let appData: DisposableTempDir;
+  let backups: DisposableTempDir;
+  let env: Env;
+  let exitSpy: jest.SpiedFunction<typeof process.exit>;
+
+  beforeEach(() => {
+    appData = disposableTempDir('cornerstone-xfer-restore-data-');
+    backups = disposableTempDir('cornerstone-xfer-restore-backups-');
+    env = makeEnv(appData, backups);
+    exitSpy = jest.spyOn(process, 'exit').mockImplementation((() => undefined) as never);
+    jest.spyOn(console, 'warn').mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+    stopScheduler();
+    appData[Symbol.dispose]();
+    backups[Symbol.dispose]();
+  });
+
+  function place(name: string, bytes: Buffer): void {
+    mkdirSync(env.backupDir, { recursive: true });
+    writeFileSync(join(env.backupDir, name), bytes);
+  }
+
+  async function restore(name: string): Promise<unknown> {
+    const live = seedLive(env, ['live']);
+    using _db = live;
+    await beginRestore(env.config, name);
+    return executeRestore(drizzle(live), env.config, name, makeLogger().asFastify).catch(
+      (e: unknown) => e,
+    );
+  }
+
+  function restored<T>(sql: string): T[] {
+    const db = new BetterSqlite3(env.dbPath, { readonly: true });
+    try {
+      return db.prepare(sql).all() as T[];
+    } finally {
+      db.close();
+    }
+  }
+
+  it('an uploaded backup comes back without sessions, API tokens and calendar tokens', async () => {
+    place(UPLOAD_ARCHIVE, backupArchive());
+
+    const failure = await restore(UPLOAD_ARCHIVE);
+
+    expect(failure).toBeUndefined();
+    expect(exitSpy).toHaveBeenCalledWith(0);
+    expect(restored('SELECT * FROM sessions')).toEqual([]);
+    expect(restored('SELECT * FROM api_tokens')).toEqual([]);
+    expect(restored('SELECT dav_token FROM users')).toEqual([{ dav_token: null }]);
+    // Users and passwords of the backup apply
+    expect(restored('SELECT id FROM users')).toEqual([{ id: 'u1' }]);
+    expect(restored('SELECT id FROM photos')).toEqual([{ id: PHOTO_ID }]);
+  });
+
+  it('a local backup comes back without sessions but keeps API tokens and calendar tokens', async () => {
+    place(LOCAL_ARCHIVE, backupArchive());
+
+    const failure = await restore(LOCAL_ARCHIVE);
+
+    expect(failure).toBeUndefined();
+    expect(exitSpy).toHaveBeenCalledWith(0);
+    expect(restored('SELECT * FROM sessions')).toEqual([]);
+    expect(restored('SELECT id FROM api_tokens')).toEqual([{ id: 't1' }]);
+    expect(restored('SELECT dav_token FROM users')).toEqual([{ dav_token: 'dav-secret' }]);
+  });
+
+  it('removes sessions from an old local archive that still holds them', async () => {
+    const database = migratedDatabase((db) =>
+      db
+        .prepare(
+          `INSERT INTO sessions (id, user_id, expires_at, created_at) VALUES ('old-session', 'u1', '2099-01-01', '2026-01-01')`,
+        )
+        .run(),
+    );
+    place(LOCAL_ARCHIVE, backupArchive({ database }));
+    expect(await restore(LOCAL_ARCHIVE)).toBeUndefined();
+    expect(restored('SELECT * FROM sessions')).toEqual([]);
+  });
+
+  it('refuses an uploaded backup with a crafted trigger or view, and keeps the data', async () => {
+    const database = migratedDatabase((db) =>
+      db.exec(
+        `CREATE TRIGGER evil AFTER INSERT ON users BEGIN DELETE FROM users; END;
+         CREATE VIEW evil_view AS SELECT * FROM users;`,
+      ),
+    );
+    place(UPLOAD_ARCHIVE, backupArchive({ database }));
+    const live = seedLive(env, ['live']);
+    using _db = live;
+    const before = snapshotTree(env.dataDir);
+    await beginRestore(env.config, UPLOAD_ARCHIVE);
+
+    const failure = await executeRestore(
+      drizzle(live),
+      env.config,
+      UPLOAD_ARCHIVE,
+      makeLogger().asFastify,
+    ).catch((e: unknown) => e);
+
+    expect(failure).toMatchObject({
+      code: 'RESTORE_FAILED',
+      message: 'Backup database failed the integrity check',
+    });
+    expect(exitSpy).not.toHaveBeenCalled();
+    expect(snapshotTree(env.dataDir)).toEqual(before);
+  });
+
+  it('an uploaded backup with a forged index entry comes back with a consistent index', async () => {
+    place(UPLOAD_ARCHIVE, backupArchive({ database: forgedIndexDatabase() }));
+
+    expect(await restore(UPLOAD_ARCHIVE)).toBeUndefined();
+
+    expect(exitSpy).toHaveBeenCalledWith(0);
+    expect(
+      restored(
+        `SELECT id FROM users INDEXED BY idx_users_oidc_lookup WHERE oidc_subject = 'sub-a'`,
+      ),
+    ).toEqual(restored(`SELECT id FROM users NOT INDEXED WHERE oidc_subject = 'sub-a'`));
+    expect(restored('PRAGMA integrity_check')).toEqual([{ integrity_check: 'ok' }]);
+  });
+
+  it('refuses an uploaded backup whose photo rows are not safe, and keeps the data', async () => {
+    const database = migratedDatabase((db) =>
+      db.prepare('UPDATE photos SET id = ?').run('../../x'),
+    );
+    place(UPLOAD_ARCHIVE, backupArchive({ database }));
+    const live = seedLive(env, ['live']);
+    using _db = live;
+    const before = snapshotTree(env.dataDir);
+    await beginRestore(env.config, UPLOAD_ARCHIVE);
+
+    const failure = await executeRestore(
+      drizzle(live),
+      env.config,
+      UPLOAD_ARCHIVE,
+      makeLogger().asFastify,
+    ).catch((e: unknown) => e);
+
+    expect(failure).toMatchObject({
+      code: 'RESTORE_FAILED',
+      message: 'Backup database failed the integrity check',
+    });
+    expect(exitSpy).not.toHaveBeenCalled();
+    expect(snapshotTree(env.dataDir)).toEqual(before);
+    // The lock is free again
+    await expect(createBackup(drizzle(live), env.config)).resolves.toMatchObject({
+      source: 'local',
+    });
+  });
+
+  it('a v1 upload without a manifest restores its newest snapshot', async () => {
+    const body = gzip(
+      tarBytes([
+        { name: 'data/', type: '5' },
+        {
+          name: 'data/cornerstone-backup-2026-01-01T000000Z.db',
+          data: migratedDatabase((db) => db.exec(`UPDATE users SET display_name = 'Older'`)),
+        },
+        {
+          name: 'data/cornerstone-backup-2026-02-01T000000Z.db',
+          data: migratedDatabase((db) => db.exec(`UPDATE users SET display_name = 'Newer'`)),
+        },
+      ]),
+    );
+    place(UPLOAD_ARCHIVE, body);
+    expect(await restore(UPLOAD_ARCHIVE)).toBeUndefined();
+    expect(restored('SELECT display_name FROM users')).toEqual([{ display_name: 'Newer' }]);
+  });
+
+  it('does not accept a bare cornerstone.db in an uploaded archive', async () => {
+    const body = gzip(
+      tarBytes([
+        { name: 'data/', type: '5' },
+        { name: 'data/cornerstone.db', data: migratedDatabase() },
+      ]),
+    );
+    place(UPLOAD_ARCHIVE, body);
+    expect(await restore(UPLOAD_ARCHIVE)).toMatchObject({
+      code: 'RESTORE_FAILED',
+      message: 'Backup archive contains no database',
+    });
+    expect(exitSpy).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['a symbolic link', { name: 'data/link', type: '2', linkname: '/etc/passwd' }],
+    ['a hard link', { name: 'data/link', type: '1', linkname: `data/${SNAPSHOT_NAME}` }],
+    ['a FIFO', { name: 'data/fifo', type: '6' }],
+    ['a device', { name: 'data/tty', type: '3' }],
+    ['a sparse file', { name: 'data/sparse', type: 'S', data: Buffer.alloc(512) }],
+    ['an unknown entry type', { name: 'data/odd', type: 'Z', data: 'x' }],
+    ['a backslash name', { name: 'data\\x', data: 'x' }],
+  ])('refuses an archive with %s in preflight and keeps the data', async (_label, entry) => {
+    place(LOCAL_ARCHIVE, gzip(tarBytes([...backupEntriesFor(), entry])));
+    const live = seedLive(env, ['live']);
+    using _db = live;
+    const before = snapshotTree(env.dataDir);
+    await beginRestore(env.config, LOCAL_ARCHIVE);
+
+    const failure = await executeRestore(
+      drizzle(live),
+      env.config,
+      LOCAL_ARCHIVE,
+      makeLogger().asFastify,
+    ).catch((e: unknown) => e);
+
+    expect(failure).toMatchObject({
+      code: 'RESTORE_FAILED',
+      message: 'Backup archive could not be extracted',
+    });
+    expect(exitSpy).not.toHaveBeenCalled();
+    expect(snapshotTree(env.dataDir)).toEqual(before);
+  });
+
+  function backupEntriesFor() {
+    return [
+      { name: 'data/', type: '5' },
+      { name: `data/${SNAPSHOT_NAME}`, data: migratedDatabase() },
+    ];
+  }
+});
+
+function zlibGunzip(buf: Buffer): Buffer {
+  return gunzipSync(buf);
 }

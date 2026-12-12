@@ -22,7 +22,8 @@ import { test, expect } from '@playwright/test';
 import { LoginPage } from '../../pages/LoginPage.js';
 import { UserManagementPage } from '../../pages/UserManagementPage.js';
 import { createLocalUserViaApi } from '../../fixtures/apiHelpers.js';
-import { TEST_MEMBER, ROUTES, API } from '../../fixtures/testData.js';
+import { TEST_MEMBER, ROUTES, API, loginUrlFor } from '../../fixtures/testData.js';
+import { routeUrl } from '../../../shared/src/routes/index.js';
 
 // Serial mode: beforeAll seeds the local account that gets linked on first SSO
 // login (test 3); tests 4 and 5 verify the linked account's state.
@@ -85,7 +86,7 @@ test.describe('OIDC SSO Flow', () => {
     await loginPage.goto();
     await expect(loginPage.ssoButton).toBeVisible();
 
-    // When: User clicks "Login with SSO"
+    // When: User clicks "Sign in with single sign-on"
     await loginPage.clickSSO();
 
     // Then: Browser should be redirected through the OIDC flow
@@ -104,7 +105,7 @@ test.describe('OIDC SSO Flow', () => {
     // OIDC identity (oidcSubject is set; authProvider stays 'local')
     await loginPage.clickSSO();
 
-    // Then: User should be redirected to dashboard (session created)
+    // Then: User should be redirected to Home (session created)
     await expect(page).toHaveURL(ROUTES.home, { timeout: 15000 });
 
     // And: /api/auth/me should return authenticated user
@@ -114,6 +115,32 @@ test.describe('OIDC SSO Flow', () => {
     const me = await meResponse.json();
     expect(me.user).not.toBeNull();
     expect(me.user.email).toBe(TEST_MEMBER.email);
+  });
+
+  test('E7: a signed-out deep link goes through SSO and lands on the requested page (#2204)', async ({
+    page,
+  }) => {
+    const loginPage = new LoginPage(page);
+    const target = `${routeUrl('diary')}?q=oidc-next`;
+
+    // Given: a signed-out visit to a protected page remembers it on the sign-in page
+    await page.goto(target);
+    await expect(page).toHaveURL(loginUrlFor(target));
+    await expect(loginPage.ssoButton).toBeVisible();
+
+    // When: the user starts SSO, the app passes the deep link as the redirect
+    const loginRequest = page.waitForRequest((req) => {
+      const url = new URL(req.url());
+      return url.pathname === '/api/auth/oidc/login' && url.searchParams.get('redirect') === target;
+    });
+    await loginPage.clickSSO();
+    await loginRequest;
+
+    // Then: after the mock IdP completes, the user lands on the deep link, not Home
+    await expect(page).toHaveURL(new RegExp(`${routeUrl('diary')}\\?q=oidc-next$`), {
+      timeout: 15000,
+    });
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Site diary');
   });
 
   test('Local password login still works after SSO linking and resolves the same account', async ({
@@ -208,7 +235,7 @@ test.describe('OIDC SSO Flow', () => {
     // Status and Auth Provider are located by header text, not position
     await expect(await userManagementPage.getStatusCell(TEST_MEMBER.email)).toHaveText('Active');
     await expect(await userManagementPage.getAuthProviderCell(TEST_MEMBER.email)).toHaveText(
-      'Local + OIDC',
+      'Password and single sign-on',
     );
 
     await adminContext.close();

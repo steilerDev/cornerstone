@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach } from '@jest/globals';
+import { describe, it, expect, beforeEach, afterEach, jest } from '@jest/globals';
 import Database from 'better-sqlite3';
 import { drizzle } from 'drizzle-orm/better-sqlite3';
 import type { BetterSQLite3Database } from 'drizzle-orm/better-sqlite3';
@@ -6,7 +6,37 @@ import { eq } from 'drizzle-orm';
 import { runMigrations } from '../db/migrate.js';
 import * as schema from '../db/schema.js';
 import * as invoiceService from './invoiceService.js';
+import type { InvoiceDetail } from '@cornerstone/shared';
 import { NotFoundError, ValidationError } from '../errors/AppError.js';
+
+// Only Date is faked: timers, microtasks and nextTick stay real so async hooks (app.close) still run.
+const DO_NOT_FAKE_TIMERS: Array<
+  | 'setTimeout'
+  | 'clearTimeout'
+  | 'setInterval'
+  | 'clearInterval'
+  | 'setImmediate'
+  | 'clearImmediate'
+  | 'nextTick'
+  | 'queueMicrotask'
+  | 'performance'
+  | 'hrtime'
+> = [
+  'setTimeout',
+  'clearTimeout',
+  'setInterval',
+  'clearInterval',
+  'setImmediate',
+  'clearImmediate',
+  'nextTick',
+  'queueMicrotask',
+  'performance',
+  'hrtime',
+];
+
+afterEach(() => {
+  jest.useRealTimers();
+});
 
 describe('Invoice Service', () => {
   let sqlite: Database.Database;
@@ -748,7 +778,11 @@ describe('Invoice Service', () => {
 
       const before = invoiceService.listInvoices(db, vendorId)[0]!.updatedAt;
 
-      await new Promise((resolve) => setTimeout(resolve, 2));
+      // Deterministic clock: ms-precision ISO timestamps can collide on a fast runner, so jump the
+
+      // system time forward instead of sleeping (restored by the file-level afterEach).
+
+      jest.useFakeTimers({ now: Date.now() + 60_000, doNotFake: DO_NOT_FAKE_TIMERS });
 
       const result = invoiceService.updateInvoice(db, vendorId, invoiceId, { amount: 750 });
 
@@ -1131,6 +1165,103 @@ describe('Invoice Service', () => {
     });
   });
 
+  // ─── listAllInvoices() q search (#2197) ─────────────────────────────────────
+
+  describe('listAllInvoices() q search (#2197)', () => {
+    it('D-21: finds an invoice by company name, case-insensitively, even when the number differs', () => {
+      const drywall = createTestVendor('Sample Drywall Ltd');
+      const roofing = createTestVendor('Test Roofing Co');
+      insertRawInvoice(drywall, { invoiceNumber: 'INV-TEST-0001' });
+      insertRawInvoice(roofing, { invoiceNumber: 'INV-TEST-0002' });
+
+      const result = invoiceService.listAllInvoices(db, { q: 'drywall' });
+
+      expect(result.invoices.map((i) => i.invoiceNumber)).toEqual(['INV-TEST-0001']);
+    });
+
+    it('still finds an invoice by number', () => {
+      const drywall = createTestVendor('Sample Drywall Ltd');
+      const roofing = createTestVendor('Test Roofing Co');
+      insertRawInvoice(drywall, { invoiceNumber: 'INV-TEST-0001' });
+      insertRawInvoice(roofing, { invoiceNumber: 'INV-TEST-0002' });
+
+      const result = invoiceService.listAllInvoices(db, { q: 'test-0001' });
+
+      expect(result.invoices.map((i) => i.invoiceNumber)).toEqual(['INV-TEST-0001']);
+    });
+
+    it('finds an invoice with a null number by company name', () => {
+      const drywall = createTestVendor('Sample Drywall Ltd');
+      const id = insertRawInvoice(drywall, { invoiceNumber: null });
+
+      const result = invoiceService.listAllInvoices(db, { q: 'Drywall' });
+
+      expect(result.invoices.map((i) => i.id)).toEqual([id]);
+    });
+
+    it('finds an invoice by its description (notes)', () => {
+      const vendor = createTestVendor('Test Roofing Co');
+      const id = insertRawInvoice(vendor, {
+        invoiceNumber: 'INV-TEST-0003',
+        notes: 'Scaffolding rental',
+      });
+      insertRawInvoice(vendor, { invoiceNumber: 'INV-TEST-0004', notes: 'Tiles' });
+
+      const result = invoiceService.listAllInvoices(db, { q: 'SCAFFOLD' });
+
+      expect(result.invoices.map((i) => i.id)).toEqual([id]);
+    });
+
+    it('returns no rows when the term matches neither number, company nor notes', () => {
+      const vendor = createTestVendor('Test Roofing Co');
+      insertRawInvoice(vendor, { invoiceNumber: 'INV-TEST-0001', notes: 'Tiles' });
+
+      const result = invoiceService.listAllInvoices(db, { q: 'zzz-no-match' });
+
+      expect(result.invoices).toHaveLength(0);
+      expect(result.pagination.totalItems).toBe(0);
+    });
+
+    it('keeps totalItems and filterMeta in agreement with the filtered set while summary stays global', () => {
+      const drywall = createTestVendor('Sample Drywall Ltd');
+      const roofing = createTestVendor('Test Roofing Co');
+      insertRawInvoice(drywall, { invoiceNumber: 'INV-TEST-0001', amount: 100 });
+      insertRawInvoice(drywall, { invoiceNumber: 'INV-TEST-0005', amount: 300 });
+      insertRawInvoice(roofing, { invoiceNumber: 'INV-TEST-0002', amount: 9000 });
+
+      const result = invoiceService.listAllInvoices(db, { q: 'drywall' });
+
+      expect(result.invoices).toHaveLength(2);
+      expect(result.pagination.totalItems).toBe(2);
+      expect(result.filterMeta.amount).toEqual({ min: 100, max: 300 });
+      expect(result.summary.pending.count).toBe(3);
+      expect(result.summary.pending.totalAmount).toBe(9400);
+    });
+
+    it('treats % as a literal and matches only values containing it', () => {
+      const vendor = createTestVendor('Test Roofing Co');
+      const id = insertRawInvoice(vendor, {
+        invoiceNumber: 'INV-TEST-0001',
+        notes: '50% deposit',
+      });
+      insertRawInvoice(vendor, { invoiceNumber: 'INV-TEST-0002', notes: 'Final' });
+
+      const result = invoiceService.listAllInvoices(db, { q: '%' });
+
+      expect(result.invoices.map((i) => i.id)).toEqual([id]);
+    });
+
+    it('treats a backslash as a literal without throwing', () => {
+      const vendor = createTestVendor('Test Roofing Co');
+      const id = insertRawInvoice(vendor, { invoiceNumber: 'INV-TEST-0001', notes: 'path\\to' });
+      insertRawInvoice(vendor, { invoiceNumber: 'INV-TEST-0002', notes: 'Final' });
+
+      const result = invoiceService.listAllInvoices(db, { q: '\\' });
+
+      expect(result.invoices.map((i) => i.id)).toEqual([id]);
+    });
+  });
+
   // ─── listAllInvoices() overdue aggregation (#1421) ──────────────────────────
 
   describe('listAllInvoices() overdue aggregation (#1421)', () => {
@@ -1419,7 +1550,7 @@ describe('Invoice Service', () => {
       expect(unfiltered.summary.openPayable).toEqual({ count: 1, totalAmount: 100 });
     });
 
-    it('list rows omit `openAmount` and keep `deposits: []` when openOnly is not requested (AC33 regression)', () => {
+    it('list rows always carry `openAmount` and `deposits`, with or without openOnly (P4.6)', () => {
       const vendorId = createTestVendor('Regression No OpenOnly Vendor');
       insertRawInvoice(vendorId, { status: 'pending', amount: 500 });
 
@@ -1427,7 +1558,7 @@ describe('Invoice Service', () => {
 
       expect(result.invoices).toHaveLength(1);
       expect(result.invoices[0]!.deposits).toEqual([]);
-      expect(result.invoices[0]!).not.toHaveProperty('openAmount');
+      expect(result.invoices[0]!.openAmount).toBe(500);
     });
   });
 
@@ -1491,6 +1622,294 @@ describe('Invoice Service', () => {
       const result = invoiceService.getInvoiceById(db, invoiceId);
 
       expect(result.createdBy).toBeNull();
+    });
+  });
+
+  // ─── listAllInvoices() filters at service level (#2239 whole-file coverage) ──
+
+  describe('listAllInvoices() filters', () => {
+    let seq = 0;
+
+    function addPayment(invoiceId: string, entryType: 'deposit' | 'refund', dueDate: string) {
+      const now = new Date().toISOString();
+      db.insert(schema.invoiceDeposits)
+        .values({
+          id: `flt-dep-${seq++}`,
+          invoiceId,
+          amount: 10,
+          dueDate,
+          status: 'pending',
+          entryType,
+          createdAt: now,
+          updatedAt: now,
+        })
+        .run();
+    }
+
+    function addLine(invoiceId: string, itemizedAmount: number) {
+      const now = new Date().toISOString();
+      const budgetId = `flt-wib-${seq++}`;
+      db.insert(schema.workItemBudgets)
+        .values({ id: budgetId, plannedAmount: 0, createdAt: now, updatedAt: now })
+        .run();
+      db.insert(schema.invoiceBudgetLines)
+        .values({
+          id: `flt-ibl-${seq++}`,
+          invoiceId,
+          workItemBudgetId: budgetId,
+          itemizedAmount,
+          createdAt: now,
+          updatedAt: now,
+        })
+        .run();
+    }
+
+    const ids = (q: Parameters<typeof invoiceService.listAllInvoices>[1]) =>
+      invoiceService
+        .listAllInvoices(db, q)
+        .invoices.map((i) => i.id)
+        .sort();
+
+    it('narrows by invoice date, due date and amount ranges', () => {
+      const v = createTestVendor('Range Vendor');
+      const a = insertRawInvoice(v, { amount: 100, date: '2026-01-01', dueDate: '2026-02-01' });
+      const b = insertRawInvoice(v, { amount: 500, date: '2026-03-01', dueDate: '2026-04-01' });
+      expect(ids({ dateFrom: '2026-02-01' })).toEqual([b]);
+      expect(ids({ dateTo: '2026-02-01' })).toEqual([a]);
+      expect(ids({ dueDateFrom: '2026-03-01' })).toEqual([b]);
+      expect(ids({ dueDateTo: '2026-03-01' })).toEqual([a]);
+      expect(ids({ amountMin: 200 })).toEqual([b]);
+      expect(ids({ amountMax: 200 })).toEqual([a]);
+    });
+
+    it('notYetSplit keeps only records with an unsplit remainder, and the row says so', () => {
+      const v = createTestVendor('Split Filter Vendor');
+      const unsplit = insertRawInvoice(v, { amount: 1000 });
+      const split = insertRawInvoice(v, { amount: 1000 });
+      addLine(split, 600);
+      addLine(split, 400);
+      expect(ids({ notYetSplit: true })).toEqual([unsplit]);
+      const rows = invoiceService.listAllInvoices(db, {}).invoices;
+      expect(rows.find((r) => r.id === split)?.notYetSplit).toBe(false);
+      expect(rows.find((r) => r.id === unsplit)?.notYetSplit).toBe(true);
+    });
+
+    it('withoutDocument drops records that have a linked document', () => {
+      const v = createTestVendor('Doc Vendor');
+      const linked = insertRawInvoice(v, {});
+      const bare = insertRawInvoice(v, {});
+      db.insert(schema.documentLinks)
+        .values({
+          id: 'flt-link',
+          entityType: 'invoice',
+          entityId: linked,
+          paperlessDocumentId: 7,
+          createdAt: new Date().toISOString(),
+        })
+        .run();
+      expect(ids({ withoutDocument: true })).toEqual([bare]);
+    });
+
+    it('refundsDue keeps only records with a pending refund', () => {
+      const v = createTestVendor('Refund Filter Vendor');
+      const withRefund = insertRawInvoice(v, {});
+      const plain = insertRawInvoice(v, {});
+      addPayment(withRefund, 'refund', '2026-02-01');
+      addPayment(plain, 'deposit', '2026-02-01');
+      expect(ids({ refundsDue: true })).toEqual([withRefund]);
+    });
+
+    it('due keeps overdue pending invoices and records with a due progress payment, never refunds', () => {
+      const v = createTestVendor('Due Vendor');
+      const overdue = insertRawInvoice(v, { dueDate: '2000-01-01' });
+      const futureWithDue = insertRawInvoice(v, { dueDate: '2999-01-01' });
+      const refundOnly = insertRawInvoice(v, { dueDate: '2999-01-01' });
+      const far = insertRawInvoice(v, { dueDate: '2999-01-01' });
+      addPayment(futureWithDue, 'deposit', '2000-01-01');
+      addPayment(refundOnly, 'refund', '2000-01-01');
+      addPayment(far, 'deposit', '2999-01-01');
+      expect(ids({ due: true })).toEqual([overdue, futureWithDue].sort());
+    });
+
+    it('ids narrows to the named records and rejects more than 100', () => {
+      const v = createTestVendor('Ids Vendor');
+      const a = insertRawInvoice(v, {});
+      insertRawInvoice(v, {});
+      expect(ids({ ids: ` ${a} , ,` })).toEqual([a]);
+      const many = Array.from({ length: 101 }, (_, i) => `id-${i}`).join(',');
+      expect(() => invoiceService.listAllInvoices(db, { ids: many })).toThrow(ValidationError);
+    });
+
+    it('resolves each creator once per list and shows null for records without one', () => {
+      const v = createTestVendor('Creator Vendor');
+      const user = createTestUser('creator@test.com', 'Creator Person');
+      insertRawInvoice(v, { createdBy: user });
+      insertRawInvoice(v, { createdBy: user });
+      insertRawInvoice(v, { createdBy: null });
+      const rows = invoiceService.listAllInvoices(db, {}).invoices;
+      expect(rows.filter((r) => r.createdBy?.id === user)).toHaveLength(2);
+      expect(rows.filter((r) => r.createdBy === null)).toHaveLength(1);
+    });
+  });
+
+  // ─── toRecordMoney() / getInvoiceDetail() (#2239) ──────────────────────────
+
+  describe('toRecordMoney() and getInvoiceDetail() (#2239)', () => {
+    type Payment = { amount: number; status: 'pending' | 'paid' | 'claimed'; type?: string };
+
+    function addPayments(invoiceId: string, payments: Payment[]): void {
+      for (const p of payments) {
+        const ts = new Date(Date.now() + timestampOffset++).toISOString();
+        db.insert(schema.invoiceDeposits)
+          .values({
+            id: `pay-${Math.random().toString(36).substring(2)}`,
+            invoiceId,
+            amount: p.amount,
+            dueDate: '2026-02-01',
+            paidDate: p.status === 'pending' ? null : '2026-01-20',
+            claimedDate: p.status === 'claimed' ? '2026-01-25' : null,
+            description: null,
+            status: p.status,
+            entryType: (p.type ?? 'deposit') as 'deposit' | 'refund',
+            createdBy: null,
+            createdAt: ts,
+            updatedAt: ts,
+          })
+          .run();
+      }
+    }
+
+    function insertRecord(
+      vendorId: string,
+      amount: number,
+      status: 'pending' | 'paid' | 'claimed' | 'quotation',
+    ): string {
+      return insertRawInvoice(vendorId, { amount, status: status as 'pending' });
+    }
+
+    function rowsFor(invoiceId: string): Parameters<typeof invoiceService.toRecordMoney>[0] {
+      return sqlite
+        .prepare(
+          `SELECT i.id AS invoice_id, i.amount AS invoice_amount, i.status AS invoice_status,
+                  d.id AS deposit_id, d.amount AS deposit_amount, d.status AS deposit_status,
+                  d.entry_type AS deposit_entry_type
+           FROM invoices i LEFT JOIN invoice_deposits d ON d.invoice_id = i.id WHERE i.id = ?`,
+        )
+        .all(invoiceId) as Parameters<typeof invoiceService.toRecordMoney>[0];
+    }
+
+    function figures(
+      r: Pick<InvoiceDetail, 'paid' | 'openAmount' | 'remainingOnOffer' | 'notYetSplit'>,
+    ) {
+      return {
+        paid: r.paid,
+        openAmount: r.openAmount,
+        remainingOnOffer: r.remainingOnOffer,
+        notYetSplit: r.notYetSplit,
+      };
+    }
+
+    it('S1: a pending invoice with a paid 200 and a pending 300 payment owes 1,034.56 and has paid 200', () => {
+      const vendorId = createTestVendor('Money Vendor');
+      const id = insertRecord(vendorId, 1234.56, 'pending');
+      addPayments(id, [
+        { amount: 200, status: 'paid' },
+        { amount: 300, status: 'pending' },
+      ]);
+
+      const money = invoiceService.toRecordMoney(rowsFor(id), id, 'pending', false);
+
+      expect(money).toEqual({
+        paid: 200,
+        openAmount: 1034.56,
+        remainingOnOffer: null,
+        notYetSplit: false,
+      });
+    });
+
+    it('S1: an offer reports Remaining on offer = amount minus its non-refund payments, never below 0', () => {
+      const vendorId = createTestVendor('Offer Vendor');
+      const id = insertRecord(vendorId, 1000, 'quotation');
+      addPayments(id, [{ amount: 250, status: 'paid' }]);
+      expect(invoiceService.toRecordMoney(rowsFor(id), id, 'quotation', true)).toMatchObject({
+        remainingOnOffer: 750,
+        notYetSplit: true,
+      });
+
+      const over = insertRecord(vendorId, 100, 'quotation');
+      addPayments(over, [{ amount: 150, status: 'paid' }]);
+      expect(invoiceService.toRecordMoney(rowsFor(over), over, 'quotation', false)).toMatchObject({
+        remainingOnOffer: 0,
+      });
+    });
+
+    it('S1: a paid refund nets Paid', () => {
+      const vendorId = createTestVendor('Refund Money Vendor');
+      const id = insertRecord(vendorId, 1000, 'pending');
+      addPayments(id, [
+        { amount: 400, status: 'paid' },
+        { amount: 100, status: 'paid', type: 'refund' },
+      ]);
+
+      expect(invoiceService.toRecordMoney(rowsFor(id), id, 'pending', false).paid).toBe(300);
+    });
+
+    it('S1: a paid invoice has nothing open', () => {
+      const vendorId = createTestVendor('Paid Money Vendor');
+      const id = insertRecord(vendorId, 500, 'paid');
+
+      expect(invoiceService.toRecordMoney(rowsFor(id), id, 'paid', false).openAmount).toBe(0);
+    });
+
+    it('S1: with no rows the open amount falls back to 0', () => {
+      expect(invoiceService.toRecordMoney([], 'ghost', 'pending', false).openAmount).toBe(0);
+    });
+
+    it('S2/S3: the detail equals the matching list row on the four figures, for each status', () => {
+      const vendorId = createTestVendor('Detail Vendor');
+      const records = [
+        insertRecord(vendorId, 1234.56, 'pending'),
+        insertRecord(vendorId, 800, 'paid'),
+        insertRecord(vendorId, 600, 'claimed'),
+        insertRecord(vendorId, 1000, 'quotation'),
+      ];
+      const [pendingId, paidId, claimedId, offerId] = records;
+      expect(pendingId).toBeDefined();
+      expect(paidId).toBeDefined();
+      expect(claimedId).toBeDefined();
+      expect(offerId).toBeDefined();
+      if (!pendingId || !offerId) throw new Error('fixture records missing');
+      addPayments(pendingId, [
+        { amount: 200, status: 'paid' },
+        { amount: 300, status: 'pending' },
+      ]);
+      addPayments(offerId, [{ amount: 250, status: 'paid' }]);
+
+      for (const id of records) {
+        const detail = invoiceService.getInvoiceDetail(db, id);
+        const row = invoiceService
+          .listAllInvoices(db, { ids: id, pageSize: 100 })
+          .invoices.find((r) => r.id === id);
+        if (!row) throw new Error(`list row missing for ${id}`);
+        expect(figures(detail)).toEqual(figures(row));
+        expect(detail.id).toBe(id);
+        expect(detail.vendorName).toBe('Detail Vendor');
+      }
+      const offer = invoiceService.getInvoiceDetail(db, offerId);
+      expect(offer.remainingOnOffer).toBe(750);
+      // the list row and the detail are not trivially equal: the figures are non-zero
+      expect(invoiceService.getInvoiceDetail(db, pendingId).paid).toBe(200);
+    });
+
+    it('S3: the detail flags a record that is not yet split into cost lines', () => {
+      const vendorId = createTestVendor('Split Vendor');
+      const id = insertRecord(vendorId, 1000, 'pending');
+      expect(invoiceService.getInvoiceDetail(db, id).notYetSplit).toBe(true);
+    });
+
+    it('S3: an unknown id throws NotFoundError', () => {
+      expect(() => invoiceService.getInvoiceDetail(db, 'missing')).toThrow(NotFoundError);
+      expect(() => invoiceService.getInvoiceDetail(db, 'missing')).toThrow('Invoice not found');
     });
   });
 
@@ -1671,7 +2090,7 @@ describe('Invoice Service', () => {
       return id;
     }
 
-    it('list response has deposits: [] (deposits are never embedded on list rows)', () => {
+    it('list response carries the full deposits list on every row (P4.6)', () => {
       const vendorId = createTestVendor('List Deposit Vendor');
       const invoiceId = insertRawInvoice(vendorId, { amount: 800 });
       insertRawDeposit(invoiceId, 200, 'paid');
@@ -1681,7 +2100,8 @@ describe('Invoice Service', () => {
 
       const listed = result.invoices.find((inv) => inv.id === invoiceId);
       expect(listed).toBeDefined();
-      expect(listed!.deposits).toHaveLength(0);
+      expect(listed!.deposits).toHaveLength(2);
+      expect(listed!.deposits.map((d) => d.status).sort()).toEqual(['claimed', 'paid']);
     });
 
     // Story #1876: previously finalPaymentAmount on list rows was hardcoded to
@@ -2082,7 +2502,7 @@ describe('Invoice Service', () => {
       ).toBe('ItemizedSumExceedsInvoiceError');
     });
 
-    it('scenario 7: net-of-refund deposit rule — 600 ok, 499.99 rejected with shortfall details', () => {
+    it('scenario 7: lowering the amount below net deposits succeeds and leaves deposits untouched (#2188)', () => {
       const vendorId = createTestVendor('Net Vendor');
       const invoiceId = insertRawInvoice(vendorId, { amount: 1000 });
       insertEntry(invoiceId, 'deposit', 700);
@@ -2091,22 +2511,19 @@ describe('Invoice Service', () => {
       expect(invoiceService.updateInvoice(db, vendorId, invoiceId, { amount: 600 }).amount).toBe(
         600,
       );
-
-      const err = caught(() =>
-        invoiceService.updateInvoice(db, vendorId, invoiceId, { amount: 499.99 }),
-      );
-      expect(err.name).toBe('DepositsExceedInvoiceTotalError');
-      expect(err.details).toEqual({
-        invoiceTotal: 499.99,
-        depositTotal: 700,
-        refundTotal: 200,
-        netDeposits: 500,
-        shortfall: 0.01,
-      });
-      expect(invoiceService.getInvoiceById(db, invoiceId).amount).toBe(600);
+      // 499.99 is below net deposits (500) — no longer blocked
+      const lowered = invoiceService.updateInvoice(db, vendorId, invoiceId, { amount: 499.99 });
+      expect(lowered.amount).toBe(499.99);
+      expect(invoiceService.getInvoiceById(db, invoiceId).amount).toBe(499.99);
+      const rows = db
+        .select()
+        .from(schema.invoiceDeposits)
+        .where(eq(schema.invoiceDeposits.invoiceId, invoiceId))
+        .all();
+      expect(rows.map((r) => r.amount).sort((x, y) => x - y)).toEqual([200, 700]);
     });
 
-    it('scenario 8: when both itemized and deposit rules are violated the itemized error wins', () => {
+    it('scenario 8: the itemized rule still applies when deposits exist alongside it', () => {
       const vendorId = createTestVendor('Both Vendor');
       const invoiceId = insertRawInvoice(vendorId, { amount: 1000 });
       insertItemizedLine(invoiceId, 800);
@@ -2161,6 +2578,75 @@ describe('Invoice Service', () => {
         invoiceService.updateInvoice(db, vendorId, invoiceId, { dueDate: '2026-02-30' }),
       ).toThrow(ValidationError);
       expect(invoiceService.getInvoiceById(db, invoiceId).date).toBe('2026-01-01');
+    });
+  });
+
+  // ─── updateInvoice(): system event (#2223) ─────────────────────────────────
+
+  describe('updateInvoice() system event', () => {
+    function events() {
+      return db.select().from(schema.diaryEntries).all();
+    }
+
+    it('writes a v1 status event with the number, the amount after the update and the actor', () => {
+      const userId = createTestUser('actor@example.test', 'Actor');
+      const vendorId = createTestVendor('Company A');
+      const invoiceId = insertRawInvoice(vendorId, { invoiceNumber: 'INV-T-001', amount: 1000 });
+
+      invoiceService.updateInvoice(
+        db,
+        vendorId,
+        invoiceId,
+        { status: 'paid', amount: 1200 },
+        { userId, undoable: true },
+      );
+
+      const [event] = events();
+      expect(events()).toHaveLength(1);
+      expect(event!.entryType).toBe('invoice_status');
+      expect(event!.sourceEntityType).toBe('invoice');
+      expect(event!.sourceEntityId).toBe(invoiceId);
+      expect(event!.createdBy).toBe(userId);
+      expect(event!.title).toBeNull();
+      expect(event!.body).toBe('');
+      expect(JSON.parse(event!.metadata!)).toEqual({
+        v: 1,
+        event: 'status_changed',
+        from: 'pending',
+        to: 'paid',
+        subjectLabel: 'INV-T-001',
+        amount: 1200,
+      });
+    });
+
+    it('uses the stored amount when the update does not change it', () => {
+      const vendorId = createTestVendor('Company A');
+      const invoiceId = insertRawInvoice(vendorId, { invoiceNumber: 'INV-T-002', amount: 750 });
+
+      invoiceService.updateInvoice(db, vendorId, invoiceId, { status: 'claimed' });
+
+      const meta = JSON.parse(events()[0]!.metadata!) as { amount: number };
+      expect(meta.amount).toBe(750);
+      expect(events()[0]!.createdBy).toBeNull();
+    });
+
+    it('stores no label for an invoice without a number (no "N/A")', () => {
+      const vendorId = createTestVendor('Company A');
+      const invoiceId = insertRawInvoice(vendorId, { invoiceNumber: null });
+
+      invoiceService.updateInvoice(db, vendorId, invoiceId, { status: 'paid' });
+
+      expect(JSON.parse(events()[0]!.metadata!)).toMatchObject({ subjectLabel: null });
+    });
+
+    it('writes nothing when the status does not change', () => {
+      const vendorId = createTestVendor('Company A');
+      const invoiceId = insertRawInvoice(vendorId, { invoiceNumber: 'INV-T-003' });
+
+      invoiceService.updateInvoice(db, vendorId, invoiceId, { notes: 'Changed' });
+      invoiceService.updateInvoice(db, vendorId, invoiceId, { status: 'pending' });
+
+      expect(events()).toHaveLength(0);
     });
   });
 });

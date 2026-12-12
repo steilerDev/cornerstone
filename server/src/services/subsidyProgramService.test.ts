@@ -9,6 +9,35 @@ import * as subsidyProgramService from './subsidyProgramService.js';
 import { NotFoundError, ValidationError, SubsidyProgramInUseError } from '../errors/AppError.js';
 import type { CreateSubsidyProgramRequest, UpdateSubsidyProgramRequest } from '@cornerstone/shared';
 
+// Only Date is faked: timers, microtasks and nextTick stay real so async hooks (app.close) still run.
+const DO_NOT_FAKE_TIMERS: Array<
+  | 'setTimeout'
+  | 'clearTimeout'
+  | 'setInterval'
+  | 'clearInterval'
+  | 'setImmediate'
+  | 'clearImmediate'
+  | 'nextTick'
+  | 'queueMicrotask'
+  | 'performance'
+  | 'hrtime'
+> = [
+  'setTimeout',
+  'clearTimeout',
+  'setInterval',
+  'clearInterval',
+  'setImmediate',
+  'clearImmediate',
+  'nextTick',
+  'queueMicrotask',
+  'performance',
+  'hrtime',
+];
+
+afterEach(() => {
+  jest.useRealTimers();
+});
+
 describe('Subsidy Program Service', () => {
   let sqlite: Database.Database;
   let db: BetterSQLite3Database<typeof schema>;
@@ -963,8 +992,11 @@ describe('Subsidy Program Service', () => {
       const id = insertRawProgram({ name: 'Timestamp Test' });
       const before = subsidyProgramService.getSubsidyProgramById(db, id);
 
-      // Wait long enough for Date.now() to advance (ISO strings have millisecond resolution)
-      await new Promise((resolve) => setTimeout(resolve, 5));
+      // Deterministic clock: ms-precision ISO timestamps can collide on a fast runner, so jump the
+
+      // system time forward instead of sleeping (restored by the file-level afterEach).
+
+      jest.useFakeTimers({ now: Date.now() + 60_000, doNotFake: DO_NOT_FAKE_TIMERS });
 
       const data: UpdateSubsidyProgramRequest = { name: 'Updated Timestamp' };
       const result = subsidyProgramService.updateSubsidyProgram(db, id, data);
@@ -1330,6 +1362,189 @@ describe('Subsidy Program Service', () => {
         .prepare(`SELECT id FROM document_links WHERE id='dl-other-sp'`)
         .all() as { id: string }[];
       expect(otherLinks).toHaveLength(1);
+    });
+  });
+
+  describe('updateSubsidyProgram() system event (#2223)', () => {
+    function create() {
+      return subsidyProgramService.createSubsidyProgram(
+        db,
+        { name: 'Grant A', reductionType: 'percentage', reductionValue: 10 },
+        TEST_USER_ID,
+      );
+    }
+
+    function events() {
+      return db.select().from(schema.diaryEntries).all();
+    }
+
+    it('writes a v1 event with the grant name and the acting user for a status change', () => {
+      const program = create();
+
+      subsidyProgramService.updateSubsidyProgram(
+        db,
+        program.id,
+        { applicationStatus: 'approved' },
+        { userId: TEST_USER_ID, undoable: true },
+      );
+
+      const [event] = events();
+      expect(events()).toHaveLength(1);
+      expect(event!.entryType).toBe('subsidy_status');
+      expect(event!.sourceEntityType).toBe('subsidy_program');
+      expect(event!.sourceEntityId).toBe(program.id);
+      expect(event!.createdBy).toBe(TEST_USER_ID);
+      expect(event!.title).toBeNull();
+      expect(event!.body).toBe('');
+      expect(JSON.parse(event!.metadata!)).toEqual({
+        v: 1,
+        event: 'status_changed',
+        from: 'eligible',
+        to: 'approved',
+        subjectLabel: 'Grant A',
+      });
+    });
+
+    it('writes no creator when no context is passed (system)', () => {
+      const program = create();
+
+      subsidyProgramService.updateSubsidyProgram(db, program.id, { applicationStatus: 'applied' });
+
+      expect(events()[0]!.createdBy).toBeNull();
+    });
+
+    it('writes nothing when only other fields change', () => {
+      const program = create();
+
+      subsidyProgramService.updateSubsidyProgram(db, program.id, { name: 'Grant B' });
+
+      expect(events()).toHaveLength(0);
+    });
+  });
+  describe('defensive validation and includesNoCategoryItems (#2242)', () => {
+    const base: CreateSubsidyProgramRequest = {
+      name: 'Defensive',
+      reductionType: 'percentage',
+      reductionValue: 10,
+    };
+
+    it('create rejects a non-numeric maximumAmount that bypassed the route schema', () => {
+      expect(() =>
+        subsidyProgramService.createSubsidyProgram(
+          db,
+          { ...base, maximumAmount: '5' as unknown as number },
+          TEST_USER_ID,
+        ),
+      ).toThrow(ValidationError);
+    });
+
+    it('update rejects a non-numeric maximumAmount that bypassed the route schema', () => {
+      const id = insertRawProgram({ name: 'Existing' });
+      expect(() =>
+        subsidyProgramService.updateSubsidyProgram(db, id, {
+          maximumAmount: '5' as unknown as number,
+        }),
+      ).toThrow(ValidationError);
+    });
+
+    it('update sets and clears includesNoCategoryItems', () => {
+      const id = insertRawProgram({ name: 'Existing' });
+      const on = subsidyProgramService.updateSubsidyProgram(db, id, {
+        includesNoCategoryItems: true,
+      });
+      expect(on.includesNoCategoryItems).toBe(true);
+      const off = subsidyProgramService.updateSubsidyProgram(db, id, {
+        includesNoCategoryItems: false,
+      });
+      expect(off.includesNoCategoryItems).toBe(false);
+    });
+  });
+
+  describe('linkGrantItems() and create with items (#2242)', () => {
+    function seedItems(): void {
+      const now = new Date().toISOString();
+      db.insert(schema.workItems)
+        .values({
+          id: 'wi-1',
+          title: 'Task',
+          status: 'not_started',
+          createdAt: now,
+          updatedAt: now,
+        })
+        .run();
+      db.insert(schema.householdItems)
+        .values({ id: 'hi-1', name: 'Purchase', createdAt: now, updatedAt: now } as never)
+        .run();
+    }
+    const links = () => ({
+      work: db.select().from(schema.workItemSubsidies).all().length,
+      household: db.select().from(schema.householdItemSubsidies).all().length,
+    });
+
+    it('links tasks and purchases once, however often it is repeated', () => {
+      seedItems();
+      const id = insertRawProgram({ name: 'Grant' });
+      const items = [
+        { type: 'work_item', id: 'wi-1' },
+        { type: 'household_item', id: 'hi-1' },
+      ] as const;
+      subsidyProgramService.linkGrantItems(db, id, items);
+      subsidyProgramService.linkGrantItems(db, id, items);
+      expect(links()).toEqual({ work: 1, household: 1 });
+    });
+
+    it('throws NotFoundError for an unknown grant, task or purchase and links nothing', () => {
+      seedItems();
+      const id = insertRawProgram({ name: 'Grant' });
+      expect(() =>
+        subsidyProgramService.linkGrantItems(db, 'nope', [{ type: 'work_item', id: 'wi-1' }]),
+      ).toThrow(NotFoundError);
+      expect(() =>
+        subsidyProgramService.linkGrantItems(db, id, [
+          { type: 'household_item', id: 'hi-1' },
+          { type: 'work_item', id: 'nope' },
+        ]),
+      ).toThrow(NotFoundError);
+      expect(() =>
+        subsidyProgramService.linkGrantItems(db, id, [
+          { type: 'work_item', id: 'wi-1' },
+          { type: 'household_item', id: 'nope' },
+        ]),
+      ).toThrow(NotFoundError);
+      expect(links()).toEqual({ work: 0, household: 0 });
+    });
+
+    it('create with items links them; an unknown item rolls the whole create back', () => {
+      seedItems();
+      const created = subsidyProgramService.createSubsidyProgram(
+        db,
+        {
+          ...{ name: 'With items', reductionType: 'percentage', reductionValue: 5 },
+          items: [{ type: 'work_item', id: 'wi-1' }],
+        },
+        TEST_USER_ID,
+      );
+      expect(created.name).toBe('With items');
+      expect(links()).toEqual({ work: 1, household: 0 });
+
+      expect(() =>
+        subsidyProgramService.createSubsidyProgram(
+          db,
+          {
+            name: 'Doomed',
+            reductionType: 'percentage',
+            reductionValue: 5,
+            items: [{ type: 'household_item', id: 'nope' }],
+          },
+          TEST_USER_ID,
+        ),
+      ).toThrow(NotFoundError);
+      const names = db
+        .select()
+        .from(schema.subsidyPrograms)
+        .all()
+        .map((r) => r.name);
+      expect(names).toEqual(['With items']);
     });
   });
 });

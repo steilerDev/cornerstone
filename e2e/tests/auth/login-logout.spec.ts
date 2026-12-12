@@ -20,7 +20,7 @@ test.describe('Login and Logout', { tag: '@responsive' }, () => {
     // When: User enters valid credentials and submits
     await loginPage.login(TEST_ADMIN.email, TEST_ADMIN.password);
 
-    // Then: User should be redirected to dashboard
+    // Then: User should be redirected to Home
     await expect(page).toHaveURL(ROUTES.home);
   });
 
@@ -63,13 +63,7 @@ test.describe('Login and Logout', { tag: '@responsive' }, () => {
     await loginPage.login(TEST_ADMIN.email, TEST_ADMIN.password);
     await expect(page).toHaveURL(ROUTES.home);
 
-    // Open sidebar if on mobile/tablet viewport
-    const viewport = page.viewportSize();
-    if (viewport && viewport.width < 1024) {
-      await appShell.openSidebar();
-    }
-
-    // When: User clicks Logout
+    // When: User logs out (user menu on desktop, More sheet below 1024px)
     await appShell.logout();
 
     // Then: Should redirect to login page
@@ -85,19 +79,13 @@ test.describe('Login and Logout', { tag: '@responsive' }, () => {
     await loginPage.login(TEST_ADMIN.email, TEST_ADMIN.password);
     await expect(page).toHaveURL(ROUTES.home);
 
-    // Open sidebar if on mobile/tablet viewport
-    const viewport = page.viewportSize();
-    if (viewport && viewport.width < 1024) {
-      await appShell.openSidebar();
-    }
-
     await appShell.logout();
     await expect(page).toHaveURL(ROUTES.login);
 
     // When: User tries to access protected route
     await page.goto(ROUTES.home);
 
-    // Then: Should be redirected back to login
+    // Then: Should be redirected back to a plain login (the root is the default page, so no next)
     await expect(page).toHaveURL(ROUTES.login);
   });
 });

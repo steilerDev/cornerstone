@@ -6,10 +6,6 @@
   flex-direction: column;
 }
 
-.containerNarrow {
-  max-width: 1200px;
-}
-
 .header {
   display: flex;
   justify-content: space-between;
@@ -17,19 +13,86 @@
   margin-bottom: var(--spacing-6);
 }
 
+.headerWithSubtitle {
+  align-items: flex-start;
+}
+
+.titleColumn {
+  min-width: 0;
+}
+
+.subtitle {
+  margin: var(--spacing-1) 0 0;
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
+}
+
 .title {
   font-size: var(--font-size-4xl);
   font-weight: var(--font-weight-bold);
   color: var(--color-text-primary);
   margin: 0;
+  overflow-wrap: anywhere;
 }
 
 .action {
   flex-shrink: 0;
 }
 
-.subNav {
-  margin-bottom: var(--spacing-4);
+/* Title menu ("Tasks ▾"): the h1 wraps a button that opens the section's view menu. */
+.titleMenu {
+  justify-content: flex-start;
+  min-width: 0;
+}
+
+.titleTrigger {
+  display: inline-block;
+  min-height: var(--touch-target-min);
+  margin-inline: calc(-1 * (var(--spacing-2) + var(--spacing-px)));
+  padding-block: 0;
+  padding-inline: var(--spacing-2);
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+  transition: var(--transition-button-border);
+}
+
+@media (hover: hover) {
+  .titleTrigger:hover {
+    background-color: var(--color-bg-tertiary);
+  }
+}
+
+.titleTrigger[aria-expanded='true'] {
+  background-color: var(--color-bg-tertiary);
+}
+
+.titleTrigger:focus-visible {
+  outline: none;
+  box-shadow: var(--shadow-focus);
+  border-color: var(--color-border-focus);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .titleTrigger {
+    transition: none;
+  }
+}
+
+.titleText {
+  overflow-wrap: anywhere;
+}
+
+.chevron {
+  display: inline;
+  vertical-align: middle;
+  margin-inline-start: var(--spacing-2);
+  color: var(--color-text-secondary);
 }
 
 .content {
@@ -38,8 +101,9 @@
 }
 
 @media (max-width: 767px) {
+  /* The shell's .pageContent already supplies the 16px phone gutter. */
   .container {
-    padding: var(--spacing-4);
+    padding: 0;
   }
 
   .header {
@@ -59,17 +123,28 @@
 
   .action > * {
     width: 100%;
-    min-height: 44px;
+    min-height: var(--touch-target-min);
   }
 
-  .subNav {
-    margin-bottom: var(--spacing-3);
+  /* With a subtitle the action is a compact control (the page menu) beside the title. */
+  .headerWithSubtitle {
+    flex-direction: row;
+    justify-content: space-between;
+    gap: var(--spacing-2);
+  }
+
+  .headerWithSubtitle .action {
+    width: auto;
+  }
+
+  .headerWithSubtitle .action > * {
+    width: auto;
   }
 }
 
 @media (min-width: 768px) and (max-width: 1023px) {
   .action > * {
-    min-height: 44px;
+    min-height: var(--touch-target-min);
   }
 
   .header {

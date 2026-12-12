@@ -11,6 +11,8 @@ import type {
   UpdateDepositRequest,
 } from '@cornerstone/shared';
 
+const UNDO = { token: 'tok-1', expiresAt: '2026-01-01T00:00:30Z' };
+
 describe('invoiceDepositsApi', () => {
   let mockFetch: jest.MockedFunction<typeof globalThis.fetch>;
 
@@ -229,20 +231,22 @@ describe('invoiceDepositsApi', () => {
       expect(body.claimedDate).toBe('2026-02-15');
     });
 
-    it('propagates DEPOSITS_EXCEED_INVOICE_TOTAL error', async () => {
+    it('propagates REFUND_EXCEEDS_INVOICE error with its headroom details', async () => {
       mockFetch.mockResolvedValueOnce({
         ok: false,
         status: 400,
         json: async () => ({
           error: {
-            code: 'DEPOSITS_EXCEED_INVOICE_TOTAL',
-            message: 'Deposits exceed invoice total',
-            details: { available: 40 },
+            code: 'REFUND_EXCEEDS_INVOICE',
+            message: 'Refunds exceed cap',
+            details: { availableHeadroom: 40 },
           },
         }),
       } as Response);
 
-      await expect(createDeposit(INVOICE_ID, createPayload)).rejects.toThrow();
+      await expect(createDeposit(INVOICE_ID, createPayload)).rejects.toMatchObject({
+        error: { code: 'REFUND_EXCEEDS_INVOICE', details: { availableHeadroom: 40 } },
+      });
     });
 
     it('propagates 401 UNAUTHORIZED error', async () => {
@@ -382,8 +386,8 @@ describe('invoiceDepositsApi', () => {
     it('sends DELETE request to /api/invoices/:invoiceId/deposits/:depositId', async () => {
       mockFetch.mockResolvedValueOnce({
         ok: true,
-        status: 204,
-        text: async () => '',
+        status: 200,
+        json: async () => ({ undo: UNDO }),
       } as Response);
 
       await deleteDeposit(INVOICE_ID, DEPOSIT_ID);
@@ -394,23 +398,23 @@ describe('invoiceDepositsApi', () => {
       );
     });
 
-    it('resolves without a return value on 204 response', async () => {
+    it('resolves with the Undo token (200)', async () => {
       mockFetch.mockResolvedValueOnce({
         ok: true,
-        status: 204,
-        text: async () => '',
+        status: 200,
+        json: async () => ({ undo: UNDO }),
       } as Response);
 
       const result = await deleteDeposit(INVOICE_ID, DEPOSIT_ID);
 
-      expect(result).toBeUndefined();
+      expect(result).toEqual({ undo: UNDO });
     });
 
     it('uses the correct invoiceId and depositId in the URL', async () => {
       mockFetch.mockResolvedValueOnce({
         ok: true,
-        status: 204,
-        text: async () => '',
+        status: 200,
+        json: async () => ({ undo: UNDO }),
       } as Response);
 
       await deleteDeposit('inv-xyz', 'dep-abc');

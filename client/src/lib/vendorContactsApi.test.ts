@@ -1,15 +1,10 @@
 import { jest, describe, it, expect, beforeEach, afterEach } from '@jest/globals';
 import {
-  listVendorContacts,
   createVendorContact,
   updateVendorContact,
   deleteVendorContact,
 } from './vendorContactsApi.js';
-import type {
-  VendorContactListResponse,
-  VendorContactResponse,
-  VendorContact,
-} from '@cornerstone/shared';
+import type { VendorContactResponse, VendorContact } from '@cornerstone/shared';
 
 const makeContact = (overrides?: Partial<VendorContact>): VendorContact => ({
   id: 'contact-1',
@@ -26,6 +21,8 @@ const makeContact = (overrides?: Partial<VendorContact>): VendorContact => ({
   ...overrides,
 });
 
+const UNDO = { token: 'tok-1', expiresAt: '2026-01-01T00:00:30Z' };
+
 describe('vendorContactsApi', () => {
   let mockFetch: jest.MockedFunction<typeof globalThis.fetch>;
 
@@ -36,82 +33,6 @@ describe('vendorContactsApi', () => {
 
   afterEach(() => {
     jest.restoreAllMocks();
-  });
-
-  describe('listVendorContacts', () => {
-    it('sends GET request to /api/vendors/:vendorId/contacts', async () => {
-      const mockResponse: VendorContactListResponse = { contacts: [] };
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        json: async () => mockResponse,
-      } as Response);
-
-      await listVendorContacts('vendor-1');
-
-      expect(mockFetch).toHaveBeenCalledWith('/api/vendors/vendor-1/contacts', expect.any(Object));
-    });
-
-    it('returns the contacts list from the response', async () => {
-      const contact = makeContact();
-      const mockResponse: VendorContactListResponse = { contacts: [contact] };
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        json: async () => mockResponse,
-      } as Response);
-
-      const result = await listVendorContacts('vendor-1');
-
-      expect(result.contacts).toHaveLength(1);
-      expect(result.contacts[0]!.id).toBe('contact-1');
-      expect(result.contacts[0]!.name).toBe('John Smith');
-    });
-
-    it('returns empty contacts array when vendor has no contacts', async () => {
-      const mockResponse: VendorContactListResponse = { contacts: [] };
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        json: async () => mockResponse,
-      } as Response);
-
-      const result = await listVendorContacts('vendor-1');
-
-      expect(result.contacts).toEqual([]);
-    });
-
-    it('uses the vendorId in the URL path', async () => {
-      const mockResponse: VendorContactListResponse = { contacts: [] };
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        json: async () => mockResponse,
-      } as Response);
-
-      await listVendorContacts('vendor-abc-123');
-
-      expect(mockFetch).toHaveBeenCalledWith(
-        '/api/vendors/vendor-abc-123/contacts',
-        expect.any(Object),
-      );
-    });
-
-    it('throws error when vendor not found (404)', async () => {
-      mockFetch.mockResolvedValueOnce({
-        ok: false,
-        status: 404,
-        json: async () => ({ error: { code: 'NOT_FOUND', message: 'Vendor not found' } }),
-      } as Response);
-
-      await expect(listVendorContacts('nonexistent')).rejects.toThrow();
-    });
-
-    it('throws error when response is not OK', async () => {
-      mockFetch.mockResolvedValueOnce({
-        ok: false,
-        status: 500,
-        json: async () => ({ error: { code: 'INTERNAL_ERROR', message: 'Server error' } }),
-      } as Response);
-
-      await expect(listVendorContacts('vendor-1')).rejects.toThrow();
-    });
   });
 
   describe('createVendorContact', () => {
@@ -246,8 +167,8 @@ describe('vendorContactsApi', () => {
     it('sends DELETE request to /api/vendors/:vendorId/contacts/:contactId', async () => {
       mockFetch.mockResolvedValueOnce({
         ok: true,
-        status: 204,
-        text: async () => '',
+        status: 200,
+        json: async () => ({ undo: UNDO }),
       } as Response);
 
       await deleteVendorContact('vendor-1', 'contact-1');
@@ -260,16 +181,16 @@ describe('vendorContactsApi', () => {
       );
     });
 
-    it('returns void on successful delete', async () => {
+    it('resolves with the Undo token (200)', async () => {
       mockFetch.mockResolvedValueOnce({
         ok: true,
-        status: 204,
-        text: async () => '',
+        status: 200,
+        json: async () => ({ undo: UNDO }),
       } as Response);
 
       const result = await deleteVendorContact('vendor-1', 'contact-1');
 
-      expect(result).toBeUndefined();
+      expect(result).toEqual({ undo: UNDO });
     });
 
     it('throws error when contact not found (404)', async () => {

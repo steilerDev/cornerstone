@@ -1,6 +1,7 @@
 import { jest, describe, it, expect, beforeEach, afterEach } from '@jest/globals';
 import {
   listWorkItems,
+  listWorkItemRows,
   getWorkItem,
   createWorkItem,
   updateWorkItem,
@@ -9,7 +10,14 @@ import {
   linkWorkItemSubsidy,
   unlinkWorkItemSubsidy,
 } from './workItemsApi.js';
-import type { WorkItemListResponse, WorkItemDetail, SubsidyProgram } from '@cornerstone/shared';
+import type {
+  WorkItemListResponse,
+  WorkItemListRowsResponse,
+  WorkItemDetail,
+  SubsidyProgram,
+} from '@cornerstone/shared';
+
+const UNDO = { token: 'tok-1', expiresAt: '2026-01-01T00:00:30Z' };
 
 describe('workItemsApi', () => {
   let mockFetch: jest.MockedFunction<typeof globalThis.fetch>;
@@ -21,6 +29,65 @@ describe('workItemsApi', () => {
 
   afterEach(() => {
     jest.restoreAllMocks();
+  });
+
+  describe('listWorkItemRows (#2245)', () => {
+    const ROWS: WorkItemListRowsResponse = {
+      items: [],
+      pagination: { page: 1, pageSize: 25, totalPages: 0, totalItems: 0 },
+      scopeTotal: 0,
+    };
+
+    function respond(body: unknown = ROWS) {
+      mockFetch.mockResolvedValueOnce({ ok: true, json: async () => body } as Response);
+    }
+    const lastUrl = () => new URL(String(mockFetch.mock.calls[0]![0]), 'http://x');
+
+    it('requests /api/work-items without params and returns the rows response', async () => {
+      respond();
+      await expect(listWorkItemRows()).resolves.toEqual(ROWS);
+      expect(mockFetch).toHaveBeenCalledWith('/api/work-items', expect.any(Object));
+    });
+
+    it('sends group, milestoneId and expected_cost sort', async () => {
+      respond();
+      await listWorkItemRows({
+        group: 'time',
+        milestoneId: 7,
+        sortBy: 'expected_cost',
+        sortOrder: 'desc',
+      });
+      const params = lastUrl().searchParams;
+      expect(params.get('group')).toBe('time');
+      expect(params.get('milestoneId')).toBe('7');
+      expect(params.get('sortBy')).toBe('expected_cost');
+      expect(params.get('sortOrder')).toBe('desc');
+    });
+
+    it('joins ids with commas and omits an empty ids list', async () => {
+      respond();
+      await listWorkItemRows({ ids: ['wi-1', 'wi-2'] });
+      expect(lastUrl().searchParams.get('ids')).toBe('wi-1,wi-2');
+      mockFetch.mockClear();
+      respond();
+      await listWorkItemRows({ ids: [] });
+      expect(mockFetch).toHaveBeenCalledWith('/api/work-items', expect.any(Object));
+    });
+
+    it('forwards the abort signal', async () => {
+      respond();
+      const controller = new AbortController();
+      await listWorkItemRows({}, { signal: controller.signal });
+      expect((mockFetch.mock.calls[0]![1] as RequestInit).signal).toBe(controller.signal);
+    });
+
+    it('listWorkItems accepts the same ids list', async () => {
+      respond();
+      await listWorkItems({ ids: ['a'], milestoneId: 3 });
+      const params = lastUrl().searchParams;
+      expect(params.get('ids')).toBe('a');
+      expect(params.get('milestoneId')).toBe('3');
+    });
   });
 
   describe('listWorkItems', () => {
@@ -142,6 +209,28 @@ describe('workItemsApi', () => {
       expect(mockFetch).toHaveBeenCalledWith('/api/work-items?q=electrical', expect.any(Object));
     });
 
+    it('sends the four shown-date filters when provided', async () => {
+      const mockResponse: WorkItemListResponse = {
+        items: [],
+        pagination: { page: 1, pageSize: 25, totalPages: 0, totalItems: 0 },
+      };
+      mockFetch.mockResolvedValueOnce({ ok: true, json: async () => mockResponse } as Response);
+
+      await listWorkItems({
+        startDateFrom: '2026-03-01',
+        startDateTo: '2026-03-31',
+        endDateFrom: '2026-04-01',
+        endDateTo: '2026-04-30',
+      });
+
+      const url = mockFetch.mock.calls[0]![0] as string;
+      const params = new URL(url, 'http://localhost').searchParams;
+      expect(params.get('startDateFrom')).toBe('2026-03-01');
+      expect(params.get('startDateTo')).toBe('2026-03-31');
+      expect(params.get('endDateFrom')).toBe('2026-04-01');
+      expect(params.get('endDateTo')).toBe('2026-04-30');
+    });
+
     it('includes sortBy query param when provided', async () => {
       const mockResponse: WorkItemListResponse = {
         items: [],
@@ -212,6 +301,11 @@ describe('workItemsApi', () => {
             status: 'in_progress',
             startDate: '2026-01-01',
             endDate: '2026-01-15',
+            projectedStartDate: '2026-01-01',
+            projectedEndDate: '2026-01-15',
+            isLate: false,
+            lateDays: null,
+            isHeldUp: false,
             durationDays: 14,
             actualStartDate: null,
             actualEndDate: null,
@@ -258,6 +352,11 @@ describe('workItemsApi', () => {
         status: 'not_started',
         startDate: null,
         endDate: null,
+        projectedStartDate: null,
+        projectedEndDate: null,
+        isLate: false,
+        lateDays: null,
+        isHeldUp: false,
         durationDays: null,
         actualStartDate: null,
         actualEndDate: null,
@@ -292,6 +391,11 @@ describe('workItemsApi', () => {
         status: 'completed',
         startDate: '2026-01-01',
         endDate: '2026-01-15',
+        projectedStartDate: '2026-01-01',
+        projectedEndDate: '2026-01-15',
+        isLate: false,
+        lateDays: null,
+        isHeldUp: false,
         durationDays: 14,
         actualStartDate: null,
         actualEndDate: null,
@@ -340,6 +444,11 @@ describe('workItemsApi', () => {
         status: 'not_started',
         startDate: null,
         endDate: null,
+        projectedStartDate: null,
+        projectedEndDate: null,
+        isLate: false,
+        lateDays: null,
+        isHeldUp: false,
         durationDays: null,
         actualStartDate: null,
         actualEndDate: null,
@@ -382,6 +491,11 @@ describe('workItemsApi', () => {
         status: 'not_started',
         startDate: '2026-02-01',
         endDate: '2026-02-15',
+        projectedStartDate: '2026-02-01',
+        projectedEndDate: '2026-02-15',
+        isLate: false,
+        lateDays: null,
+        isHeldUp: false,
         durationDays: 14,
         actualStartDate: null,
         actualEndDate: null,
@@ -430,6 +544,11 @@ describe('workItemsApi', () => {
         status: 'in_progress',
         startDate: null,
         endDate: null,
+        projectedStartDate: null,
+        projectedEndDate: null,
+        isLate: false,
+        lateDays: null,
+        isHeldUp: false,
         durationDays: null,
         actualStartDate: null,
         actualEndDate: null,
@@ -471,6 +590,11 @@ describe('workItemsApi', () => {
         status: 'completed',
         startDate: '2026-01-01',
         endDate: '2026-01-15',
+        projectedStartDate: '2026-01-01',
+        projectedEndDate: '2026-01-15',
+        isLate: false,
+        lateDays: null,
+        isHeldUp: false,
         durationDays: 14,
         actualStartDate: null,
         actualEndDate: null,
@@ -698,8 +822,8 @@ describe('workItemsApi', () => {
     it('sends DELETE request to /api/work-items/:workItemId/subsidies/:subsidyProgramId', async () => {
       mockFetch.mockResolvedValueOnce({
         ok: true,
-        status: 204,
-        text: async () => '',
+        status: 200,
+        json: async () => ({ undo: UNDO }),
       } as Response);
 
       await unlinkWorkItemSubsidy('work-123', 'subsidy-1');
@@ -712,16 +836,16 @@ describe('workItemsApi', () => {
       );
     });
 
-    it('returns void on successful unlink', async () => {
+    it('resolves with the Undo token (200)', async () => {
       mockFetch.mockResolvedValueOnce({
         ok: true,
-        status: 204,
-        text: async () => '',
+        status: 200,
+        json: async () => ({ undo: UNDO }),
       } as Response);
 
       const result = await unlinkWorkItemSubsidy('work-123', 'subsidy-1');
 
-      expect(result).toBeUndefined();
+      expect(result).toEqual({ undo: UNDO });
     });
 
     it('throws error when subsidy not linked (404)', async () => {
@@ -737,6 +861,50 @@ describe('workItemsApi', () => {
       } as Response);
 
       await expect(unlinkWorkItemSubsidy('work-123', 'subsidy-1')).rejects.toThrow();
+    });
+  });
+
+  describe('listWorkItems vendor and budget-line filters', () => {
+    it('sends the vendor and budget-line bounds, including zero', async () => {
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ items: [], pagination: {} }),
+      } as Response);
+
+      await listWorkItems({ assignedVendorId: 'vendor-1', budgetLinesMin: 0, budgetLinesMax: 4 });
+
+      const url = new URL(mockFetch.mock.calls[0]![0] as string, 'http://localhost');
+      expect(url.searchParams.get('assignedVendorId')).toBe('vendor-1');
+      expect(url.searchParams.get('budgetLinesMin')).toBe('0');
+      expect(url.searchParams.get('budgetLinesMax')).toBe('4');
+    });
+  });
+
+  describe('listWorkItems request options', () => {
+    it('forwards the abort signal to fetch for a search', async () => {
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({}),
+      } as Response);
+      const controller = new AbortController();
+
+      await listWorkItems({ q: 'roof', pageSize: 50 }, { signal: controller.signal });
+
+      expect(mockFetch).toHaveBeenCalledWith(
+        '/api/work-items?pageSize=50&q=roof',
+        expect.objectContaining({ signal: controller.signal }),
+      );
+    });
+
+    it('sends no signal when no options are given', async () => {
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({}),
+      } as Response);
+
+      await listWorkItems();
+
+      expect(mockFetch.mock.calls[0]![1]!.signal).toBeUndefined();
     });
   });
 });

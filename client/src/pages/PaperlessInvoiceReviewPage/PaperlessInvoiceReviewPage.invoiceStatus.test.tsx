@@ -11,6 +11,7 @@
 // ─── Mocks (must precede all static imports) ───────────────────────────────────
 
 import { jest, describe, it, expect, beforeEach, afterEach } from '@jest/globals';
+import { makeSearchCompanies } from '../../test/companySearchMock.js';
 import type * as PaperlessApiModule from '../../lib/paperlessApi.js';
 import type * as InvoiceAutoItemizeApiModule from '../../lib/invoiceAutoItemizeApi.js';
 import type * as VendorsApiModule from '../../lib/vendorsApi.js';
@@ -54,10 +55,12 @@ jest.unstable_mockModule('../../lib/invoiceAutoItemizeApi.js', () => ({
 // ─── Mock: vendorsApi ──────────────────────────────────────────────────────────
 
 const mockFetchVendors = jest.fn<typeof VendorsApiModule.fetchVendors>();
+const mockFetchVendor = jest.fn<typeof VendorsApiModule.fetchVendor>();
 
 jest.unstable_mockModule('../../lib/vendorsApi.js', () => ({
   fetchVendors: mockFetchVendors,
-  fetchVendor: jest.fn(),
+  searchCompanies: makeSearchCompanies(mockFetchVendors),
+  fetchVendor: mockFetchVendor,
   createVendor: jest.fn(),
   updateVendor: jest.fn(),
   deleteVendor: jest.fn(),
@@ -79,38 +82,6 @@ jest.unstable_mockModule('../../lib/householdItemBudgetsApi.js', () => ({
   createHouseholdItemBudget: jest.fn(),
   updateHouseholdItemBudget: jest.fn(),
   deleteHouseholdItemBudget: jest.fn(),
-}));
-
-// ─── Mock: useBudgetLinePicker ─────────────────────────────────────────────────
-// Static closed-picker stub; no test here drives the picker.
-
-jest.unstable_mockModule('../../hooks/useBudgetLinePicker.js', () => ({
-  useBudgetLinePicker: () => ({
-    pickerState: {
-      isOpen: false,
-      step: 1,
-      type: null,
-      itemId: null,
-      itemTitle: null,
-      isLoading: false,
-      error: null,
-      budgetLines: [],
-      budgetSources: [{ id: 'src-disc', name: 'Discretionary Fund', isDiscretionary: true }],
-      vendors: [{ id: 'v-builder', name: 'Builder Co', trade: null }],
-      categories: [],
-      showCreateForm: false,
-      createError: null,
-      createForm: undefined,
-    },
-    openPicker: jest.fn(),
-    closePicker: jest.fn(),
-    handleSelectItem: jest.fn(),
-    showCreateBudgetLineForm: jest.fn<() => Promise<void>>().mockResolvedValue(undefined),
-    handleCreateBudgetLine: jest.fn(),
-    setPickerState: jest.fn(),
-    initializeStaticData: jest.fn<() => Promise<void>>().mockResolvedValue(undefined),
-    createBudgetLineButtonRef: { current: null },
-  }),
 }));
 
 // ─── Mock: formatters ─────────────────────────────────────────────────────────
@@ -157,24 +128,6 @@ jest.unstable_mockModule('../../components/SuggestionBadge/SuggestionBadge.js', 
     displayValue?: string;
     suggestedValue: string;
   }) => <span data-testid="suggestion-badge">{displayValue ?? suggestedValue}</span>,
-}));
-
-// ─── Mock: BudgetLineForm ──────────────────────────────────────────────────────
-
-jest.unstable_mockModule('../../components/budget/BudgetLineForm.js', () => ({
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  BudgetLineForm: (props: any) => (
-    <div data-testid="budget-line-form">{props.form?.description ?? ''}</div>
-  ),
-}));
-
-// ─── Mock: ParentPicker ────────────────────────────────────────────────────────
-
-jest.unstable_mockModule('../../components/ParentPicker/ParentPicker.js', () => ({
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  ParentPicker: (props: any) => (
-    <div data-testid="parent-picker" data-selected-type={props.selectedType ?? ''} />
-  ),
 }));
 
 // ─── Mock: errorTranslation ────────────────────────────────────────────────────
@@ -233,11 +186,29 @@ beforeEach(async () => {
   ({ LocaleProvider } =
     (await import('../../contexts/LocaleContext.js')) as typeof LocaleContextModule);
 
+  // The cost line grid shows Undo toasts, so the page needs a ToastProvider.
+  const { ToastProvider } = await import('../../components/Toast/ToastContext.js');
+  const BaseLocaleProvider = LocaleProvider;
+  LocaleProvider = (({ children }: { children?: React.ReactNode }) =>
+    React.createElement(
+      BaseLocaleProvider,
+      null,
+      React.createElement(ToastProvider, null, children),
+    )) as typeof LocaleProvider;
+
   mockGetPaperlessDocument.mockReset();
   mockGetDocumentPreviewUrl.mockImplementation((id) => `/paperless/documents/${id}/preview`);
   mockPreviewAutoItemize.mockReset();
   mockCommitAutoItemizeCreate.mockReset();
   mockFetchVendors.mockReset();
+  mockFetchVendor.mockReset();
+  // By default a company is found by id in whatever the vendor list mock serves.
+  mockFetchVendor.mockImplementation(async (id: string) => {
+    const res = await mockFetchVendors({});
+    const found = res.vendors.find((v) => v.id === id);
+    if (!found) throw new Error('not found');
+    return found as Awaited<ReturnType<typeof VendorsApiModule.fetchVendor>>;
+  });
 
   // Safe defaults so tests that don't override still reach ready state
   mockGetPaperlessDocument.mockResolvedValue(makePaperlessDoc());
@@ -339,12 +310,7 @@ function makeCommitResponse(): AutoItemizeCommitResponse {
 
 // ─── Render helper ─────────────────────────────────────────────────────────────
 
-function renderPage(
-  state: { documentId: number; documentTitle: string } = {
-    documentId: 42,
-    documentTitle: 'Test Invoice',
-  },
-) {
+function renderPage(documentId: number = 42) {
   return render(
     React.createElement(
       LocaleProvider,
@@ -352,12 +318,7 @@ function renderPage(
       React.createElement(
         MemoryRouter,
         {
-          initialEntries: [
-            {
-              pathname: '/budget/invoices/new/paperless',
-              state,
-            },
-          ],
+          initialEntries: [`/budget/invoices/new/paperless?documentId=${documentId}`],
         },
         React.createElement(
           Routes,
@@ -396,7 +357,7 @@ async function waitForReady() {
 
 /** The save button. */
 function getCreateBtn(): HTMLElement {
-  return screen.getByRole('button', { name: 'Create Invoice & Itemize' });
+  return screen.getByRole('button', { name: 'Create invoice and split' });
 }
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
@@ -451,13 +412,13 @@ describe('PaperlessInvoiceReviewPage — invoice Status select (Story #2154)', (
     expect(getStatusSelect().value).toBe('pending');
   });
 
-  it('AC3: offers pending, paid, claimed, quotation with English labels', async () => {
+  it('AC3: offers the four invoice statuses with the canonical English words', async () => {
     renderPage();
     await waitForReady();
 
     const options = Array.from(getStatusSelect().options);
     expect(options.map((o) => o.value)).toEqual(['pending', 'paid', 'claimed', 'quotation']);
-    expect(options.map((o) => o.textContent)).toEqual(['Pending', 'Paid', 'Claimed', 'Quotation']);
+    expect(options.map((o) => o.textContent)).toEqual(['To pay', 'Paid', 'Submitted', 'Offer']);
   });
 
   it.each(['paid', 'claimed', 'quotation'])(
@@ -496,7 +457,7 @@ describe('PaperlessInvoiceReviewPage — invoice Status select (Story #2154)', (
         fireEvent.change(screen.getByLabelText('Amount'), { target: { value: '123' } });
         fireEvent.change(screen.getByLabelText('Notes'), { target: { value: 'hello' } });
       });
-      const include = screen.getByLabelText('Include');
+      const include = screen.getByLabelText('Include, row 1');
       await act(async () => {
         fireEvent.click(include);
       });
@@ -551,7 +512,7 @@ describe('PaperlessInvoiceReviewPage — invoice Status select (Story #2154)', (
       await clickCreate();
 
       expect(
-        await screen.findByText('Please select a category for all included line items'),
+        await screen.findByText('Choose a category for every included line'),
       ).toBeInTheDocument();
       expect(mockCommitAutoItemizeCreate).not.toHaveBeenCalled();
       expect(getStatusSelect().value).toBe('quotation');

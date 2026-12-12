@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, useCallback, useRef, useReducer } from 'react';
+import { useState, useEffect, useId, useMemo, useCallback, useRef, useReducer } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import type { BudgetSource, SourceReportType, HouseholdSettings } from '@cornerstone/shared';
@@ -14,8 +14,14 @@ import {
   generateReportContent,
 } from '../../lib/sourceReportsApi.js';
 import { getPaperlessStatus } from '../../lib/paperlessApi.js';
-import { createFormatters, formatFileSizeDecimal, toBcp47Locale } from '../../lib/formatters.js';
+import {
+  createFormatters,
+  formatFileSizeDecimal,
+  toBcp47Locale,
+  useFormatters,
+} from '../../lib/formatters.js';
 import { applyLineExclusions } from '../../lib/reportExclusions.js';
+import { reportSelection } from '../../lib/reportSelection.js';
 import {
   buildReportContent,
   applyOverrides,
@@ -35,16 +41,15 @@ import { ApiClientError, NetworkError } from '../../lib/apiClient.js';
 import { translateApiError } from '../../lib/errorTranslation.js';
 import { useToast } from '../../components/Toast/ToastContext.js';
 import { PageLayout } from '../../components/PageLayout/PageLayout.js';
-import { SubNav } from '../../components/SubNav/SubNav.js';
 import { WizardStepper, type WizardStep } from '../../components/WizardStepper/index.js';
 import { Modal } from '../../components/Modal/Modal.js';
+import { ConfirmDialog } from '../../components/ConfirmDialog/ConfirmDialog.js';
 import { FormError } from '../../components/FormError/FormError.js';
 import { Skeleton } from '../../components/Skeleton/Skeleton.js';
 import { Spinner } from '../../components/Spinner/Spinner.js';
 import { ReportInvoiceList } from '../../components/reports/ReportInvoiceList.js';
 import { ReportPdfPreview } from '../../components/reports/ReportPdfPreview.js';
 import { ReportContentEditor } from '../../components/reports/ReportContentEditor.js';
-import { BUDGET_TABS } from '../shared/budgetTabs.js';
 import { Step1UseCase } from './Step1UseCase.js';
 import { Step2Source } from './Step2Source.js';
 import { Step4Settings } from './Step4Settings.js';
@@ -52,6 +57,8 @@ import { Step4SizingPhase } from './Step4SizingPhase.js';
 import { Step5Actions } from './Step5Actions.js';
 import { Step5Parts, type PartUploadStatus, type UploadSummary } from './Step5Parts.js';
 import { useReportParts } from './useReportParts.js';
+import { useReportPreset } from './useReportPreset.js';
+import type { ReportPreset } from './reportPreset.js';
 import {
   wizardReducer,
   createInitialWizardState,
@@ -62,6 +69,9 @@ import {
   isGeneratingAi,
 } from './wizardReducer.js';
 import sharedStyles from '../../styles/shared.module.css';
+import { useDocumentTitle } from '../../hooks/useDocumentTitle.js';
+import { PageBreadcrumbs } from '../../navigation/PageBreadcrumbs.js';
+import { PAGE_LABEL_KEYS } from '../../navigation/pageIdentity.js';
 import styles from './ReportWizardPage.module.css';
 import { I18N_UNION_KEYS } from '../../i18n/unionKeys.js';
 
@@ -82,9 +92,12 @@ export function ReportWizardPage() {
   const { t } = useTranslation('budget');
   const { t: tCommon } = useTranslation('common');
   const { t: tErrors } = useTranslation('errors');
+  const pageTitle = tCommon(PAGE_LABEL_KEYS.bankReport);
+  useDocumentTitle(pageTitle);
   const { showToast } = useToast();
   const { user } = useAuth();
   const { resolvedLocale, currency } = useLocale();
+  const { formatCurrency } = useFormatters();
   const [searchParams] = useSearchParams();
 
   const sourceIdFromQuery = searchParams.get('sourceId');
@@ -121,6 +134,12 @@ export function ReportWizardPage() {
 
   // Focus management for step headings
   const stepHeadingsRef = useRef<(HTMLHeadingElement | null)[]>([]);
+  // The step 5 heading again as a RefObject: the mark dialog returns focus to it.
+  const step5HeadingRef = useRef<HTMLHeadingElement | null>(null);
+  // True while the next step change must not move focus (page mount, preset landing; #2243 D19).
+  const skipHeadingFocusRef = useRef(true);
+  const [presetSourceMissing, setPresetSourceMissing] = useState(false);
+  const selectAtLeastOneId = useId();
 
   // Report language selection (derived default: override takes precedence, falls back to resolvedLocale)
   const reportLanguage = reportLanguageOverride ?? resolvedLocale;
@@ -168,6 +187,7 @@ export function ReportWizardPage() {
   const [showClaimConfirm, setShowClaimConfirm] = useState(false);
   const [isMarkingClaimed, setIsMarkingClaimed] = useState(false);
   const [claimError, setClaimError] = useState<string>('');
+  const [claimBlocked, setClaimBlocked] = useState(false);
   const [claimSuccess, setClaimSuccess] = useState(false);
   const [claimedInvoiceCount, setClaimedInvoiceCount] = useState(0);
   const [claimedDepositCount, setClaimedDepositCount] = useState(0);
@@ -216,51 +236,86 @@ export function ReportWizardPage() {
     [isDirtyValue],
   );
 
+  // The step 2 amount of every source for a report type (one fetch path for pick and preset).
+  const loadStep2Amounts = useCallback(
+    (type: SourceReportType, requestId: string) => {
+      void Promise.all(
+        budgetSources.map((source) =>
+          getSourceReport(type, source.id)
+            .then((r) => ({ sourceId: source.id, amount: r.totalAmount }))
+            .catch(() => ({ sourceId: source.id, amount: 0 })),
+        ),
+      ).then((results) => {
+        const amounts = new Map(results.map((r) => [r.sourceId, r.amount]));
+        dispatch({ type: 'STEP2_AMOUNTS_LOADED', payload: { requestId, amounts } });
+      });
+    },
+    [budgetSources],
+  );
+
+  const loadReport = useCallback((type: SourceReportType, sid: string, requestId: string) => {
+    void getSourceReport(type, sid)
+      .then((r) => {
+        dispatch({ type: 'REPORT_LOADED', payload: { requestId, report: r } });
+      })
+      .catch((err) => {
+        console.error(err);
+        dispatch({ type: 'REPORT_ERROR', payload: { requestId } });
+      });
+  }, []);
+
   // Handle use case selection
   const handleUseCaseChange = useCallback(
     (uc: SourceReportType) => {
       guardedUpdate(() => {
         const step2RequestId = nextRequestId();
         dispatch({ type: 'SELECT_USE_CASE', payload: { useCase: uc, step2RequestId } });
-
-        void Promise.all(
-          budgetSources.map((source) =>
-            getSourceReport(uc, source.id)
-              .then((r) => ({ sourceId: source.id, amount: r.totalAmount }))
-              .catch(() => ({ sourceId: source.id, amount: 0 })),
-          ),
-        ).then((results) => {
-          const amounts = new Map(results.map((r) => [r.sourceId, r.amount]));
-          dispatch({
-            type: 'STEP2_AMOUNTS_LOADED',
-            payload: { requestId: step2RequestId, amounts },
-          });
-        });
+        loadStep2Amounts(uc, step2RequestId);
       });
     },
-    [budgetSources, guardedUpdate],
+    [guardedUpdate, loadStep2Amounts],
   );
+
+  // A deep link (?type=, ?sourceId=) lands on step 2 or 3 with its fetches started (#2243 D1).
+  const applyPreset = useCallback(
+    (preset: ReportPreset) => {
+      deepLinkAppliedRef.current = sourceIdFromQuery;
+      skipHeadingFocusRef.current = true;
+      const step2RequestId = nextRequestId();
+      const reportRequestId = preset.sourceId ? nextRequestId() : null;
+      dispatch({
+        type: 'APPLY_PRESET',
+        payload: {
+          useCase: preset.type,
+          sourceId: preset.sourceId,
+          step2RequestId,
+          reportRequestId,
+        },
+      });
+      loadStep2Amounts(preset.type, step2RequestId);
+      if (preset.sourceId && reportRequestId)
+        loadReport(preset.type, preset.sourceId, reportRequestId);
+      setPresetSourceMissing(preset.sourceMissing);
+    },
+    [sourceIdFromQuery, loadStep2Amounts, loadReport],
+  );
+
+  useReportPreset(sourcesStatus === 'ready', budgetSources, applyPreset, useCase);
 
   // Handle source selection
   const handleSourceChange = useCallback(
     (sid: string) => {
       guardedUpdate(() => {
         const requestId = nextRequestId();
+        // Also reached from the deep-link effect; the flag must clear in the same batch as SELECT_SOURCE.
+        setPresetSourceMissing(false);
         dispatch({ type: 'SELECT_SOURCE', payload: { sourceId: sid, requestId } });
 
-        if (useCase) {
-          void getSourceReport(useCase, sid)
-            .then((r) => {
-              dispatch({ type: 'REPORT_LOADED', payload: { requestId, report: r } });
-            })
-            .catch((err) => {
-              console.error(err);
-              dispatch({ type: 'REPORT_ERROR', payload: { requestId } });
-            });
-        }
+        // Source selection is only reachable after a use case is chosen (step 2 onwards).
+        loadReport(useCase!, sid, requestId);
       });
     },
-    [useCase, guardedUpdate],
+    [useCase, guardedUpdate, loadReport],
   );
 
   // Handle ?sourceId= query parameter deep link
@@ -279,16 +334,31 @@ export function ReportWizardPage() {
     [reportLanguage, currency],
   );
 
+  // The one definition of what is selected: count, total and the ids that go into the report.
+  const selection = useMemo(
+    () => (report ? reportSelection(report, excludedInvoiceIds, excludedLineIds) : null),
+    [report, excludedInvoiceIds, excludedLineIds],
+  );
+  const includedInvoiceIds = useMemo(() => new Set(selection?.includedInvoiceIds), [selection]);
+
+  // Included invoices with an excluded budget line: the mark dialog warns about them.
+  const invoicesWithExcludedItems = useMemo(
+    () =>
+      report
+        ? report.invoices.filter(
+            (inv) =>
+              !excludedInvoiceIds.has(inv.invoiceId) &&
+              inv.budgetLinesForSource.some((line) => excludedLineIds.has(line.id)),
+          ).length
+        : 0,
+    [report, excludedInvoiceIds, excludedLineIds],
+  );
+
   // Baseline content (with AI content applied, no manual overrides applied)
   const baselineContent = useMemo<ReportContent | null>(() => {
     if (!report || !useCase) return null;
 
     const effectiveReport = applyLineExclusions(report, excludedLineIds);
-    const includedInvoiceIds = new Set(
-      effectiveReport.invoices
-        .filter((inv) => !excludedInvoiceIds.has(inv.invoiceId))
-        .map((inv) => inv.invoiceId),
-    );
 
     const derived = buildReportContent(
       effectiveReport,
@@ -304,13 +374,13 @@ export function ReportWizardPage() {
     report,
     useCase,
     excludedLineIds,
-    excludedInvoiceIds,
     reportT,
     reportFormatters,
     includeCoverLetter,
     household,
     user,
     aiContent,
+    includedInvoiceIds,
   ]);
 
   // Effective content (with overrides applied)
@@ -324,16 +394,6 @@ export function ReportWizardPage() {
   const partsMode = attachDocuments && limitParse.status === 'valid';
   const limitInvalid = attachDocuments && limitParse.status === 'invalid';
   const limitBytes = limitParse.status === 'valid' ? limitParse.bytes : null;
-
-  const includedInvoiceIds = useMemo<ReadonlySet<string>>(() => {
-    if (!report) return new Set<string>();
-    const effectiveReport = applyLineExclusions(report, excludedLineIds);
-    return new Set(
-      effectiveReport.invoices
-        .filter((inv) => !excludedInvoiceIds.has(inv.invoiceId))
-        .map((inv) => inv.invoiceId),
-    );
-  }, [report, excludedLineIds, excludedInvoiceIds]);
 
   const handlePartsSkipped = useCallback(
     (skipped: SkippedDocument[]) =>
@@ -397,10 +457,10 @@ export function ReportWizardPage() {
 
   // Generate PDF from effective content (used by preview, download, paperless)
   const generatePdfFromContent = useCallback(async () => {
-    if (!report || !useCase || !effectiveContent) return null;
-
+    // Only reachable from step 5 (and its preview modal), where the effective content exists and
+    // therefore the report does too.
     try {
-      const result = await generateReportPdf(report, includedInvoiceIds, effectiveContent, {
+      const result = await generateReportPdf(report!, includedInvoiceIds, effectiveContent!, {
         attachDocuments,
         hiddenColumns,
       });
@@ -411,7 +471,7 @@ export function ReportWizardPage() {
       console.error(err);
       return null;
     }
-  }, [report, useCase, effectiveContent, includedInvoiceIds, attachDocuments, hiddenColumns]);
+  }, [report, effectiveContent, includedInvoiceIds, attachDocuments, hiddenColumns]);
 
   // Handle preview PDF
   const showPreviewBlob = useCallback((blob: Blob) => {
@@ -540,9 +600,10 @@ export function ReportWizardPage() {
   // Download a single part of a multi-part report
   const handleDownloadPart = useCallback(
     (index: number) => {
-      const part = partsResult?.parts[index];
+      // Step5Parts renders the rows from `partsResult.parts`, so the part always exists. The file
+      // name is missing when the deep-linked source id matches no source (no base name).
       const name = partFileNames[index];
-      if (part && name) downloadPdf(part.blob, name);
+      if (name) downloadPdf(partsResult!.parts[index]!.blob, name);
     },
     [partsResult, partFileNames],
   );
@@ -555,6 +616,8 @@ export function ReportWizardPage() {
     setActionError('');
 
     if (partsMode && baseName) {
+      // Parts mode always builds the multi-PDF texts (the page passes includePartTexts).
+      const texts = effectiveContent!.partTexts!;
       try {
         const parts = await ensureParts();
         if (!parts || parts.parts.length === 0) {
@@ -568,30 +631,21 @@ export function ReportWizardPage() {
           return;
         }
 
-        const texts = effectiveContent?.partTexts;
-        if (!texts) {
-          showToast('error', t('sourceReports.uploadFailed'));
-          return;
-        }
-
-        const previous = uploadState && uploadState.result === parts ? uploadState.statuses : null;
-        const failedIndexes = previous
-          ? Array.from(previous.entries())
-              .filter(([, status]) => status.state === 'failed')
-              .map(([index]) => index)
-          : [];
+        const previous =
+          uploadState && uploadState.result === parts ? uploadState.statuses : NO_UPLOAD_STATUSES;
+        const failedIndexes = Array.from(previous.entries())
+          .filter(([, status]) => status.state === 'failed')
+          .map(([index]) => index);
         // Retry only failed parts when there are any; otherwise start a fresh round.
-        const targets =
-          failedIndexes.length > 0 ? failedIndexes : parts.parts.map((_, index) => index);
-        const statuses = new Map<number, PartUploadStatus>(
-          failedIndexes.length > 0 ? (previous ?? []) : [],
-        );
-        for (const index of targets) statuses.delete(index);
+        const retrying = failedIndexes.length > 0;
+        const targets = parts.parts
+          .map((part, index) => ({ part, index }))
+          .filter(({ index }) => !retrying || failedIndexes.includes(index));
+        const statuses = new Map<number, PartUploadStatus>(retrying ? previous : []);
+        for (const { index } of targets) statuses.delete(index);
         setUploadState({ result: parts, statuses: new Map(statuses), summary: null });
 
-        for (const [k, index] of targets.entries()) {
-          const part = parts.parts[index];
-          if (!part) continue;
+        for (const [k, { part, index }] of targets.entries()) {
           setTransferMessage(
             t('sourceReports.parts.uploading', { current: k + 1, total: targets.length }),
           );
@@ -671,11 +725,14 @@ export function ReportWizardPage() {
 
   // Handle mark claimed
   const handleMarkClaimed = async () => {
-    if (!report || !sourceId) return;
+    // The confirm modal is only open on step 5, where the report, use case and source exist.
+    const claimReport = report!;
+    const claimUseCase = useCase!;
+    const claimSourceId = sourceId!;
 
     // Invoice IDs that have no excluded budget lines
     // (an invoice with any excluded line must not flip status — the excluded portion stays claimable)
-    const invoiceIds = report.invoices
+    const invoiceIds = claimReport.invoices
       .filter(
         (inv) =>
           !excludedInvoiceIds.has(inv.invoiceId) &&
@@ -685,22 +742,23 @@ export function ReportWizardPage() {
 
     // All deposits with status !== 'claimed' from included invoices
     // (intentionally includes deposits of invoices omitted from invoiceIds)
-    const depositIds = report.invoices
+    const depositIds = claimReport.invoices
       .filter((inv) => !excludedInvoiceIds.has(inv.invoiceId))
-      .flatMap((inv) => inv.depositsVisibleToSource ?? [])
+      .flatMap((inv) => inv.depositsVisibleToSource)
       .filter((dep) => dep.status !== 'claimed')
       .map((dep) => dep.id);
 
-    // Guard: if both are empty, show error and close modal
+    // Guard: if both are empty, the dialog says so and offers no action
     if (invoiceIds.length === 0 && depositIds.length === 0) {
       setClaimError(t('sourceReports.claimNothingClaimable'));
-      setShowClaimConfirm(false);
+      setClaimBlocked(true);
       return;
     }
 
+    setClaimError('');
     setIsMarkingClaimed(true);
     try {
-      const response = await markInvoicesClaimed(sourceId, invoiceIds, depositIds);
+      const response = await markInvoicesClaimed(claimSourceId, invoiceIds, depositIds);
       setClaimedInvoiceCount(response.claimedInvoiceIds.length);
       setClaimedDepositCount(response.claimedDepositIds.length);
       setClaimSuccess(true);
@@ -712,7 +770,7 @@ export function ReportWizardPage() {
         if (failedInvoiceIds && failedInvoiceIds.length > 0) {
           const invoiceNumbers = failedInvoiceIds
             .map((id) => {
-              const inv = report.invoices.find((i) => i.invoiceId === id);
+              const inv = claimReport.invoices.find((i) => i.invoiceId === id);
               return inv?.invoiceNumber ?? id;
             })
             .filter(Boolean);
@@ -729,22 +787,18 @@ export function ReportWizardPage() {
         } else {
           setClaimError(translateApiError('INVOICES_NOT_CLAIMABLE', tErrors));
         }
-        setShowClaimConfirm(false);
+        setClaimBlocked(true);
         // Refetch silently
-        if (useCase && sourceId) {
-          try {
-            const updated = await getSourceReport(useCase, sourceId);
-            dispatch({ type: 'REPORT_REFRESHED', payload: { report: updated } });
-          } catch {
-            // Ignore refetch errors
-          }
+        try {
+          const updated = await getSourceReport(claimUseCase, claimSourceId);
+          dispatch({ type: 'REPORT_REFRESHED', payload: { report: updated } });
+        } catch {
+          // Ignore refetch errors
         }
       } else if (err instanceof ApiClientError) {
         setClaimError(translateApiError(err.error.code, tErrors));
-        setShowClaimConfirm(false);
       } else {
         setClaimError(t('sourceReports.claimFailed'));
-        setShowClaimConfirm(false);
       }
     } finally {
       setIsMarkingClaimed(false);
@@ -791,25 +845,32 @@ export function ReportWizardPage() {
   // Focus the Retry button when attachment sizing fails
   useEffect(() => {
     if (sizing.phase === 'failed') {
-      retryFetchRef.current?.focus();
+      retryFetchRef.current!.focus();
     }
   }, [sizing.phase]);
 
   // Move focus to the active step panel's heading on step change
   useEffect(() => {
-    const heading = stepHeadingsRef.current[currentStep - 1];
-    if (heading) {
-      requestAnimationFrame(() => {
-        heading.focus();
-      });
+    // Page mount and preset landings leave focus alone (#2243 D19).
+    if (skipHeadingFocusRef.current) {
+      skipHeadingFocusRef.current = false;
+      return;
     }
+    // The active step's heading is always rendered (step 5 only shows with its content).
+    const heading = stepHeadingsRef.current[currentStep - 1]!;
+    requestAnimationFrame(() => {
+      heading.focus();
+    });
   }, [currentStep]);
 
   // Run AI generation
   const runAiGeneration = useCallback(async () => {
-    if (!report || !useCase || !sourceId) return;
+    // Only reachable from step 5, where the report, use case and source exist.
+    const aiReport = report!;
+    const aiUseCase = useCase!;
+    const aiSourceId = sourceId!;
 
-    const effectiveReport = applyLineExclusions(report, excludedLineIds);
+    const effectiveReport = applyLineExclusions(aiReport, excludedLineIds);
     const includedInvoiceIds = Array.from(
       new Set(
         effectiveReport.invoices
@@ -828,8 +889,8 @@ export function ReportWizardPage() {
 
     try {
       const result = await generateReportContent({
-        type: useCase,
-        sourceId,
+        type: aiUseCase,
+        sourceId: aiSourceId,
         language: reportLanguage,
         includedInvoiceIds,
         excludedLineIds: Array.from(excludedLineIds),
@@ -889,9 +950,7 @@ export function ReportWizardPage() {
   }, [limitInvalid, partsMode, currentStep, startSizing]);
 
   return (
-    <PageLayout title={t('sourceReports.title')}>
-      <SubNav tabs={BUDGET_TABS} ariaLabel={tCommon('subNav.budget')} />
-
+    <PageLayout title={pageTitle} breadcrumbs={<PageBreadcrumbs />}>
       <WizardStepper
         steps={steps}
         currentStep={currentStep}
@@ -919,7 +978,7 @@ export function ReportWizardPage() {
               }}
               tabIndex={-1}
             >
-              {steps[0]?.label}
+              {steps[0]!.label}
             </h2>
             <Step1UseCase value={useCase} onChange={handleUseCaseChange} t={t} />
             {useCase && (
@@ -942,8 +1001,9 @@ export function ReportWizardPage() {
               }}
               tabIndex={-1}
             >
-              {steps[1]?.label}
+              {steps[1]!.label}
             </h2>
+            {presetSourceMissing && <FormError message={t('sourceReports.presetSourceMissing')} />}
             <Step2Source
               sources={budgetSources}
               amounts={step2Amounts}
@@ -981,7 +1041,7 @@ export function ReportWizardPage() {
               }}
               tabIndex={-1}
             >
-              {steps[2]?.label}
+              {steps[2]!.label}
             </h2>
             {reportStatus === 'loading' && <Skeleton lines={5} />}
             {reportStatus === 'error' && (
@@ -991,70 +1051,86 @@ export function ReportWizardPage() {
                   type="button"
                   className={sharedStyles.btnSecondary}
                   onClick={() => {
-                    if (useCase && sourceId) {
-                      handleSourceChange(sourceId);
-                    }
+                    handleSourceChange(sourceId!);
                   }}
                 >
                   {t('common:button.retry')}
                 </button>
               </div>
             )}
-            {reportStatus === 'ready' &&
-              report &&
-              (() => {
-                const effectiveReport = applyLineExclusions(report, excludedLineIds);
-                return (
-                  <>
-                    <ReportInvoiceList
-                      report={effectiveReport}
-                      excludedInvoiceIds={excludedInvoiceIds}
-                      excludedLineIds={excludedLineIds}
-                      onToggle={(id, excluded) =>
-                        guardedUpdate(() =>
-                          dispatch({
-                            type: 'TOGGLE_INVOICE',
-                            payload: { invoiceId: id, excluded },
-                          }),
-                        )
-                      }
-                      onToggleAll={(excludeAll) =>
-                        guardedUpdate(() =>
-                          dispatch({ type: 'TOGGLE_ALL_INVOICES', payload: { excludeAll } }),
-                        )
-                      }
-                      onToggleLine={(lineId, excluded) =>
-                        guardedUpdate(() =>
-                          dispatch({ type: 'TOGGLE_LINE', payload: { lineId, excluded } }),
-                        )
-                      }
-                      t={t}
-                    />
-                    <div className={styles.buttonRow}>
-                      <button
-                        type="button"
-                        className={sharedStyles.btnSecondary}
-                        onClick={() => dispatch({ type: 'GO_TO_STEP', payload: { step: 2 } })}
-                      >
-                        {t('common:button.back')}
-                      </button>
-                      <button
-                        type="button"
-                        className={sharedStyles.btnPrimary}
-                        onClick={() => dispatch({ type: 'GO_TO_STEP', payload: { step: 4 } })}
-                        disabled={excludedInvoiceIds.size === report.invoices.length}
-                        title={
-                          excludedInvoiceIds.size === report.invoices.length
-                            ? t('sourceReports.selectAtLeastOne')
-                            : undefined
-                        }
-                      >
-                        {t('common:button.next')}
-                      </button>
-                    </div>
-                  </>
-                );
-              })()}
+            {reportStatus === 'ready' && report && selection && (
+              <>
+                <p className={styles.stepHelper}>
+                  {t('sourceReports.invoicesHelper', {
+                    type: t(I18N_UNION_KEYS.reportUseCase.key(report.type)),
+                    source: report.source.name,
+                    helper: t(I18N_UNION_KEYS.reportUseCaseHelper.key(report.type)),
+                  })}
+                </p>
+                <ReportInvoiceList
+                  report={applyLineExclusions(report, excludedLineIds)}
+                  rawReport={report}
+                  selection={selection}
+                  excludedInvoiceIds={excludedInvoiceIds}
+                  excludedLineIds={excludedLineIds}
+                  onToggle={(id, excluded) =>
+                    guardedUpdate(() =>
+                      dispatch({
+                        type: 'TOGGLE_INVOICE',
+                        payload: { invoiceId: id, excluded },
+                      }),
+                    )
+                  }
+                  onToggleInvoices={(invoiceIds, excluded) =>
+                    guardedUpdate(() =>
+                      dispatch({
+                        type: 'SET_INVOICES_EXCLUDED',
+                        payload: { invoiceIds, excluded },
+                      }),
+                    )
+                  }
+                  onToggleAll={(excludeAll) =>
+                    guardedUpdate(() =>
+                      dispatch({ type: 'TOGGLE_ALL_INVOICES', payload: { excludeAll } }),
+                    )
+                  }
+                  onToggleLine={(lineId, excluded) =>
+                    guardedUpdate(() =>
+                      dispatch({ type: 'TOGGLE_LINE', payload: { lineId, excluded } }),
+                    )
+                  }
+                  onBack={() => dispatch({ type: 'GO_TO_STEP', payload: { step: 2 } })}
+                  t={t}
+                />
+                <div className={styles.buttonRow}>
+                  <button
+                    type="button"
+                    className={sharedStyles.btnSecondary}
+                    onClick={() => dispatch({ type: 'GO_TO_STEP', payload: { step: 2 } })}
+                  >
+                    {t('common:button.back')}
+                  </button>
+                  <button
+                    type="button"
+                    className={`${sharedStyles.btnPrimary} ${styles.inertPrimary}`}
+                    onClick={
+                      selection.count === 0
+                        ? undefined
+                        : () => dispatch({ type: 'GO_TO_STEP', payload: { step: 4 } })
+                    }
+                    aria-disabled={selection.count === 0 || undefined}
+                    aria-describedby={selection.count === 0 ? selectAtLeastOneId : undefined}
+                  >
+                    {t('common:button.next')}
+                  </button>
+                  {selection.count === 0 && (
+                    <span id={selectAtLeastOneId} className={sharedStyles.srOnly}>
+                      {t('sourceReports.selectAtLeastOne')}
+                    </span>
+                  )}
+                </div>
+              </>
+            )}
           </div>
         )}
 
@@ -1066,7 +1142,7 @@ export function ReportWizardPage() {
               }}
               tabIndex={-1}
             >
-              {steps[3]?.label}
+              {steps[3]!.label}
             </h2>
             {sizing.phase !== 'idle' ? (
               <Step4SizingPhase
@@ -1137,10 +1213,11 @@ export function ReportWizardPage() {
             <h2
               ref={(el) => {
                 stepHeadingsRef.current[4] = el;
+                step5HeadingRef.current = el;
               }}
               tabIndex={-1}
             >
-              {steps[4]?.label}
+              {steps[4]!.label}
             </h2>
 
             {/* AI Generation row (only when the LLM is configured) */}
@@ -1226,13 +1303,13 @@ export function ReportWizardPage() {
             <Step5Actions
               useCase={useCase!}
               paperlessStatus={paperlessStatus}
+              sourceId={sourceId!}
               isMarkingClaimed={isMarkingClaimed}
-              claimError={claimError}
               claimSuccess={claimSuccess}
               claimedInvoiceCount={claimedInvoiceCount}
               claimedDepositCount={claimedDepositCount}
               finishedWithoutMarking={finishedWithoutMarking}
-              selectedInvoiceCount={report ? report.invoices.length - excludedInvoiceIds.size : 0}
+              selectedInvoiceCount={selection!.count}
               onPreviewPdf={handlePreviewPdf}
               onDownload={handleDownload}
               onMarkClaimed={() => setShowClaimConfirm(true)}
@@ -1264,113 +1341,71 @@ export function ReportWizardPage() {
 
       {/* Discard edits confirmation modal */}
       {showDiscardConfirm && (
-        <Modal
+        <ConfirmDialog
           title={
             isGeneratingOnly(wizardState)
               ? t('sourceReports.editable.discardConfirmTitleGenerating')
               : t('sourceReports.editable.discardConfirmTitle')
           }
-          onClose={() => {
+          lead={
+            isGeneratingOnly(wizardState)
+              ? t('sourceReports.editable.discardConfirmBodyGenerating')
+              : t('sourceReports.editable.discardConfirmBody')
+          }
+          confirmLabel={t('sourceReports.editable.discardAndContinue')}
+          busyLabel={t('sourceReports.editable.discardAndContinue')}
+          cancelLabel={t('sourceReports.editable.keepEditing')}
+          busy={false}
+          onConfirm={() => {
+            const run = pendingChangeRef.current;
+            setShowDiscardConfirm(false);
+            pendingChangeRef.current = null;
+            run?.();
+          }}
+          onCancel={() => {
             setShowDiscardConfirm(false);
             pendingChangeRef.current = null;
           }}
-          footer={
-            <div className={styles.modalFooter}>
-              <button
-                type="button"
-                className={sharedStyles.btnPrimary}
-                onClick={() => {
-                  pendingChangeRef.current?.();
-                  setShowDiscardConfirm(false);
-                  pendingChangeRef.current = null;
-                }}
-              >
-                {t('sourceReports.editable.discardAndContinue')}
-              </button>
-              <button
-                type="button"
-                className={sharedStyles.btnSecondary}
-                onClick={() => {
-                  setShowDiscardConfirm(false);
-                  pendingChangeRef.current = null;
-                }}
-              >
-                {t('sourceReports.editable.keepEditing')}
-              </button>
-            </div>
-          }
-        >
-          <p>
-            {isGeneratingOnly(wizardState)
-              ? t('sourceReports.editable.discardConfirmBodyGenerating')
-              : t('sourceReports.editable.discardConfirmBody')}
-          </p>
-        </Modal>
+          restoreToOpenerOnConfirm
+          testIdPrefix="report-discard"
+        />
       )}
 
-      {/* Claim confirmation modal */}
-      {showClaimConfirm && report && (
-        <Modal
-          title={t('sourceReports.confirmClaimTitle')}
-          onClose={() => setShowClaimConfirm(false)}
-          footer={
-            <div className={styles.modalFooter}>
-              <button
-                type="button"
-                className={sharedStyles.btnSecondary}
-                onClick={() => setShowClaimConfirm(false)}
-              >
-                {t('common:button.cancel')}
-              </button>
-              <button
-                type="button"
-                className={sharedStyles.btnPrimary}
-                onClick={handleMarkClaimed}
-                disabled={isMarkingClaimed}
-              >
-                {t('common:button.confirm')}
-              </button>
-            </div>
-          }
-        >
-          <p>
-            {t('sourceReports.confirmClaimBody', {
-              count: report.invoices.length - excludedInvoiceIds.size,
-              pendingCount: report.invoices.filter(
-                (inv) => inv.status === 'pending' && !excludedInvoiceIds.has(inv.invoiceId),
-              ).length,
-            })}
-          </p>
-
-          {(() => {
-            // Find invoices with excluded lines (and not excluded at invoice level)
-            const invoicesWithExcludedItems = report.invoices.filter(
-              (inv) =>
-                !excludedInvoiceIds.has(inv.invoiceId) &&
-                inv.budgetLinesForSource.some((line) => excludedLineIds.has(line.id)),
-            );
-
-            return invoicesWithExcludedItems.length > 0 ? (
-              <div className={styles.warningBlock} role="alert">
-                <div className={styles.warningIconContainer}>
-                  <svg
-                    className={styles.warningIcon}
-                    viewBox="0 0 24 24"
-                    fill="currentColor"
-                    aria-hidden="true"
-                  >
-                    <path d="M1 21h22L12 2 1 21zm12-3h-2v-2h2v2zm0-4h-2v-4h2v4z" />
-                  </svg>
-                </div>
-                <p className={styles.warningBody}>
+      {/* Mark as submitted confirmation */}
+      {showClaimConfirm && report && selection && (
+        <ConfirmDialog
+          title={t('sourceReports.mark.title', { count: selection.count })}
+          lead={
+            <>
+              <p className={styles.markTotal}>
+                {t('sourceReports.mark.total', { amount: formatCurrency(selection.total) })}
+              </p>
+              <p className={styles.markMoves}>
+                {t('sourceReports.mark.moves', { source: report.source.name })}
+              </p>
+              {invoicesWithExcludedItems > 0 && (
+                <div className={sharedStyles.bannerWarning}>
                   {t('sourceReports.confirmClaimExcludedItemsWarning', {
-                    count: invoicesWithExcludedItems.length,
+                    count: invoicesWithExcludedItems,
                   })}
-                </p>
-              </div>
-            ) : null;
-          })()}
-        </Modal>
+                </div>
+              )}
+            </>
+          }
+          confirmLabel={t('sourceReports.mark.confirm')}
+          busyLabel={t('sourceReports.mark.busy')}
+          busy={isMarkingClaimed}
+          error={claimError || null}
+          blocked={claimBlocked}
+          onConfirm={() => void handleMarkClaimed()}
+          onCancel={() => {
+            setShowClaimConfirm(false);
+            setClaimError('');
+            setClaimBlocked(false);
+          }}
+          returnFocusRef={step5HeadingRef}
+          testIdPrefix="report-mark"
+        />
       )}
 
       {/* PDF preview modal */}
@@ -1437,40 +1472,26 @@ export function ReportWizardPage() {
 
       {/* AI overwrite confirmation modal */}
       {showAiOverwriteConfirm && (
-        <Modal
+        <ConfirmDialog
           title={t('sourceReports.editable.aiOverwriteConfirmTitle')}
-          onClose={() => {
+          lead={t('sourceReports.editable.aiOverwriteConfirmBody')}
+          confirmLabel={t('sourceReports.editable.aiOverwriteAndGenerate')}
+          busyLabel={t('sourceReports.editable.aiOverwriteAndGenerate')}
+          cancelLabel={t('sourceReports.editable.keepEditing')}
+          busy={false}
+          onConfirm={() => {
+            const run = pendingAiGenerationRef.current;
+            setShowAiOverwriteConfirm(false);
+            pendingAiGenerationRef.current = null;
+            run?.();
+          }}
+          onCancel={() => {
             setShowAiOverwriteConfirm(false);
             pendingAiGenerationRef.current = null;
           }}
-          footer={
-            <div className={styles.modalFooter}>
-              <button
-                type="button"
-                className={sharedStyles.btnPrimary}
-                onClick={() => {
-                  setShowAiOverwriteConfirm(false);
-                  pendingAiGenerationRef.current?.();
-                  pendingAiGenerationRef.current = null;
-                }}
-              >
-                {t('sourceReports.editable.aiOverwriteAndGenerate')}
-              </button>
-              <button
-                type="button"
-                className={sharedStyles.btnSecondary}
-                onClick={() => {
-                  setShowAiOverwriteConfirm(false);
-                  pendingAiGenerationRef.current = null;
-                }}
-              >
-                {t('sourceReports.editable.keepEditing')}
-              </button>
-            </div>
-          }
-        >
-          <p>{t('sourceReports.editable.aiOverwriteConfirmBody')}</p>
-        </Modal>
+          restoreToOpenerOnConfirm
+          testIdPrefix="report-ai-overwrite"
+        />
       )}
     </PageLayout>
   );

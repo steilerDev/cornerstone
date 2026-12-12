@@ -1,4 +1,5 @@
-import { useState, useRef, useEffect, useCallback } from 'react';
+import { useState, useRef, useEffect, useLayoutEffect, useCallback, useId } from 'react';
+import type { FocusEvent } from 'react';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
@@ -10,6 +11,7 @@ import {
   size,
   FloatingPortal,
 } from '@floating-ui/react';
+import { foldSearchText } from '@cornerstone/shared';
 import { useDebouncedCallback } from '../../hooks/useDebouncedCallback.js';
 import { useClickOutside } from '../../hooks/useClickOutside.js';
 
@@ -27,12 +29,26 @@ export interface SearchPickerCreateAction<T> {
    *  (focus moves to the clear button) or null when cancelled (focus returns to the input).
    *  A rejection is treated as null. */
   onCreate: (query: string) => Promise<T | null>;
+  /**
+   * 'always' (default): the row is always last.
+   * 'noExactMatch': only for a non-empty trimmed query, after loading, without an error, when no
+   * result's label equals the query (folded on both sides). With zero results it replaces the
+   * "No results" line.
+   */
+  show?: 'always' | 'noExactMatch';
+  /**
+   * With 'noExactMatch': also show the row while the query is empty (after loading, no error),
+   * labelled by `getLabel('')` and created with an empty query (e.g. a name the caller knows).
+   */
+  showWhenEmpty?: boolean;
 }
 
 export interface SearchPickerInputAriaProps {
   'aria-required'?: boolean;
   'aria-invalid'?: boolean;
   'aria-describedby'?: string;
+  /** For inputs that have no visible label. */
+  'aria-label'?: string;
 }
 
 export interface SearchPickerProps<T> {
@@ -43,11 +59,18 @@ export interface SearchPickerProps<T> {
   excludeIds: string[];
   disabled?: boolean;
   placeholder?: string;
-  searchFn: (query: string, excludeIds: string[]) => Promise<T[]>;
+  searchFn: (query: string, excludeIds: string[], signal: AbortSignal) => Promise<T[]>;
   renderItem: (item: T) => { id: string; label: string };
   renderSecondary?: (item: T) => ReactNode;
   renderSelectedLabel?: (item: T) => string;
-  getStatusBorderColor?: (item: T) => string | undefined;
+  /** Results render in groups, in order of first appearance (e.g. Who: Companies, Household members). */
+  groupBy?: (item: T) => { readonly id: string; readonly label: string };
+  /** Replaces the visible title text of a result option (e.g. an area path). */
+  renderOptionLabel?: (item: T) => ReactNode;
+  /** aria-label of a result option, when its visible text does not read well (area paths). */
+  getOptionAriaLabel?: (item: T) => string;
+  /** Muted text after the selected title (Who: "Company" / "Household member"); null = initialTitle mode. */
+  getSelectedSuffix?: (item: T | null) => string | undefined;
   specialOptions?: SpecialOption[];
   showItemsOnFocus?: boolean;
   initialTitle?: string;
@@ -57,6 +80,22 @@ export interface SearchPickerProps<T> {
   searchErrorMessage?: string;
   createAction?: SearchPickerCreateAction<T>;
   inputAriaProps?: SearchPickerInputAriaProps;
+  /** Same-line, right-aligned text after the title (e.g. an amount). */
+  renderTrailing?: (item: T) => ReactNode;
+  /** data-testid of a result option row. */
+  getOptionTestId?: (item: T) => string;
+  /** data-testid of the search input (absent while a selection is shown instead of the input). */
+  inputTestId?: string;
+  /**
+   * Add mode: a selection (or a created item) calls onChange/onSelectItem but never shows a
+   * selected display — the input stays, empties and keeps focus (quietly; no reopen).
+   */
+  clearOnSelect?: boolean;
+  /**
+   * Focus the picker when it mounts, without opening its dropdown (it opens on typing, click or
+   * ArrowDown as usual). The input takes focus; with a selection shown, the Clear button does.
+   */
+  autoFocus?: boolean;
 }
 
 export function SearchPicker<T>({
@@ -71,7 +110,10 @@ export function SearchPicker<T>({
   renderItem,
   renderSecondary,
   renderSelectedLabel,
-  getStatusBorderColor,
+  groupBy,
+  renderOptionLabel,
+  getOptionAriaLabel,
+  getSelectedSuffix,
   specialOptions,
   showItemsOnFocus,
   initialTitle,
@@ -81,6 +123,11 @@ export function SearchPicker<T>({
   searchErrorMessage,
   createAction,
   inputAriaProps,
+  renderTrailing,
+  getOptionTestId,
+  inputTestId,
+  clearOnSelect = false,
+  autoFocus = false,
 }: SearchPickerProps<T>) {
   const { t } = useTranslation('common');
   const resolvedPlaceholder = placeholder ?? t('search.placeholder');
@@ -93,6 +140,9 @@ export function SearchPicker<T>({
   const [results, setResults] = useState<T[]>([]);
   const [isOpen, setIsOpen] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
+  // True from typing until the search for the current text answers: the list still shows the
+  // answer to an older query, so a "New ‹text›" row computed from it would be stale.
+  const [searchPending, setSearchPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [selectedItem, setSelectedItem] = useState<T | null>(null);
   // Track whether the user has explicitly cleared an initialTitle-based selection
@@ -107,11 +157,79 @@ export function SearchPicker<T>({
       ? (specialOptions.find((opt) => opt.id === value) ?? null)
       : null;
 
+  const groupBaseId = useId();
+
   const containerRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const clearButtonRef = useRef<HTMLButtonElement>(null);
-  const pendingClearFocusRef = useRef(false);
+  // Selected state: the visible field label names the selection group (#2261). The label is owned
+  // by the caller, so find it through `label[for=id]` and give it an id when it has none. The
+  // attribute is set on the DOM node directly (not through state) so no extra render is needed.
+  const fallbackAriaLabel = inputAriaProps?.['aria-label'];
+  // Intentionally no dependency array: re-syncs aria-labelledby every render because the caller owns the label.
+  useLayoutEffect(() => {
+    const group = containerRef.current?.querySelector<HTMLElement>(`.${styles.selectedDisplay}`);
+    if (!group) return;
+    let labelId: string | undefined;
+    if (id) {
+      const escaped = typeof CSS !== 'undefined' && CSS.escape ? CSS.escape(id) : id;
+      const label = document.querySelector<HTMLLabelElement>(`label[for="${escaped}"]`);
+      if (label) {
+        if (!label.id && !document.getElementById(`${id}-label`)) {
+          label.id = `${id}-label`; // React does not own the id of a label rendered without one
+        }
+        labelId = label.id || undefined;
+      }
+    }
+    if (labelId) {
+      group.setAttribute('aria-labelledby', labelId);
+      group.removeAttribute('aria-label');
+    } else {
+      group.removeAttribute('aria-labelledby');
+      if (fallbackAriaLabel) group.setAttribute('aria-label', fallbackAriaLabel);
+      else group.removeAttribute('aria-label');
+    }
+  });
+  // Where focus is headed once the picker has re-rendered: the selection chip's Clear button
+  // (after a selection) or the input (after Clear). Kept until that element has mounted, so a
+  // parent that updates `value` asynchronously still gets the focus.
+  const pendingFocusRef = useRef<'clear' | 'input' | null>(null);
+  const pendingFocusTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const suppressFocusOpenRef = useRef(false);
+  // True from a Tab keydown until the end of that task: the focus event of a keyboard arrival
+  // fires inside it, a programmatic focus does not.
+  const tabArrivalRef = useRef(false);
+
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Tab') return;
+      tabArrivalRef.current = true;
+      if (timer !== null) clearTimeout(timer);
+      timer = setTimeout(() => {
+        tabArrivalRef.current = false;
+        timer = null;
+      }, 0);
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown, true);
+      if (timer !== null) clearTimeout(timer);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!autoFocus) return;
+    if (inputRef.current) {
+      suppressFocusOpenRef.current = true;
+      inputRef.current.focus();
+    } else {
+      clearButtonRef.current?.focus();
+    }
+  }, [autoFocus]);
+  const searchControllerRef = useRef<AbortController | null>(null);
+  // Text of the latest keystroke; read only to decide whether a search answer may clear searchPending
+  const typedQueryRef = useRef('');
 
   const { refs, floatingStyles, isPositioned } = useFloating({
     open: isOpen,
@@ -141,6 +259,7 @@ export function SearchPicker<T>({
     if (value === '') {
       setSelectedItem(null);
       setSearchTerm('');
+      setSearchPending(false);
       setInitialTitleCleared(false);
     } else {
       if (specialOptions?.some((opt) => opt.id === value)) {
@@ -150,17 +269,33 @@ export function SearchPicker<T>({
     /* eslint-enable @eslint-react/set-state-in-effect */
   }, [value, specialOptions]);
 
+  // Abort the in-flight search when the picker unmounts
+  useEffect(
+    () => () => {
+      searchControllerRef.current?.abort();
+    },
+    [],
+  );
+
   const fetchInitialResults = useCallback(async () => {
+    searchControllerRef.current?.abort();
+    const controller = new AbortController();
+    searchControllerRef.current = controller;
     setIsLoading(true);
     setError(null);
     try {
-      const response = await searchFn('', excludeIds);
+      const response = await searchFn('', excludeIds, controller.signal);
+      if (searchControllerRef.current !== controller) return;
       setResults(response);
     } catch {
+      if (searchControllerRef.current !== controller) return;
       setError(resolvedLoadError);
       setResults([]);
     } finally {
-      setIsLoading(false);
+      if (searchControllerRef.current === controller) {
+        setIsLoading(false);
+        if (typedQueryRef.current.trim() === '') setSearchPending(false);
+      }
     }
   }, [excludeIds, searchFn, resolvedLoadError]);
 
@@ -172,17 +307,25 @@ export function SearchPicker<T>({
         return;
       }
 
+      searchControllerRef.current?.abort();
+      const controller = new AbortController();
+      searchControllerRef.current = controller;
       setIsLoading(true);
       setError(null);
 
       try {
-        const response = await searchFn(query, excludeIds);
+        const response = await searchFn(query, excludeIds, controller.signal);
+        if (searchControllerRef.current !== controller) return;
         setResults(response);
       } catch {
+        if (searchControllerRef.current !== controller) return;
         setError(resolvedSearchError);
         setResults([]);
       } finally {
-        setIsLoading(false);
+        if (searchControllerRef.current === controller) {
+          setIsLoading(false);
+          if (query === typedQueryRef.current) setSearchPending(false);
+        }
       }
     },
     [excludeIds, fetchInitialResults, searchFn, resolvedSearchError],
@@ -193,21 +336,65 @@ export function SearchPicker<T>({
   const handleInputChange = (inputValue: string) => {
     setSearchTerm(inputValue);
     setIsOpen(true);
+    typedQueryRef.current = inputValue;
+    setSearchPending(true);
     debouncedSearch.trigger(inputValue);
   };
 
+  // Opens the closed list. Typed text stays in the input (e.g. after a cancelled inline
+  // create), so the list matches it instead of showing the unfiltered initial list.
+  const openList = () => {
+    if (showItemsOnFocus || specialOptions || createAction) {
+      setIsOpen(true);
+      if (searchTerm.trim()) void performSearch(searchTerm);
+      else void fetchInitialResults();
+    } else if (searchTerm.trim()) {
+      setIsOpen(true);
+    }
+  };
+
+  // Focus opens the list only for keyboard arrival (Tab / Shift+Tab). Pointer arrival opens it
+  // through handleClick; app-driven focus (a dialog's initial focus, focus restore, any
+  // programmatic .focus()) never does, so a picker that is a dialog's first field cannot cover
+  // the dialog footer.
   const handleFocus = () => {
     if (suppressFocusOpenRef.current) {
       suppressFocusOpenRef.current = false;
       return;
     }
-    if (showItemsOnFocus || specialOptions || createAction) {
-      setIsOpen(true);
-      fetchInitialResults();
-    } else if (searchTerm.trim()) {
-      setIsOpen(true);
-    }
+    if (!tabArrivalRef.current) return;
+    openList();
   };
+
+  // Focus leaving the picker (Tab, programmatic focus elsewhere) closes the list. Focus moving into
+  // the listbox (portaled, but React bubbles its events here) or onto the picker's own controls keeps
+  // it open. Nothing is committed: only a selection sets the value.
+  const handleBlur = (event: FocusEvent<HTMLDivElement>) => {
+    const next = event.relatedTarget as Node | null;
+    if (next && (containerRef.current!.contains(next) || refs.floating.current?.contains(next))) {
+      return;
+    }
+    setIsOpen(false);
+  };
+
+  // A click on the already focused, closed input opens it like focus would (no focus event fires)
+  const handleClick = () => {
+    if (isOpen) return;
+    openList();
+  };
+
+  const trimmedTerm = searchTerm.trim();
+  const showCreateRow =
+    createAction !== undefined &&
+    (createAction.show !== 'noExactMatch' ||
+      ((trimmedTerm !== '' || createAction.showWhenEmpty === true) &&
+        !isLoading &&
+        !searchPending &&
+        !error &&
+        !results.some(
+          (item) => foldSearchText(renderItem(item).label) === foldSearchText(trimmedTerm),
+        )));
+  const createLabel = createAction ? createAction.getLabel(trimmedTerm) : '';
 
   const getOptions = () =>
     Array.from(refs.floating.current?.querySelectorAll<HTMLElement>('[role="option"]') ?? []);
@@ -232,12 +419,7 @@ export function SearchPicker<T>({
       if (options.length > 0) {
         options[0]!.focus();
       } else if (!isOpen) {
-        if (showItemsOnFocus || specialOptions || createAction) {
-          setIsOpen(true);
-          void fetchInitialResults();
-        } else if (searchTerm.trim()) {
-          setIsOpen(true);
-        }
+        openList();
       }
     } else if (e.key === 'ArrowUp') {
       const options = isOpen ? getOptions() : [];
@@ -278,11 +460,40 @@ export function SearchPicker<T>({
     }
   };
 
+  // Bounded: a parent that never accepts the value must not steal focus later.
+  const armPendingFocus = (target: 'clear' | 'input') => {
+    pendingFocusRef.current = target;
+    if (pendingFocusTimerRef.current) clearTimeout(pendingFocusTimerRef.current);
+    pendingFocusTimerRef.current = setTimeout(() => {
+      pendingFocusRef.current = null;
+      pendingFocusTimerRef.current = null;
+    }, 3000);
+  };
+
+  const abortSearch = () => {
+    debouncedSearch.cancel();
+    searchControllerRef.current?.abort();
+    searchControllerRef.current = null;
+    setIsLoading(false);
+    setSearchPending(false);
+  };
+
   const handleSelect = (item: T) => {
     const rendered = renderItem(item);
+    abortSearch();
+    if (clearOnSelect) {
+      onChange(rendered.id);
+      onSelectItem?.({ id: rendered.id, label: rendered.label });
+      setIsOpen(false);
+      setSearchTerm('');
+      setResults([]);
+      focusInputQuietly();
+      return;
+    }
     setSelectedItem(item);
     // Once the user selects an item, the pre-populated initialTitle is no longer the source of truth
     setInitialTitleCleared(true);
+    armPendingFocus('clear');
     onChange(rendered.id);
     onSelectItem?.({ id: rendered.id, label: rendered.label });
     setIsOpen(false);
@@ -291,6 +502,8 @@ export function SearchPicker<T>({
   };
 
   const handleSelectSpecial = (opt: SpecialOption) => {
+    abortSearch();
+    armPendingFocus('clear');
     setSelectedItem(null); // clear any real item selection
     setSpecialSelected(true);
     onChange(opt.id);
@@ -304,33 +517,64 @@ export function SearchPicker<T>({
     if (!createAction) return;
     const query = searchTerm.trim();
     setIsOpen(false);
-    debouncedSearch.cancel();
+    abortSearch();
+    // The input keeps focus while the dialog opens (a press on the row does not move it), so the
+    // dialog's own focus restore lands on it before this promise settles: that must not reopen.
+    suppressFocusOpenRef.current = true;
     const created = await createAction.onCreate(query).catch(() => null);
+    suppressFocusOpenRef.current = false;
     if (created) {
-      pendingClearFocusRef.current = true;
       handleSelect(created);
     } else {
       suppressFocusOpenRef.current = true;
       inputRef.current?.focus();
+      // The focus event is synchronous; clear the flag in case none fired (already focused).
+      suppressFocusOpenRef.current = false;
     }
   };
 
-  // Move focus to the clear button once the created item is rendered as selected
-  useEffect(() => {
-    if (pendingClearFocusRef.current && clearButtonRef.current) {
+  // Land pending focus as soon as its target exists. While the chip has not rendered yet (the
+  // parent updates `value` later, or never), focus stays on the input so it never falls to <body>.
+  useLayoutEffect(() => {
+    const target = pendingFocusRef.current;
+    if (!target) return;
+    const done = () => {
+      pendingFocusRef.current = null;
+      if (pendingFocusTimerRef.current) clearTimeout(pendingFocusTimerRef.current);
+      pendingFocusTimerRef.current = null;
+    };
+    if (target === 'clear' && clearButtonRef.current) {
       clearButtonRef.current.focus();
-      pendingClearFocusRef.current = false;
+      done();
+    } else if (target === 'input' && inputRef.current) {
+      inputRef.current.focus();
+      done();
+    } else if (
+      target === 'clear' &&
+      inputRef.current &&
+      (document.activeElement === document.body || document.activeElement === null)
+    ) {
+      focusInputQuietly();
     }
   });
 
+  useEffect(
+    () => () => {
+      if (pendingFocusTimerRef.current) clearTimeout(pendingFocusTimerRef.current);
+    },
+    [],
+  );
+
   const handleClear = () => {
+    abortSearch();
     setSelectedItem(null);
     setInitialTitleCleared(true);
     setSpecialSelected(false);
     onChange('');
     setSearchTerm('');
     setResults([]);
-    inputRef.current?.focus();
+    // The input is not mounted yet; focus it (opening the list as a normal focus does) after the re-render
+    armPendingFocus('input');
   };
 
   const setInputRef = useCallback(
@@ -341,19 +585,79 @@ export function SearchPicker<T>({
     [refs],
   );
 
+  const renderOption = (item: T) => {
+    const rendered = renderItem(item);
+    const secondary = renderSecondary?.(item);
+    const trailing = renderTrailing?.(item);
+    const hasSecondary = secondary !== undefined && secondary !== null;
+    const title = renderOptionLabel ? renderOptionLabel(item) : rendered.label;
+    return (
+      <button
+        key={rendered.id}
+        type="button"
+        role="option"
+        aria-selected={false}
+        aria-label={getOptionAriaLabel?.(item)}
+        className={`${styles.resultOption} ${hasSecondary ? styles.resultOptionTwoLine : ''}`}
+        data-testid={getOptionTestId?.(item)}
+        onClick={() => handleSelect(item)}
+      >
+        {hasSecondary ? (
+          <span className={styles.resultContent}>
+            <span className={styles.resultTitle}>{title}</span>
+            <span
+              className={styles.resultSecondary}
+              title={typeof secondary === 'string' ? secondary : undefined}
+            >
+              {secondary}
+            </span>
+          </span>
+        ) : (
+          <span className={styles.resultTitle}>{title}</span>
+        )}
+        {trailing !== undefined && trailing !== null && (
+          <span className={styles.resultTrailing}>{trailing}</span>
+        )}
+      </button>
+    );
+  };
+
+  const renderResults = () => {
+    if (!groupBy) return results.map(renderOption);
+    const groups: { id: string; label: string; items: T[] }[] = [];
+    for (const item of results) {
+      const group = groupBy(item);
+      const existing = groups.find((g) => g.id === group.id);
+      if (existing) existing.items.push(item);
+      else groups.push({ id: group.id, label: group.label, items: [item] });
+    }
+    return groups.map((group) => {
+      const headingId = `${groupBaseId}-${group.id}`;
+      return (
+        <div key={group.id} role="group" aria-labelledby={headingId}>
+          <div id={headingId} className={styles.groupHeading}>
+            {group.label}
+          </div>
+          {group.items.map(renderOption)}
+        </div>
+      );
+    });
+  };
+
   // If a special option is selected, show it in a display similar to selectedItem
   if (selectedSpecial) {
     return (
       <div className={styles.container} ref={containerRef}>
-        <div className={styles.selectedDisplay}>
+        <div className={styles.selectedDisplay} role="group">
           <span className={`${styles.selectedTitle} ${styles.selectedTitleSpecial}`}>
             {selectedSpecial.label}
           </span>
           <button
+            ref={clearButtonRef}
             type="button"
             className={styles.clearButton}
             onClick={handleClear}
-            aria-label={t('aria.clearSelection')}
+            aria-label={t('aria.clearSelectionOf', { title: selectedSpecial.label })}
             disabled={disabled}
           >
             &times;
@@ -365,15 +669,18 @@ export function SearchPicker<T>({
 
   // Show initialTitle when value is pre-populated and not yet changed by the user
   if (initialTitle && value && !initialTitleCleared) {
+    const suffix = getSelectedSuffix?.(null);
     return (
       <div className={styles.container} ref={containerRef}>
-        <div className={styles.selectedDisplay}>
+        <div className={styles.selectedDisplay} role="group">
           <span className={styles.selectedTitle}>{initialTitle}</span>
+          {suffix && <span className={styles.selectedSuffix}>{suffix}</span>}
           <button
+            ref={clearButtonRef}
             type="button"
             className={styles.clearButton}
             onClick={handleClear}
-            aria-label={t('aria.clearSelection')}
+            aria-label={t('aria.clearSelectionOf', { title: initialTitle })}
             disabled={disabled}
           >
             &times;
@@ -383,24 +690,22 @@ export function SearchPicker<T>({
     );
   }
 
-  if (selectedItem) {
-    const borderColor = getStatusBorderColor?.(selectedItem);
+  if (selectedItem && value !== '') {
+    const suffix = getSelectedSuffix?.(selectedItem);
     const label = renderSelectedLabel
       ? renderSelectedLabel(selectedItem)
       : renderItem(selectedItem).label;
     return (
       <div className={styles.container} ref={containerRef}>
-        <div
-          className={styles.selectedDisplay}
-          style={borderColor ? { borderLeftColor: borderColor } : undefined}
-        >
+        <div className={styles.selectedDisplay} role="group">
           <span className={styles.selectedTitle}>{label}</span>
+          {suffix && <span className={styles.selectedSuffix}>{suffix}</span>}
           <button
             ref={clearButtonRef}
             type="button"
             className={styles.clearButton}
             onClick={handleClear}
-            aria-label={t('aria.clearSelection')}
+            aria-label={t('aria.clearSelectionOf', { title: label })}
             disabled={disabled}
           >
             &times;
@@ -411,16 +716,18 @@ export function SearchPicker<T>({
   }
 
   return (
-    <div className={styles.container} ref={containerRef}>
+    <div className={styles.container} ref={containerRef} onBlur={handleBlur}>
       <input
         id={id}
         ref={setInputRef}
+        data-testid={inputTestId}
         type="text"
         className={styles.input}
         placeholder={resolvedPlaceholder}
         value={searchTerm}
         onChange={(e) => handleInputChange(e.target.value)}
         onFocus={handleFocus}
+        onClick={handleClick}
         onKeyDown={handleInputKeyDown}
         disabled={disabled}
         {...inputAriaProps}
@@ -435,6 +742,9 @@ export function SearchPicker<T>({
             className={styles.portalDropdown}
             role="listbox"
             onKeyDown={handleListKeyDown}
+            // Keep focus where it is on a press, so the input's blur cannot close the list (and
+            // unmount the option) before the click lands (Safari does not focus buttons on press).
+            onMouseDown={(event) => event.preventDefault()}
           >
             {/* Special options at the top */}
             {specialOptions && specialOptions.length > 0 && (
@@ -464,41 +774,15 @@ export function SearchPicker<T>({
 
             {!isLoading && error && <div className={styles.errorMessage}>{error}</div>}
 
+            {!isLoading && !error && results.length > 0 && renderResults()}
+
             {!isLoading &&
               !error &&
-              results.length > 0 &&
-              results.map((item) => {
-                const rendered = renderItem(item);
-                const secondary = renderSecondary?.(item);
-                return (
-                  <button
-                    key={rendered.id}
-                    type="button"
-                    role="option"
-                    aria-selected={false}
-                    className={styles.resultOption}
-                    onClick={() => handleSelect(item)}
-                  >
-                    {secondary !== undefined && secondary !== null ? (
-                      <span className={styles.resultContent}>
-                        <span className={styles.resultTitle}>{rendered.label}</span>
-                        <span
-                          className={styles.resultSecondary}
-                          title={typeof secondary === 'string' ? secondary : undefined}
-                        >
-                          {secondary}
-                        </span>
-                      </span>
-                    ) : (
-                      <span className={styles.resultTitle}>{rendered.label}</span>
-                    )}
-                  </button>
-                );
-              })}
-
-            {!isLoading && !error && results.length === 0 && searchTerm.trim() && (
-              <div className={styles.stateMessage}>{resolvedNoResults}</div>
-            )}
+              results.length === 0 &&
+              searchTerm.trim() &&
+              !(showCreateRow && createAction?.show === 'noExactMatch') && (
+                <div className={styles.stateMessage}>{resolvedNoResults}</div>
+              )}
 
             {!isLoading && !error && results.length === 0 && !searchTerm.trim() && emptyHint && (
               <div className={styles.stateMessage}>{emptyHint}</div>
@@ -511,19 +795,20 @@ export function SearchPicker<T>({
               (!specialOptions || specialOptions.length === 0) &&
               !emptyHint && <div className={styles.stateMessage}>{resolvedEmptyHint}</div>}
 
-            {createAction && (
+            {createAction && showCreateRow && (
               <button
                 type="button"
                 role="option"
                 aria-selected={false}
                 className={`${styles.resultOption} ${styles.createOption}`}
+                title={createLabel}
                 onClick={() => void handleCreate()}
               >
                 <span aria-hidden="true" className={styles.createOptionIcon}>
                   +
                 </span>
                 <span className={`${styles.resultTitle} ${styles.createOptionLabel}`}>
-                  {createAction.getLabel(searchTerm.trim())}
+                  {createLabel}
                 </span>
               </button>
             )}

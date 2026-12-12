@@ -11,7 +11,7 @@
  *   GET    /api/photos/:id/thumbnail - serve thumbnail stream
  *   PATCH  /api/photos/reorder      - reorder photos for entity
  *   PATCH  /api/photos/:id          - update photo metadata
- *   DELETE /api/photos/:id          - delete photo
+ *   DELETE /api/photos/:id          - delete photo (200 { undo }, #2221)
  *
  * Strategy:
  *   - photoService module is fully mocked to avoid sharp native binary dependency
@@ -20,17 +20,25 @@
  *   - Auth is tested: all endpoints require a valid session
  */
 
-import { jest, describe, it, expect, beforeEach, afterEach } from '@jest/globals';
+import {
+  jest,
+  describe,
+  it,
+  expect,
+  beforeAll,
+  afterAll,
+  beforeEach,
+  afterEach,
+} from '@jest/globals';
 import { mkdtempSync, rmSync, mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import Fastify from 'fastify';
 import type { FastifyInstance } from 'fastify';
-import type { Photo, ApiErrorResponse } from '@cornerstone/shared';
-import type * as AppModule from '../app.js';
-import type * as UserServiceModule from '../services/userService.js';
-import type * as SessionServiceModule from '../services/sessionService.js';
+import type { Photo, ApiErrorResponse, DeletePhotoResponse } from '@cornerstone/shared';
 import { diaryEntries } from '../db/schema.js';
+import { NotFoundError } from '../errors/AppError.js';
+import { undoStore } from '../services/undoService.js';
 
 // ─── Mock photoService BEFORE importing app ────────────────────────────────────
 
@@ -43,6 +51,9 @@ const mockGetPhotosForEntity = jest.fn() as AnyMock;
 const mockUpdatePhoto = jest.fn() as AnyMock;
 const mockReorderPhotos = jest.fn() as AnyMock;
 const mockDeletePhoto = jest.fn() as AnyMock;
+const mockTrashPhoto = jest.fn() as AnyMock;
+const mockRestoreTrashedPhoto = jest.fn() as AnyMock;
+const mockPurgeTrashedPhoto = jest.fn() as AnyMock;
 const mockGetPhotoFilePath = jest.fn() as AnyMock;
 
 const mockDeletePhotosForEntity = jest.fn() as AnyMock;
@@ -57,24 +68,55 @@ jest.unstable_mockModule('../services/photoAnnotationService.js', () => ({
   clearAnnotation: mockClearAnnotation,
 }));
 
-jest.unstable_mockModule('../services/photoService.js', () => ({
-  uploadPhoto: mockUploadPhoto,
-  getPhoto: mockGetPhoto,
-  getPhotosForEntity: mockGetPhotosForEntity,
-  updatePhoto: mockUpdatePhoto,
-  reorderPhotos: mockReorderPhotos,
-  deletePhoto: mockDeletePhoto,
-  deletePhotosForEntity: mockDeletePhotosForEntity,
-  getPhotoFilePath: mockGetPhotoFilePath,
-  // Imported by photoSpotService (Story #2162); never invoked in this file
-  buildPhotoAssetUrls: jest.fn(),
-}));
+jest.unstable_mockModule('../services/photoService.js', async () => {
+  const shared = await import('@cornerstone/shared');
+  return {
+    // The signature-lock rule moved into photoService (#2226); mirror its real body so the
+    // route's lock decisions stay under test while the rest of the service is mocked.
+    isDiaryRowSignatureLocked: (entry: { status: 'draft' | 'saved'; metadata: string | null }) => {
+      let parsed: unknown;
+      try {
+        parsed = entry.metadata ? JSON.parse(entry.metadata) : null;
+      } catch {
+        return false;
+      }
+      return shared.isDiaryEntrySignatureLocked({
+        isSigned: shared.hasDiarySignatures(parsed),
+        status: entry.status,
+      });
+    },
+    // Read by backupDatabase (through the app) and by the route schemas' sibling check
+    ALLOWED_MIME_TYPES: new Set(['image/jpeg', 'image/png', 'image/webp']),
+    PHOTO_ID_PATTERN: /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/,
+    ...photoServiceMockExports(),
+  };
+});
 
-// ─── Dynamic imports (after mocks) ───────────────────────────────────────────
+function photoServiceMockExports() {
+  return {
+    uploadPhoto: mockUploadPhoto,
+    getPhoto: mockGetPhoto,
+    getPhotosForEntity: mockGetPhotosForEntity,
+    updatePhoto: mockUpdatePhoto,
+    reorderPhotos: mockReorderPhotos,
+    deletePhoto: mockDeletePhoto,
+    trashPhoto: mockTrashPhoto,
+    restoreTrashedPhoto: mockRestoreTrashedPhoto,
+    purgeTrashedPhoto: mockPurgeTrashedPhoto,
+    purgePhotoTrash: jest.fn(async () => undefined),
+    deletePhotosForEntity: mockDeletePhotosForEntity,
+    getPhotoFilePath: mockGetPhotoFilePath,
+    // Imported by photoSpotService (Story #2162); never invoked in this file
+    buildPhotoAssetUrls: jest.fn(),
+  };
+}
 
-let buildApp: typeof AppModule.buildApp;
-let userService: typeof UserServiceModule;
-let sessionService: typeof SessionServiceModule;
+// ─── Imports (after the mocks are registered) ────────────────────────────────
+// At the top level, so that the first test's beforeEach does not pay for loading the app
+
+const { buildApp } = await import('../app.js');
+const userService = await import('../services/userService.js');
+const sessionService = await import('../services/sessionService.js');
 
 // ─── Test fixtures ────────────────────────────────────────────────────────────
 
@@ -148,6 +190,15 @@ function buildMultipartBody(
 
 // ─── Test suite ───────────────────────────────────────────────────────────────
 
+// Photo ids are UUIDs: the file and thumbnail routes refuse anything else
+const PHOTO_UUID_1 = 'aaaaaaa1-0000-4000-8000-000000000001';
+const PHOTO_UUID_2 = 'aaaaaaa2-0000-4000-8000-000000000002';
+const PHOTO_UUID_3 = 'aaaaaaa3-0000-4000-8000-000000000003';
+const PHOTO_UUID_4 = 'aaaaaaa4-0000-4000-8000-000000000004';
+const PHOTO_UUID_5 = 'aaaaaaa5-0000-4000-8000-000000000005';
+const PHOTO_UUID_6 = 'aaaaaaa6-0000-4000-8000-000000000006';
+const PHOTO_UUID_7 = 'aaaaaaa7-0000-4000-8000-000000000007';
+
 describe('Photo Routes', () => {
   let app: FastifyInstance;
   let tempDir: string;
@@ -168,14 +219,8 @@ describe('Photo Routes', () => {
     process.env.PHOTO_STORAGE_PATH = photoStoragePath;
     process.env.PHOTO_MAX_FILE_SIZE_MB = '20';
 
-    // Import modules after mocks are set up
-    if (!buildApp) {
-      buildApp = (await import('../app.js')).buildApp;
-      userService = await import('../services/userService.js');
-      sessionService = await import('../services/sessionService.js');
-    }
-
     app = await buildApp();
+    undoStore.snapshots.clear();
 
     // Reset all mocks before each test
     jest.clearAllMocks();
@@ -186,6 +231,9 @@ describe('Photo Routes', () => {
     mockUpdatePhoto.mockReturnValue(null);
     mockReorderPhotos.mockReturnValue(undefined);
     mockDeletePhoto.mockResolvedValue(undefined);
+    mockTrashPhoto.mockImplementation((_db: unknown, _storage: unknown, id: unknown) => ({
+      row: { id },
+    }));
     mockGetPhotoFilePath.mockResolvedValue(null);
     mockSaveAnnotatedImage.mockResolvedValue(
       makePhoto({ annotatedAt: '2026-01-01T00:00:00.000Z' }),
@@ -442,6 +490,66 @@ describe('Photo Routes', () => {
       expect(errBody.error.message).toMatch(/exceeds maximum/i);
     });
 
+    it('names the effective limit in the 413 message (Story #2217)', async () => {
+      const { cookie } = await createUserWithSession('limitmsg@example.com', 'Msg', 'password');
+
+      process.env.PHOTO_MAX_FILE_SIZE_MB = '1';
+      await app.close();
+      app = await buildApp();
+
+      const { body, contentType } = buildMultipartBody([
+        {
+          name: 'file',
+          value: Buffer.alloc(1.5 * 1024 * 1024, 0xff),
+          filename: 'huge.jpg',
+          contentType: 'image/jpeg',
+        },
+        { name: 'entityType', value: 'test' },
+        { name: 'entityId', value: 'entity-msg' },
+      ]);
+
+      const response = await app.inject({
+        method: 'POST',
+        url: '/api/photos',
+        headers: { cookie, 'content-type': contentType },
+        payload: body,
+      });
+
+      expect(response.statusCode).toBe(413);
+      const errBody = JSON.parse(response.body) as ApiErrorResponse;
+      expect(errBody.error.message).toBe('File size exceeds maximum of 1MB');
+    });
+
+    it('rejects a 51 MB upload with 413 even when PHOTO_MAX_FILE_SIZE_MB is 60', async () => {
+      const { cookie } = await createUserWithSession('cap@example.com', 'Cap', 'password');
+
+      process.env.PHOTO_MAX_FILE_SIZE_MB = '60';
+      await app.close();
+      app = await buildApp();
+      // The setting is kept as configured; only the effective limit is capped.
+      expect(app.config.photoMaxFileSizeMb).toBe(60);
+
+      const { body, contentType } = buildMultipartBody([
+        {
+          name: 'file',
+          value: Buffer.alloc(51 * 1024 * 1024, 0xff),
+          filename: 'huge.jpg',
+          contentType: 'image/jpeg',
+        },
+        { name: 'entityType', value: 'test' },
+        { name: 'entityId', value: 'entity-cap' },
+      ]);
+
+      const response = await app.inject({
+        method: 'POST',
+        url: '/api/photos',
+        headers: { cookie, 'content-type': contentType },
+        payload: body,
+      });
+
+      expect(response.statusCode).toBe(413);
+    });
+
     it('returns 400 when service throws ValidationError for invalid MIME type', async () => {
       const { cookie } = await createUserWithSession('mime@example.com', 'MimeUser', 'password');
       const { ValidationError } = await import('../errors/AppError.js');
@@ -477,6 +585,8 @@ describe('Photo Routes', () => {
         'password',
       );
 
+      // A diary_entry upload target must exist as a manual entry (#2220)
+      const entryId = insertDiaryEntry({ status: 'draft' });
       const { body, contentType } = buildMultipartBody([
         {
           name: 'file',
@@ -485,7 +595,7 @@ describe('Photo Routes', () => {
           contentType: 'image/jpeg',
         },
         { name: 'entityType', value: 'diary_entry' },
-        { name: 'entityId', value: 'entry-abc' },
+        { name: 'entityId', value: entryId },
       ]);
 
       await app.inject({
@@ -502,7 +612,7 @@ describe('Photo Routes', () => {
         'shot.jpg',
         'image/jpeg',
         'diary_entry',
-        'entry-abc',
+        entryId,
         userId,
         undefined, // caption
         undefined, // areaId
@@ -658,7 +768,7 @@ describe('Photo Routes', () => {
     it('returns 401 without authentication', async () => {
       const response = await app.inject({
         method: 'GET',
-        url: '/api/photos/photo-id-123/file',
+        url: `/api/photos/${PHOTO_UUID_1}/file`,
       });
       expect(response.statusCode).toBe(401);
     });
@@ -669,7 +779,7 @@ describe('Photo Routes', () => {
 
       const response = await app.inject({
         method: 'GET',
-        url: '/api/photos/no-photo/file',
+        url: `/api/photos/${PHOTO_UUID_2}/file`,
         headers: { cookie },
       });
 
@@ -685,7 +795,7 @@ describe('Photo Routes', () => {
 
       const response = await app.inject({
         method: 'GET',
-        url: '/api/photos/photo-id-123/file',
+        url: `/api/photos/${PHOTO_UUID_1}/file`,
         headers: { cookie },
       });
 
@@ -698,7 +808,7 @@ describe('Photo Routes', () => {
       const { cookie } = await createUserWithSession('file3@example.com', 'File3', 'password');
 
       // Create a real file on disk for streaming
-      const photoId = 'stream-photo';
+      const photoId = PHOTO_UUID_3;
       const photoDir = join(photoStoragePath, photoId);
       mkdirSync(photoDir, { recursive: true });
       const filePath = join(photoDir, 'original.jpg');
@@ -725,13 +835,13 @@ describe('Photo Routes', () => {
 
       await app.inject({
         method: 'GET',
-        url: '/api/photos/photo-id-123/file',
+        url: `/api/photos/${PHOTO_UUID_1}/file`,
         headers: { cookie },
       });
 
       expect(mockGetPhotoFilePath).toHaveBeenCalledWith(
         photoStoragePath,
-        'photo-id-123',
+        PHOTO_UUID_1,
         'original',
         true, // preferAnnotated=true when no variant specified
       );
@@ -744,7 +854,7 @@ describe('Photo Routes', () => {
     it('returns 401 without authentication', async () => {
       const response = await app.inject({
         method: 'GET',
-        url: '/api/photos/photo-id-123/thumbnail',
+        url: `/api/photos/${PHOTO_UUID_1}/thumbnail`,
       });
       expect(response.statusCode).toBe(401);
     });
@@ -755,7 +865,7 @@ describe('Photo Routes', () => {
 
       const response = await app.inject({
         method: 'GET',
-        url: '/api/photos/no-photo/thumbnail',
+        url: `/api/photos/${PHOTO_UUID_2}/thumbnail`,
         headers: { cookie },
       });
 
@@ -769,7 +879,7 @@ describe('Photo Routes', () => {
 
       const response = await app.inject({
         method: 'GET',
-        url: '/api/photos/photo-id-123/thumbnail',
+        url: `/api/photos/${PHOTO_UUID_1}/thumbnail`,
         headers: { cookie },
       });
 
@@ -781,7 +891,7 @@ describe('Photo Routes', () => {
     it('returns 200 with WebP thumbnail stream when found', async () => {
       const { cookie } = await createUserWithSession('thumb3@example.com', 'Thumb3', 'password');
 
-      const photoId = 'thumb-stream-photo';
+      const photoId = PHOTO_UUID_4;
       const photoDir = join(photoStoragePath, photoId);
       mkdirSync(photoDir, { recursive: true });
       const thumbPath = join(photoDir, 'thumbnail.webp');
@@ -808,13 +918,13 @@ describe('Photo Routes', () => {
 
       await app.inject({
         method: 'GET',
-        url: '/api/photos/photo-id-123/thumbnail',
+        url: `/api/photos/${PHOTO_UUID_1}/thumbnail`,
         headers: { cookie },
       });
 
       expect(mockGetPhotoFilePath).toHaveBeenCalledWith(
         photoStoragePath,
-        'photo-id-123',
+        PHOTO_UUID_1,
         'thumbnail',
       );
     });
@@ -1237,10 +1347,9 @@ describe('Photo Routes', () => {
       expect(body.error.message).toMatch(/photo not found/i);
     });
 
-    it('returns 204 on successful delete', async () => {
+    it('returns 200 with an undo token on successful delete', async () => {
       const { cookie } = await createUserWithSession('delete2@example.com', 'Delete2', 'password');
       mockGetPhoto.mockReturnValue(makePhoto());
-      mockDeletePhoto.mockResolvedValue(undefined);
 
       const response = await app.inject({
         method: 'DELETE',
@@ -1248,17 +1357,181 @@ describe('Photo Routes', () => {
         headers: { cookie },
       });
 
-      expect(response.statusCode).toBe(204);
+      expect(response.statusCode).toBe(200);
+      const body = response.json<DeletePhotoResponse>();
+      expect(body.undo.token).toMatch(/^u_[0-9a-f]{32}$/);
+      expect(new Date(body.undo.expiresAt).getTime()).toBeGreaterThan(Date.now());
+      expect(Object.keys(body)).toEqual(['undo']);
     });
 
-    it('calls deletePhoto service with correct photo id', async () => {
+    it('trashes the photo instead of hard-deleting it', async () => {
+      const { cookie } = await createUserWithSession('delete3@example.com', 'Delete3', 'password');
+      mockGetPhoto.mockReturnValue(makePhoto());
+
+      await app.inject({
+        method: 'DELETE',
+        url: '/api/photos/33333333-3333-3333-3333-333333333333',
+        headers: { cookie },
+      });
+
+      expect(mockDeletePhoto).not.toHaveBeenCalled();
+      expect(mockTrashPhoto).toHaveBeenCalledTimes(1);
+    });
+
+    it('binds the undo token to the deleting user and the photo subject', async () => {
+      const { cookie, userId } = await createUserWithSession(
+        'delete4@example.com',
+        'Delete4',
+        'password',
+      );
+      mockGetPhoto.mockReturnValue(makePhoto());
+
+      const response = await app.inject({
+        method: 'DELETE',
+        url: '/api/photos/33333333-3333-3333-3333-333333333333',
+        headers: { cookie },
+      });
+
+      const { token } = response.json<DeletePhotoResponse>().undo;
+      const snapshot = undoStore.snapshots.get(token)!;
+      if (snapshot.kind !== 'restore') throw new Error('expected a restore snapshot');
+      expect(snapshot.userId).toBe(userId);
+      expect(snapshot.subject).toEqual({
+        type: 'photo',
+        id: '33333333-3333-3333-3333-333333333333',
+      });
+    });
+
+    it('wires restore and discard to the photo service with the storage path and snapshot', async () => {
+      const { cookie } = await createUserWithSession('delete5@example.com', 'Delete5', 'password');
+      mockGetPhoto.mockReturnValue(makePhoto());
+      const snapshot = { row: { id: '33333333-3333-3333-3333-333333333333' } };
+      mockTrashPhoto.mockReturnValue(snapshot);
+
+      const response = await app.inject({
+        method: 'DELETE',
+        url: '/api/photos/33333333-3333-3333-3333-333333333333',
+        headers: { cookie },
+      });
+
+      const stored = undoStore.snapshots.get(response.json<DeletePhotoResponse>().undo.token)!;
+      if (stored.kind !== 'restore') throw new Error('expected a restore snapshot');
+      const tx = {} as never;
+      stored.restore(tx);
+      expect(mockRestoreTrashedPhoto).toHaveBeenCalledWith(tx, photoStoragePath, snapshot);
+      stored.discard!();
+      expect(mockPurgeTrashedPhoto).toHaveBeenCalledWith(
+        photoStoragePath,
+        '33333333-3333-3333-3333-333333333333',
+        expect.anything(),
+      );
+    });
+
+    describe('logging (bare route harness with a captured log stream)', () => {
+      const ID = '33333333-3333-3333-3333-333333333333';
+      const MOVE_FAILED = 'Failed to move a deleted photo to the trash';
+
+      async function withBareApp(
+        run: (bare: FastifyInstance, lines: Array<Record<string, unknown>>) => Promise<void>,
+      ): Promise<void> {
+        const lines: Array<Record<string, unknown>> = [];
+        const bare = Fastify({
+          logger: {
+            level: 'warn',
+            stream: {
+              write: (chunk: string) => {
+                lines.push(JSON.parse(chunk) as Record<string, unknown>);
+              },
+            },
+          },
+        });
+        bare.decorate('db', app.db);
+        bare.decorate('config', app.config);
+        bare.decorateRequest('user', null);
+        bare.addHook('onRequest', async (request) => {
+          (request as unknown as { user: { id: string } }).user = { id: 'user-log' };
+        });
+        const photoRoutes = (await import('./photos.js')).default;
+        await bare.register(photoRoutes, { prefix: '/api/photos' });
+        await bare.ready();
+        try {
+          await run(bare, lines);
+        } finally {
+          await bare.close();
+        }
+      }
+
+      it('logs a failed move with the photo id only, and still issues the token', async () => {
+        mockGetPhoto.mockReturnValue(makePhoto());
+        const moveError = Object.assign(new Error('EACCES'), { code: 'EACCES' });
+        mockTrashPhoto.mockReturnValue({ row: { id: ID }, moveError });
+
+        await withBareApp(async (bare, lines) => {
+          const res = await bare.inject({ method: 'DELETE', url: `/api/photos/${ID}` });
+
+          expect(res.statusCode).toBe(200);
+          expect(res.json<DeletePhotoResponse>().undo.token).toMatch(/^u_[0-9a-f]{32}$/);
+          const warn = lines.find((l) => l.msg === MOVE_FAILED);
+          expect(warn).toBeDefined();
+          expect(warn!.photoId).toBe(ID);
+          expect(warn!.level).toBe(40);
+        });
+      });
+
+      it('logs nothing when the move succeeded', async () => {
+        mockGetPhoto.mockReturnValue(makePhoto());
+        mockTrashPhoto.mockReturnValue({ row: { id: ID } });
+
+        await withBareApp(async (bare, lines) => {
+          const res = await bare.inject({ method: 'DELETE', url: `/api/photos/${ID}` });
+
+          expect(res.statusCode).toBe(200);
+          expect(lines.filter((l) => l.msg === MOVE_FAILED)).toEqual([]);
+        });
+      });
+
+      it('passes the request logger into the discard step', async () => {
+        mockGetPhoto.mockReturnValue(makePhoto());
+        mockTrashPhoto.mockReturnValue({ row: { id: ID } });
+
+        await withBareApp(async (bare) => {
+          const res = await bare.inject({ method: 'DELETE', url: `/api/photos/${ID}` });
+          const stored = undoStore.snapshots.get(res.json<DeletePhotoResponse>().undo.token)!;
+          if (stored.kind !== 'restore') throw new Error('expected a restore snapshot');
+
+          stored.discard!();
+
+          const call = mockPurgeTrashedPhoto.mock.calls[0]!;
+          expect(call.slice(0, 2)).toEqual([photoStoragePath, ID]);
+          expect(typeof (call[2] as { warn: unknown }).warn).toBe('function');
+        });
+      });
+    });
+
+    it('issues no token when the trash step reports the photo missing', async () => {
+      const { cookie } = await createUserWithSession('delete6@example.com', 'Delete6', 'password');
+      mockGetPhoto.mockReturnValue(makePhoto());
+      mockTrashPhoto.mockImplementation(() => {
+        throw new NotFoundError('Photo not found');
+      });
+
+      const response = await app.inject({
+        method: 'DELETE',
+        url: '/api/photos/33333333-3333-3333-3333-333333333333',
+        headers: { cookie },
+      });
+
+      expect(response.statusCode).toBe(404);
+      expect(undoStore.snapshots.size).toBe(0);
+    });
+
+    it('calls trashPhoto with the storage path and the correct photo id', async () => {
       const { cookie } = await createUserWithSession(
         'deleteargs@example.com',
         'DeleteArgs',
         'password',
       );
       mockGetPhoto.mockReturnValue(makePhoto({ id: '22222222-2222-2222-2222-222222222222' }));
-      mockDeletePhoto.mockResolvedValue(undefined);
 
       await app.inject({
         method: 'DELETE',
@@ -1266,7 +1539,7 @@ describe('Photo Routes', () => {
         headers: { cookie },
       });
 
-      expect(mockDeletePhoto).toHaveBeenCalledWith(
+      expect(mockTrashPhoto).toHaveBeenCalledWith(
         expect.anything(),
         photoStoragePath,
         '22222222-2222-2222-2222-222222222222',
@@ -1924,10 +2197,10 @@ describe('Photo Routes', () => {
         'NoVariant',
         'password',
       );
-      const photo = makePhoto({ id: 'my-photo' });
+      const photo = makePhoto({ id: PHOTO_UUID_5 });
       mockGetPhoto.mockReturnValue(photo);
       // Create a real file to serve
-      const photoDir = join(photoStoragePath, 'my-photo');
+      const photoDir = join(photoStoragePath, PHOTO_UUID_5);
       mkdirSync(photoDir, { recursive: true });
       const filePath = join(photoDir, 'annotated.png');
       writeFileSync(filePath, Buffer.from('annotated-image-data'));
@@ -1935,14 +2208,14 @@ describe('Photo Routes', () => {
 
       const response = await app.inject({
         method: 'GET',
-        url: '/api/photos/my-photo/file',
+        url: `/api/photos/${PHOTO_UUID_5}/file`,
         headers: { cookie },
       });
 
       expect(response.statusCode).toBe(200);
       expect(mockGetPhotoFilePath).toHaveBeenCalledWith(
         photoStoragePath,
-        'my-photo',
+        PHOTO_UUID_5,
         'original',
         true, // preferAnnotated=true when no variant specified
       );
@@ -1954,9 +2227,9 @@ describe('Photo Routes', () => {
         'FileOrig',
         'password',
       );
-      const photo = makePhoto({ id: 'my-photo-2' });
+      const photo = makePhoto({ id: PHOTO_UUID_6 });
       mockGetPhoto.mockReturnValue(photo);
-      const photoDir = join(photoStoragePath, 'my-photo-2');
+      const photoDir = join(photoStoragePath, PHOTO_UUID_6);
       mkdirSync(photoDir, { recursive: true });
       const filePath = join(photoDir, 'original.jpg');
       writeFileSync(filePath, Buffer.from('original-image-data'));
@@ -1964,14 +2237,14 @@ describe('Photo Routes', () => {
 
       const response = await app.inject({
         method: 'GET',
-        url: '/api/photos/my-photo-2/file?variant=original',
+        url: `/api/photos/${PHOTO_UUID_6}/file?variant=original`,
         headers: { cookie },
       });
 
       expect(response.statusCode).toBe(200);
       expect(mockGetPhotoFilePath).toHaveBeenCalledWith(
         photoStoragePath,
-        'my-photo-2',
+        PHOTO_UUID_6,
         'original',
         false, // preferAnnotated=false when variant=original
       );
@@ -1979,9 +2252,9 @@ describe('Photo Routes', () => {
 
     it('returns Content-Type image/webp when serving annotated.webp', async () => {
       const { cookie } = await createUserWithSession('file-ct@example.com', 'FileCt', 'password');
-      const photo = makePhoto({ id: 'my-photo-3', mimeType: 'image/jpeg' });
+      const photo = makePhoto({ id: PHOTO_UUID_7, mimeType: 'image/jpeg' });
       mockGetPhoto.mockReturnValue(photo);
-      const photoDir = join(photoStoragePath, 'my-photo-3');
+      const photoDir = join(photoStoragePath, PHOTO_UUID_7);
       mkdirSync(photoDir, { recursive: true });
       const filePath = join(photoDir, 'annotated.webp');
       writeFileSync(filePath, Buffer.from('annotated-webp-data'));
@@ -1989,7 +2262,7 @@ describe('Photo Routes', () => {
 
       const response = await app.inject({
         method: 'GET',
-        url: '/api/photos/my-photo-3/file',
+        url: `/api/photos/${PHOTO_UUID_7}/file`,
         headers: { cookie },
       });
 
@@ -2073,6 +2346,86 @@ describe('Photo Routes', () => {
         expect(response.statusCode).toBe(201);
       });
 
+      it('returns 404 NOT_FOUND for a diary entry that does not exist and writes nothing (#2220)', async () => {
+        const cookie = await login('target-missing@example.com');
+        const response = await upload(cookie, '44444444-4444-4444-4444-444444444444');
+        expect(response.statusCode).toBe(404);
+        expect(JSON.parse(response.body).error.code).toBe('NOT_FOUND');
+        expect(mockUploadPhoto).not.toHaveBeenCalled();
+      });
+
+      it('returns 403 IMMUTABLE_ENTRY for an automatic entry and writes nothing (#2220)', async () => {
+        const cookie = await login('target-auto@example.com');
+        const id = insertDiaryEntry({
+          isAutomatic: true,
+          entryType: 'work_item_status',
+          createdBy: null,
+          status: 'saved',
+        });
+        const response = await upload(cookie, id);
+        expect(response.statusCode).toBe(403);
+        const err = JSON.parse(response.body) as ApiErrorResponse;
+        expect(err.error.code).toBe('IMMUTABLE_ENTRY');
+        expect(err.error.message).toBe('Automatic diary entries cannot be modified');
+        expect(mockUploadPhoto).not.toHaveBeenCalled();
+      });
+
+      it('reports the automatic reason when an automatic entry also carries signatures (#2220)', async () => {
+        const cookie = await login('target-auto-signed@example.com');
+        const id = insertDiaryEntry({
+          isAutomatic: true,
+          entryType: 'work_item_status',
+          createdBy: null,
+          status: 'saved',
+          metadata: signedMeta,
+        });
+        const response = await upload(cookie, id);
+        expect(response.statusCode).toBe(403);
+        expect((JSON.parse(response.body) as ApiErrorResponse).error.message).toBe(
+          'Automatic diary entries cannot be modified',
+        );
+        expect(mockUploadPhoto).not.toHaveBeenCalled();
+      });
+
+      it('returns 201 for a manual draft entry (#2220)', async () => {
+        const cookie = await login('target-manual-draft@example.com');
+        const id = insertDiaryEntry({ status: 'draft' });
+        const response = await upload(cookie, id);
+        expect(response.statusCode).toBe(201);
+        expect(mockUploadPhoto).toHaveBeenCalledTimes(1);
+      });
+
+      it('does not check existence for non-diary entity types (#2220)', async () => {
+        const cookie = await login('target-nondiary@example.com');
+        const { body, contentType } = buildMultipartBody([
+          {
+            name: 'file',
+            value: Buffer.from('fake-jpeg-data'),
+            filename: 'photo.jpg',
+            contentType: 'image/jpeg',
+          },
+          { name: 'entityType', value: 'test' },
+          { name: 'entityId', value: '55555555-5555-5555-5555-555555555555' },
+        ]);
+        const response = await app.inject({
+          method: 'POST',
+          url: '/api/photos',
+          headers: { cookie, 'content-type': contentType },
+          payload: body,
+        });
+        expect(response.statusCode).toBe(201);
+      });
+
+      it('validates entityId length before the target check (#2220)', async () => {
+        const cookie = await login('target-order@example.com');
+        const response = await upload(cookie, 'x'.repeat(37));
+        expect(response.statusCode).toBe(400);
+        expect((JSON.parse(response.body) as ApiErrorResponse).error.message).toBe(
+          'Invalid entityType or entityId',
+        );
+        expect(mockUploadPhoto).not.toHaveBeenCalled();
+      });
+
       it('does not apply the lock to non-diary entity types', async () => {
         const cookie = await login('lock-up-nondiary@example.com');
         // Same id as a signed saved diary entry, but entityType is work_item
@@ -2098,7 +2451,7 @@ describe('Photo Routes', () => {
     });
 
     describe('DELETE /api/photos/:id', () => {
-      it('returns 403 IMMUTABLE_ENTRY for a signed saved entry and never calls deletePhoto', async () => {
+      it('returns 403 IMMUTABLE_ENTRY for a signed saved entry and never trashes the photo', async () => {
         const cookie = await login('lock-del-saved@example.com');
         const id = insertDiaryEntry({ status: 'saved', metadata: signedMeta });
         mockGetPhoto.mockReturnValue(makePhoto({ entityType: 'diary_entry', entityId: id }));
@@ -2108,10 +2461,12 @@ describe('Photo Routes', () => {
           headers: { cookie },
         });
         expectImmutable(response);
+        expect(mockTrashPhoto).not.toHaveBeenCalled();
         expect(mockDeletePhoto).not.toHaveBeenCalled();
+        expect(undoStore.snapshots.size).toBe(0);
       });
 
-      it('returns 204 for a signed draft', async () => {
+      it('returns 200 with an undo token for a signed draft', async () => {
         const cookie = await login('lock-del-draft@example.com');
         const id = insertDiaryEntry({ status: 'draft', metadata: signedMeta });
         mockGetPhoto.mockReturnValue(makePhoto({ entityType: 'diary_entry', entityId: id }));
@@ -2120,8 +2475,9 @@ describe('Photo Routes', () => {
           url: `/api/photos/${PHOTO_ID}`,
           headers: { cookie },
         });
-        expect(response.statusCode).toBe(204);
-        expect(mockDeletePhoto).toHaveBeenCalledTimes(1);
+        expect(response.statusCode).toBe(200);
+        expect(response.json<DeletePhotoResponse>().undo.token).toMatch(/^u_[0-9a-f]{32}$/);
+        expect(mockTrashPhoto).toHaveBeenCalledTimes(1);
       });
     });
 
@@ -2367,6 +2723,7 @@ describe('Photo Routes', () => {
           expect(mockGetPhoto).not.toHaveBeenCalled();
           expect(mockUpdatePhoto).not.toHaveBeenCalled();
           expect(mockDeletePhoto).not.toHaveBeenCalled();
+          expect(mockTrashPhoto).not.toHaveBeenCalled();
           expect(mockReorderPhotos).not.toHaveBeenCalled();
           expect(mockGetPhotosForEntity).not.toHaveBeenCalled();
         } finally {
@@ -2374,5 +2731,88 @@ describe('Photo Routes', () => {
         }
       },
     );
+  });
+});
+
+// ─── Photo ids are lowercase UUIDs (#2405): an id names a directory on disk ───────────────
+// A pure id check does not need a fresh app and database per case: one is shared by all.
+
+describe('Photo Routes: ids that are not lowercase UUIDs (one app for all cases)', () => {
+  let app: FastifyInstance;
+  let tempDir: string;
+  let originalEnv: NodeJS.ProcessEnv;
+  let cookie: string;
+
+  beforeAll(async () => {
+    originalEnv = { ...process.env };
+    tempDir = mkdtempSync(join(tmpdir(), 'cornerstone-photo-ids-test-'));
+    process.env.DATABASE_URL = join(tempDir, 'test.db');
+    process.env.SECURE_COOKIES = 'false';
+    process.env.PHOTO_STORAGE_PATH = join(tempDir, 'photos');
+    app = await buildApp();
+    const user = await userService.createLocalUser(
+      app.db,
+      'uuid@example.com',
+      'Uuid',
+      'password',
+      'member',
+    );
+    cookie = `cornerstone_session=${sessionService.createSession(app.db, user.id, 3600)}`;
+  });
+
+  afterAll(async () => {
+    await app.close();
+    process.env = originalEnv;
+    rmSync(tempDir, { recursive: true, force: true });
+  });
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockGetPhoto.mockReturnValue(null);
+    mockGetPhotoFilePath.mockResolvedValue(null);
+  });
+
+  const suffixes = ['', '/file', '/thumbnail'];
+  const bad: Array<[string, string]> = [
+    ['a word', 'photo-id-123'],
+    ['an upper-case UUID', PHOTO_UUID_1.toUpperCase()],
+    ['a UUID with trailing text', `${PHOTO_UUID_1}x`],
+    ['a UUID with a leading space', `%20${PHOTO_UUID_1}`],
+    ['an encoded traversal', '..%2F..%2Fetc%2Fpasswd'],
+    ['an encoded traversal with a UUID tail', `..%2F${PHOTO_UUID_1}`],
+    ['a UUID with the wrong separators', PHOTO_UUID_1.replace(/-/g, '_')],
+    ['a 36-character id of dots', '.'.repeat(36)],
+  ];
+
+  it.each(
+    suffixes.flatMap((suffix) => bad.map(([label, id]) => [suffix || '/:id', label, id, suffix])),
+  )(
+    'GET %s answers 400 for %s and never reaches the service',
+    async (_route, _label, id, suffix) => {
+      const response = await app.inject({
+        method: 'GET',
+        url: `/api/photos/${id}${suffix}`,
+        headers: { cookie },
+      });
+
+      expect(response.statusCode).toBe(400);
+      expect(response.json().error.code).toBe('VALIDATION_ERROR');
+      expect(mockGetPhoto).not.toHaveBeenCalled();
+      expect(mockGetPhotoFilePath).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(suffixes)('GET /api/photos/:id%s still serves a lowercase UUID', async (suffix) => {
+    mockGetPhoto.mockReturnValue(null);
+
+    const response = await app.inject({
+      method: 'GET',
+      url: `/api/photos/${PHOTO_UUID_1}${suffix}`,
+      headers: { cookie },
+    });
+
+    // Past the schema: the service answered "no such photo"
+    expect(response.statusCode).toBe(404);
+    expect(mockGetPhoto).toHaveBeenCalled();
   });
 });

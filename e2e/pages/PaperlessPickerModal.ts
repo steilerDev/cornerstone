@@ -1,15 +1,9 @@
 /**
- * Page Object Model for the InvoicePaperlessPickerModal component.
+ * Page Object Model for the Paperless document browser inside the Documents panel's
+ * "Link document" picker view (#2241 removed the invoice picker modal this POM was written for).
  *
- * Rendered when Paperless is configured+reachable AND autoItemizeEnabled=true,
- * and the user clicks "New Invoice" on the Invoices list page.
- *
- * DOM observations from InvoicePaperlessPickerModal.tsx:
- * - Modal title: "Select Invoice Document"
- *   (budget.json key: invoices.pickerModal.title)
- * - Correspondent SearchPicker: id="correspondent-picker"
- *   placeholder="Filter by correspondent…" (documents.json: browser.correspondentPlaceholder)
- *   SearchPicker portal dropdown: [data-search-picker-dropdown] in document.body
+ * DOM observations (DocumentBrowser in modal mode):
+ * - Dialog title: "Link document"
  * - DocumentBrowser in modal mode with defaultHideLinked=true
  * - Hide-linked toggle: checkbox labelled by "Hide already-linked documents"
  *   (documents.json: browser.hideLinked)
@@ -24,9 +18,6 @@
  * - "Open in Paperless" anchor per document:
  *   aria-label="Open '{title}' in Paperless" (documents.json: documentCard.openInPaperlessAriaLabel)
  *   href={paperlessUrl}/documents/{id}/details, target="_blank"
- * - Footer button "Enter invoice manually"
- *   aria-label="Create invoice manually without selecting a document"
- *   (budget.json key: invoices.pickerModal.manualEntryAriaLabel)
  * - Modal close: standard close button inside the Modal component
  */
 
@@ -38,18 +29,6 @@ export class PaperlessPickerModal {
 
   /** The modal dialog element */
   readonly modal: Locator;
-
-  /** "Enter invoice manually" footer escape button */
-  readonly manualEntryButton: Locator;
-
-  /** Correspondent SearchPicker input (id="correspondent-picker") */
-  readonly correspondentInput: Locator;
-
-  /** Clear button on correspondent SearchPicker (appears when a value is selected) */
-  readonly correspondentClearButton: Locator;
-
-  /** Portal dropdown rendered by SearchPicker in document.body */
-  readonly correspondentPortalDropdown: Locator;
 
   /** Hide-linked checkbox (label text: "Hide already-linked documents") */
   readonly hideLinkedToggle: Locator;
@@ -86,31 +65,14 @@ export class PaperlessPickerModal {
 
   /**
    * @param page - Playwright page
-   * @param dialogName - Accessible name of the hosting dialog. Defaults to the invoice picker
-   *   ("Select Invoice Document"); pass 'Add Document' for the LinkedDocumentsSection picker.
+   * @param dialogName - Accessible name of the hosting dialog ('Link document' for the Documents
+   *   panel's picker view).
    */
-  constructor(page: Page, dialogName: RegExp | string = /Select Invoice Document/i) {
+  constructor(page: Page, dialogName: RegExp | string = 'Link document') {
     this.page = page;
 
-    // Modal is identified by its title heading (default: "Select Invoice Document")
+    // Modal is identified by its title heading (default: "Link document")
     this.modal = page.getByRole('dialog', { name: dialogName });
-
-    // Manual entry escape button
-    this.manualEntryButton = this.modal.getByRole('button', {
-      name: /Create invoice manually without selecting a document/i,
-    });
-
-    // Correspondent SearchPicker input — id="correspondent-picker" inside the modal
-    this.correspondentInput = this.modal.locator('#correspondent-picker');
-
-    // Clear button appears next to SearchPicker when a value is selected
-    this.correspondentClearButton = this.modal.getByRole('button', {
-      name: 'Clear selection',
-      exact: true,
-    });
-
-    // SearchPicker portals its dropdown to document.body (not inside modal)
-    this.correspondentPortalDropdown = page.locator('[data-search-picker-dropdown]');
 
     // Hide-linked checkbox — label wraps the checkbox and label text
     this.hideLinkedToggle = this.modal.getByRole('checkbox', {
@@ -135,7 +97,7 @@ export class PaperlessPickerModal {
 
   /**
    * Scroll the grid's nearest scrollable ancestor (the picker's own scroller: `.pickerBody` in
-   * LinkedDocumentsSection, `.modalBody` in InvoicePaperlessPickerModal) to its bottom, which
+   * the Documents panel's picker view) to its bottom, which
    * brings the footer sentinel within the observer's lookahead. No-op when nothing scrolls.
    */
   async scrollToBottom(): Promise<void> {
@@ -190,24 +152,6 @@ export class PaperlessPickerModal {
   }
 
   /**
-   * Select a correspondent by typing in the SearchPicker and clicking the option.
-   * @param name - The correspondent name to select
-   */
-  async selectCorrespondent(name: string): Promise<void> {
-    await this.correspondentInput.fill(name);
-    await this.correspondentPortalDropdown.waitFor({ state: 'visible' });
-    await this.correspondentPortalDropdown.getByRole('option', { name }).click();
-  }
-
-  /**
-   * Clear the currently selected correspondent.
-   * The clear button only appears after a selection has been made in the same session.
-   */
-  async clearCorrespondent(): Promise<void> {
-    await this.correspondentClearButton.click();
-  }
-
-  /**
    * Click a document card by its title to trigger document selection.
    * The DocumentBrowser renders document cards as divs with role="button".
    * aria-label is built by: t('documentCard.documentLabel', { title, date })
@@ -230,14 +174,6 @@ export class PaperlessPickerModal {
     const card = this.modal.getByRole('button', { name: new RegExp(title, 'i') }).first();
     await card.waitFor({ state: 'visible' });
     await card.click();
-  }
-
-  /**
-   * Click the "Enter invoice manually" escape button.
-   * This closes the picker and opens the manual create modal.
-   */
-  async clickManualEntry(): Promise<void> {
-    await this.manualEntryButton.click();
   }
 
   /**

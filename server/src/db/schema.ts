@@ -74,6 +74,29 @@ export const sessions = sqliteTable(
   }),
 );
 
+/**
+ * Personal API tokens (ADR-041). Only the SHA-256 of the secret is stored;
+ * token_hint holds its last 4 characters.
+ */
+export const apiTokens = sqliteTable(
+  'api_tokens',
+  {
+    id: text('id').primaryKey(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    tokenHash: text('token_hash').notNull().unique(),
+    tokenHint: text('token_hint').notNull(),
+    createdAt: text('created_at').notNull(),
+    expiresAt: text('expires_at'),
+    lastUsedAt: text('last_used_at'),
+  },
+  (table) => ({
+    userIdIdx: index('idx_api_tokens_user_id').on(table.userId),
+  }),
+);
+
 // ─── EPIC-18: Areas & Trades Management ───────────────────────────────────────
 
 /**

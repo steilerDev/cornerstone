@@ -117,3 +117,29 @@ describe('runMigrations()', () => {
     ).toEqual(listMigrationFiles());
   });
 });
+
+describe('runMigrations() quiet option (#2405)', () => {
+  it('logs each applied migration by default and nothing when quiet', () => {
+    using dir = disposableTempDir('migrate-quiet-');
+    writeFileSync(join(dir.path, '0001_a.sql'), 'CREATE TABLE a (x TEXT);');
+    writeFileSync(join(dir.path, '0002_b.sql'), 'CREATE TABLE b (x TEXT);');
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+
+    using loud = disposableDb();
+    runMigrations(loud, dir.path);
+    expect(warn.mock.calls.map((c) => c[0])).toEqual([
+      'Applied migration: 0001_a.sql',
+      'Applied migration: 0002_b.sql',
+    ]);
+
+    warn.mockClear();
+    using quiet = disposableDb();
+    runMigrations(quiet, dir.path, { quiet: true });
+    expect(warn).not.toHaveBeenCalled();
+    // Quiet only silences the log: the migrations are applied and recorded
+    expect(quiet.prepare('SELECT name FROM _migrations ORDER BY name').all()).toEqual([
+      { name: '0001_a.sql' },
+      { name: '0002_b.sql' },
+    ]);
+  });
+});

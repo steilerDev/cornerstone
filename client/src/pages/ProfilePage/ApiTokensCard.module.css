@@ -1,0 +1,43 @@
+.card {
+  composes: card from '../../styles/shared.module.css';
+}
+
+.cardTitle {
+  margin: 0 0 var(--spacing-2);
+  font-size: var(--font-size-xl);
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-text-primary);
+  scroll-margin-top: calc(var(--topbar-height) + var(--spacing-4));
+}
+
+.cardTitle:focus-visible {
+  outline: none;
+  box-shadow: var(--shadow-focus);
+}
+
+.description {
+  max-width: 40rem;
+  margin: 0 0 var(--spacing-4);
+  font-size: var(--font-size-sm);
+  color: var(--color-text-secondary);
+}
+
+.srOnly {
+  composes: srOnly from '../../styles/shared.module.css';
+}
+
+.limit {
+  margin: 0 0 var(--spacing-3);
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
+}
+
+.mono {
+  font-family: var(--font-family-mono);
+}
+
+@media (max-width: 767px) {
+  .card {
+    padding: var(--spacing-4);
+  }
+}

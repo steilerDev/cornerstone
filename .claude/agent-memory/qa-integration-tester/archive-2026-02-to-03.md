@@ -326,7 +326,7 @@ it('strips unknown properties from request body (additionalProperties: false)', 
 ## Story #498 Generic Budget Service Factory (2026-03-07)
 
 - **Test files**: `shared/budgetServiceFactory.test.ts` (65 tests), `routes/workItemBudgets.test.ts` (24 tests) — all passing.
-- **Jest binary for worktree**: `node --experimental-vm-modules /Users/franksteiler/Documents/Sandboxes/cornerstone/node_modules/.bin/jest "path/to/test.ts" --no-coverage --maxWorkers=1 --rootDir /path/to/worktree`
+- **Jest binary for worktree**: `node --experimental-vm-modules <repo-root>/node_modules/.bin/jest "path/to/test.ts" --no-coverage --maxWorkers=1 --rootDir /path/to/worktree`
 - **`createInvoice` signature**: `(db, vendorId, data, userId)` — vendorId is a separate positional arg, NOT inside the data object.
 - **HI budget category**: always `bc-household-items` (forced by `buildInsertValues`; `budgetCategoryId` in request is stripped via destructuring before calling `service.create`).
 - **WI budget lines include `invoices: []` field**; HI budget lines do NOT have an `invoices` field at all (confirmed by `(result as any).invoices === undefined`).

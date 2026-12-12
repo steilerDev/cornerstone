@@ -1,32 +1,38 @@
 /**
- * E2E tests for UAT fixes applied to the Construction Diary (EPIC-13).
+ * E2E tests for UAT fixes applied to the Site diary (EPIC-13).
  *
  * Issues addressed:
  * - #845: Remove PDF export and print functionality
- * - #842: Back button navigates to /diary; source entity links show entity title
+ * - #842: the breadcrumb navigates to /diary; source entity links show entity title
  * - #838: Automatic events shown in section per date group (UAT R2 #868: now flat div, not collapsible)
  * - #843: After creating entry, navigate to /diary/:id/edit instead of detail page
- * - #844: Dashboard "Recent Diary" card showing latest entries
+ * - #844: latest entries on Home (the Recent Diary card became "Latest from the site", #2230)
  *
  * Scenarios covered:
  * 1.  [smoke] Diary list page renders without export button
- * 2.  [smoke] Diary detail back button navigates to /diary (not browser-back)
- * 3.  [smoke] Dashboard "Recent Diary" card is visible
- * 4.  Source entity title displayed in diary card source link
- * 5.  Automatic events are in a flat "Automated Events" section (UAT R2 #868: changed from collapsible) per date group
- * 6.  [smoke] Creating an entry navigates to /diary/:id (detail page) — two-step draft flow:
- *     blur → POST draft → /diary/:id/edit → promote → /diary/:id
- *     Note: #1426 replaced the single-step submit flow with auto-draft on blur
- * 7.  Dashboard "Recent Diary" card "View All" link navigates to /diary
+ * 2.  [smoke] Diary detail "Site diary" breadcrumb navigates to /diary
+ * 3.  [smoke] Home "Latest from the site" section is visible
+ * 4.  System event row (on History) names its subject and offers "Open task" (#2223)
+ * 5.  The Site diary lists manual entries only (#2224; system events live on History)
+ * 6.  [smoke] Creating an entry navigates to /diary/:id (detail page) — capture flow:
+ *     first character → POST draft → /diary/:id/edit → Save entry → /diary/:id
+ * 7.  Home "Latest from the site" "Site diary" link navigates to /diary
  * 8.  Diary detail page has no print button
  */
 
 import { test, expect } from '../../fixtures/isolatedUser.js';
+import { mockDiaryList, mockSystemEvent } from '../../fixtures/systemEventMocks.js';
 import { DiaryPage, DIARY_ROUTE } from '../../pages/DiaryPage.js';
+import { HistoryPage } from '../../pages/HistoryPage.js';
+import { stubUnfinishedEmpty } from '../../fixtures/diaryMocks.js';
 import { DiaryEntryDetailPage } from '../../pages/DiaryEntryDetailPage.js';
-import { DiaryEntryCreatePage } from '../../pages/DiaryEntryCreatePage.js';
-import { DiaryEntryEditPage } from '../../pages/DiaryEntryEditPage.js';
-import { DashboardPage } from '../../pages/DashboardPage.js';
+import { DiaryCapturePage } from '../../pages/DiaryCapturePage.js';
+import { HomePage } from '../../pages/HomePage.js';
+import {
+  installHomeMocks,
+  mockHomeDiaryEntry,
+  newHomeMockState,
+} from '../../fixtures/homeMocks.js';
 import { createDiaryEntryViaApi, deleteDiaryEntryViaApi } from '../../fixtures/apiHelpers.js';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -44,11 +50,11 @@ test.describe('No export button (Scenario 1)', { tag: '@responsive' }, () => {
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Scenario 2: Back button navigates to /diary
+// Scenario 2: the breadcrumb navigates to /diary
 // ─────────────────────────────────────────────────────────────────────────────
-test.describe('Back button navigates to /diary (Scenario 2)', { tag: '@responsive' }, () => {
+test.describe('Breadcrumb navigates to /diary (Scenario 2)', { tag: '@responsive' }, () => {
   test(
-    'Back button on diary detail page navigates to the /diary list page',
+    'The "Site diary" breadcrumb on the detail page navigates to the /diary list page',
     { tag: '@smoke' },
     async ({ page, testPrefix }) => {
       const detailPage = new DiaryEntryDetailPage(page);
@@ -63,10 +69,10 @@ test.describe('Back button navigates to /diary (Scenario 2)', { tag: '@responsiv
         });
 
         await detailPage.goto(createdId);
-        await expect(detailPage.backButton).toBeVisible();
+        await expect(detailPage.loaded).toBeVisible();
 
-        // UAT fix #842: back button calls navigate('/diary') — always goes to list, not browser-back
-        await detailPage.backButton.click();
+        // UAT fix #842: the way back is the "Site diary" breadcrumb (always the list, not browser-back)
+        await detailPage.breadcrumbs.trailLink('Site diary').click();
 
         // Must land on /diary (exact path, not /diary/:id)
         await page.waitForURL('**/diary', { timeout: 15_000 });
@@ -79,100 +85,62 @@ test.describe('Back button navigates to /diary (Scenario 2)', { tag: '@responsiv
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Scenario 3: Dashboard "Recent Diary" card is visible
+// Scenario 3: Home "Latest from the site" section is visible (replaces the Recent Diary card)
 // ─────────────────────────────────────────────────────────────────────────────
-test.describe('Dashboard Recent Diary card (Scenario 3)', { tag: '@responsive' }, () => {
-  // This test resets `dashboard.hiddenCards` so the Recent Diary card is guaranteed
-  // to render. On the shared admin that reset collided with dashboard.spec.ts, which
-  // resets the same key for its own tests and asserts card visibility against it
-  // (Issue #1957). Run it as a dedicated user instead, so the row is unreachable by
-  // any other test. Per-test rather than per-worker because a worker-scoped option
-  // cannot be set inside a describe, and only 2 of this file's 8 tests need it.
-  // Nothing here is admin-gated: the test only reads the dashboard with
-  // `/api/diary-entries` mocked.
-  test.use({ isolatedUserPerTest: { emailPrefix: 'diary-dash', displayName: 'E2E Diary User' } });
+test.describe('Home Latest from the site (Scenario 3)', { tag: '@responsive' }, () => {
+  // The section is Home's (#2230); the diary list is mocked and the home preferences are
+  // per-user, so this test runs as a dedicated user (per test: a worker-scoped option cannot
+  // be set inside a describe).
+  test.use({ isolatedUserPerTest: { emailPrefix: 'diary-home', displayName: 'E2E Diary User' } });
 
-  test('Dashboard page shows a "Recent Diary" card', { tag: '@smoke' }, async ({ page }) => {
-    const dashboardPage = new DashboardPage(page);
-
-    // Mock diary entries so the card renders content reliably
-    await page.route('**/api/diary-entries*', async (route) => {
-      if (route.request().method() === 'GET') {
-        await route.fulfill({
-          status: 200,
-          contentType: 'application/json',
-          body: JSON.stringify({
-            items: [],
-            pagination: { total: 0, page: 1, pageSize: 5, totalPages: 0, totalItems: 0 },
-          }),
-        });
-      } else {
-        await route.continue();
-      }
-    });
-
-    try {
-      // Reset hidden cards on this test's dedicated user to ensure "Recent Diary" is
-      // visible. A freshly created user has no preference rows at all, so this is
-      // belt-and-braces rather than load-bearing — but it keeps the precondition
-      // explicit and would still hold if a dismiss step were added here later.
+  test(
+    'Home shows a "Latest from the site" section with the saved entries',
+    { tag: '@smoke' },
+    async ({ page }) => {
+      const state = newHomeMockState({
+        diary: [mockHomeDiaryEntry({ id: 'mock-latest-001', title: 'Mock site note' })],
+      });
       await page.request.patch('/api/users/me/preferences', {
-        data: { key: 'dashboard.hiddenCards', value: '[]' },
+        data: { key: 'home.hiddenSections', value: '[]' },
       });
+      await installHomeMocks(page, state);
+      const home = new HomePage(page);
+      await home.goto();
 
-      await dashboardPage.goto();
-      await dashboardPage.waitForCardsLoaded();
-
-      // UAT fix #844: "Recent Diary" card added to dashboard
-      const recentDiaryCard = dashboardPage.recentDiaryCard();
-      await expect(recentDiaryCard.first()).toBeVisible();
-
-      // The card heading must be "Recent Diary"
-      const cardHeading = recentDiaryCard.first().getByRole('heading', {
-        name: 'Recent Diary',
-        level: 2,
-      });
-      await expect(cardHeading).toBeVisible();
-    } finally {
-      await page.unroute('**/api/diary-entries*');
-    }
-  });
+      await expect(home.sectionHeading('Latest from the site')).toBeVisible();
+      await expect(home.latestRows()).toHaveCount(1);
+      await expect(home.latest).toContainText('Mock site note');
+    },
+  );
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Scenario 4: Source entity title shown in diary card source link
+// Scenario 4: a system event names its subject and links to it (#2223: replaces "Go to related item")
+//
+// System events live on History since #2224 (the Site diary lists people's entries only), so the
+// row is asserted there, with a mocked GET /api/history.
 // ─────────────────────────────────────────────────────────────────────────────
-test.describe('Source entity title in diary card (Scenario 4)', () => {
-  test('Diary entry card shows sourceEntityTitle in the source link', async ({ page }) => {
-    // Mock the diary list to return an automatic entry with a sourceEntityTitle
+test.describe('System event subject and link (Scenario 4)', () => {
+  test('A system event row names the task and offers "Open task" instead of "Go to related item"', async ({
+    page,
+  }) => {
     const mockEntryId = 'mock-uat-source-001';
     const mockWorkItemTitle = 'Foundation Waterproofing';
 
-    await page.route('**/api/diary-entries*', async (route) => {
+    await page.route('**/api/history*', async (route) => {
       if (route.request().method() === 'GET') {
         await route.fulfill({
           status: 200,
           contentType: 'application/json',
           body: JSON.stringify({
-            items: [
-              {
+            ...mockDiaryList([
+              mockSystemEvent({
                 id: mockEntryId,
-                entryType: 'work_item_status',
-                entryDate: '2026-03-14',
-                title: null,
-                body: 'Work item status changed to in_progress',
-                metadata: null,
-                isAutomatic: true,
-                sourceEntityType: 'work_item',
                 sourceEntityId: 'wi-mock-001',
                 sourceEntityTitle: mockWorkItemTitle,
-                photoCount: 0,
-                createdBy: null,
-                createdAt: '2026-03-14T09:00:00.000Z',
-                updatedAt: '2026-03-14T09:00:00.000Z',
-              },
-            ],
-            pagination: { total: 1, page: 1, pageSize: 25, totalPages: 1, totalItems: 1 },
+              }),
+            ]),
+            object: null,
           }),
         });
       } else {
@@ -181,28 +149,30 @@ test.describe('Source entity title in diary card (Scenario 4)', () => {
     });
 
     try {
-      await page.goto(DIARY_ROUTE);
-      const diaryPage = new DiaryPage(page);
-      await diaryPage.heading.waitFor({ state: 'visible' });
+      const history = new HistoryPage(page);
+      await history.goto();
 
-      // UAT R7: automatic entries are interleaved in chronological order
-      // Automatic entries show "Go to related item" as link text (UAT fix #876)
-      const sourceLink = page.getByTestId(`source-link-wi-mock-001`);
-      await expect(sourceLink).toBeVisible();
-      await expect(sourceLink).toHaveText('Go to related item');
+      await expect(history.systemEventRow(mockEntryId)).toContainText(
+        `${mockWorkItemTitle} went from Not started to In progress`,
+      );
+      await expect(history.systemEventLink(mockEntryId)).toHaveText(/Open task/);
+      await expect(page.getByText('Go to related item')).toHaveCount(0);
+      await expect(page.getByTestId('source-link-wi-mock-001')).toHaveCount(0);
     } finally {
-      await page.unroute('**/api/diary-entries*');
+      await page.unroute('**/api/history*');
     }
   });
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Scenario 5: Automatic events are in a collapsible section
+// Scenario 5: the Site diary never mixes system events in (#2224; was "interleaved")
 // ─────────────────────────────────────────────────────────────────────────────
-test.describe('Automatic events interleaved (Scenario 5)', { tag: '@responsive' }, () => {
-  test('Automatic and manual entries are interleaved in the same date group', async ({ page }) => {
+test.describe('No system events on the Site diary (Scenario 5)', { tag: '@responsive' }, () => {
+  test('A manual entry is a row; the list asks for people entries only', async ({ page }) => {
+    const requests: URL[] = [];
     await page.route('**/api/diary-entries*', async (route) => {
       if (route.request().method() === 'GET') {
+        requests.push(new URL(route.request().url()));
         await route.fulfill({
           status: 200,
           contentType: 'application/json',
@@ -215,39 +185,28 @@ test.describe('Automatic events interleaved (Scenario 5)', { tag: '@responsive' 
                 title: 'Manual note',
                 body: 'Some manual note content',
                 metadata: null,
+                status: 'saved',
                 isAutomatic: false,
+                isSigned: false,
                 sourceEntityType: null,
                 sourceEntityId: null,
                 sourceEntityTitle: null,
                 photoCount: 0,
+                thumbnails: [],
+                photoAreas: [],
                 createdBy: null,
                 createdAt: '2026-03-14T09:00:00.000Z',
                 updatedAt: '2026-03-14T09:00:00.000Z',
               },
-              {
-                id: 'mock-auto-001',
-                entryType: 'work_item_status',
-                entryDate: '2026-03-14',
-                title: null,
-                body: 'Work item status changed automatically.',
-                metadata: null,
-                isAutomatic: true,
-                sourceEntityType: 'work_item',
-                sourceEntityId: 'wi-auto-001',
-                sourceEntityTitle: 'Auto Work Item',
-                photoCount: 0,
-                createdBy: null,
-                createdAt: '2026-03-14T08:00:00.000Z',
-                updatedAt: '2026-03-14T08:00:00.000Z',
-              },
             ],
-            pagination: { total: 2, page: 1, pageSize: 25, totalPages: 1, totalItems: 2 },
+            pagination: { total: 1, page: 1, pageSize: 25, totalPages: 1, totalItems: 1 },
           }),
         });
       } else {
         await route.continue();
       }
     });
+    await stubUnfinishedEmpty(page);
 
     try {
       await page.goto(DIARY_ROUTE);
@@ -255,9 +214,10 @@ test.describe('Automatic events interleaved (Scenario 5)', { tag: '@responsive' 
       await diaryPage.heading.waitFor({ state: 'visible' });
       await diaryPage.waitForLoaded();
 
-      // Both entries should be visible in the same date group
       await expect(diaryPage.entryCard('mock-manual-001')).toBeVisible();
-      await expect(diaryPage.entryCard('mock-auto-001')).toBeVisible();
+      await expect(diaryPage.systemEventRowsAny()).toHaveCount(0);
+      expect(requests.length).toBeGreaterThan(0);
+      for (const url of requests) expect(url.searchParams.get('automatic')).toBe('false');
     } finally {
       await page.unroute('**/api/diary-entries*');
     }
@@ -269,51 +229,47 @@ test.describe('Automatic events interleaved (Scenario 5)', { tag: '@responsive' 
 // ─────────────────────────────────────────────────────────────────────────────
 test.describe('Create navigates to detail page (Scenario 6)', { tag: '@responsive' }, () => {
   test(
-    'Submitting the create form navigates to /diary/:id (detail page)',
+    'Saving the new entry navigates to /diary/:id (detail page)',
     { tag: '@smoke' },
     async ({ page, testPrefix }) => {
-      const createPage = new DiaryEntryCreatePage(page);
-      const editPage = new DiaryEntryEditPage(page);
+      const capture = new DiaryCapturePage(page);
       let createdId: string | null = null;
 
       try {
-        await createPage.goto();
+        await capture.goto();
 
-        // #1435 flow: clicking the type card fires POST /api/diary-entries immediately.
-        // Register the POST listener BEFORE clicking.
+        // #2221 flow: the first character creates the draft (POST) and the URL becomes
+        // /diary/:id/edit (replace history). Register the POST listener BEFORE typing.
         const draftResponsePromise = page.waitForResponse(
           (resp) => resp.url().includes('/api/diary-entries') && resp.request().method() === 'POST',
         );
 
-        await createPage.typeCard('general_note').click();
+        await capture.typeTitle(`${testPrefix} UAT Create Nav Test`);
         const draftResponse = await draftResponsePromise;
         expect(draftResponse.ok(), 'Draft creation should succeed').toBeTruthy();
 
         const responseBody = (await draftResponse.json()) as { id: string };
         createdId = responseBody.id;
 
-        // #1435 flow: after type-card-click draft creation, navigate to /diary/:id/edit (replace history)
         await page.waitForURL(new RegExp(`/diary/${createdId}/edit$`));
         expect(page.url()).toMatch(new RegExp(`/diary/${createdId}/edit$`));
 
-        // Draft badge should be visible on the edit page
-        await expect(editPage.draftBadge).toBeVisible();
+        // The capture form (a "New entry" screen with Save entry) stays on screen
+        await expect(capture.heading).toContainText('New entry');
+        await expect(capture.saveButton).toHaveText('Save entry');
 
-        // Fill body and title on the edit page before promoting
-        await editPage.bodyTextarea.fill(`${testPrefix} create nav to detail body`);
-        await editPage.titleInput.waitFor({ state: 'visible' });
-        await editPage.titleInput.fill(`${testPrefix} UAT Create Nav Test`);
+        await capture.typeText(`${testPrefix} create nav to detail body`);
 
-        // Register the promote PATCH listener BEFORE clicking Save
+        // Register the promote PATCH listener BEFORE tapping Save
         const promoteResponsePromise = page.waitForResponse(
           (resp) =>
             resp.url().includes(`/api/diary-entries/${createdId}/promote`) &&
             resp.request().method() === 'PATCH',
         );
 
-        // Click "Save" — promotes the draft to saved status
-        await editPage.submitButton.scrollIntoViewIfNeeded();
-        await editPage.submitButton.click();
+        // Tap "Save entry" — promotes the draft to saved status
+        await capture.saveButton.scrollIntoViewIfNeeded();
+        await capture.saveEntry();
         const promoteResponse = await promoteResponsePromise;
         expect(promoteResponse.ok(), 'Promote should succeed').toBeTruthy();
 
@@ -321,9 +277,8 @@ test.describe('Create navigates to detail page (Scenario 6)', { tag: '@responsiv
         await page.waitForURL(new RegExp(`/diary/${createdId}$`));
         expect(page.url()).toMatch(new RegExp(`/diary/${createdId}$`));
 
-        // Detail page back button should be visible (confirms we're on detail page)
-        const backButton = page.getByLabel('Go back to diary');
-        await expect(backButton).toBeVisible();
+        // The entry has loaded (confirms we're on the detail page)
+        await expect(new DiaryEntryDetailPage(page).loaded).toBeVisible();
       } finally {
         if (createdId) await deleteDiaryEntryViaApi(page, createdId);
       }
@@ -332,71 +287,26 @@ test.describe('Create navigates to detail page (Scenario 6)', { tag: '@responsiv
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Scenario 7: Dashboard diary card "View All" navigates to /diary
+// Scenario 7: Home "Site diary" link navigates to /diary
 // ─────────────────────────────────────────────────────────────────────────────
-test.describe('Recent Diary "View All" link (Scenario 7)', { tag: '@responsive' }, () => {
-  // Same `dashboard.hiddenCards` collision as Scenario 3 — see the comment there.
-  test.use({ isolatedUserPerTest: { emailPrefix: 'diary-dash', displayName: 'E2E Diary User' } });
+test.describe('Latest from the site "Site diary" link (Scenario 7)', { tag: '@responsive' }, () => {
+  test.use({ isolatedUserPerTest: { emailPrefix: 'diary-home', displayName: 'E2E Diary User' } });
 
-  test('Clicking "View All" in the Recent Diary card navigates to /diary', async ({ page }) => {
-    const dashboardPage = new DashboardPage(page);
-
-    // Provide mock diary entries so the RecentDiaryCard footer renders (it only renders
-    // the "View All" link when entries.length > 0)
-    await page.route('**/api/diary-entries*', async (route) => {
-      if (route.request().method() === 'GET') {
-        await route.fulfill({
-          status: 200,
-          contentType: 'application/json',
-          body: JSON.stringify({
-            items: [
-              {
-                id: 'mock-recent-001',
-                entryType: 'general_note',
-                entryDate: '2026-03-14',
-                title: 'Recent note',
-                body: 'Some body text for the recent note',
-                metadata: null,
-                isAutomatic: false,
-                sourceEntityType: null,
-                sourceEntityId: null,
-                sourceEntityTitle: null,
-                photoCount: 0,
-                createdBy: null,
-                createdAt: '2026-03-14T09:00:00.000Z',
-                updatedAt: '2026-03-14T09:00:00.000Z',
-              },
-            ],
-            pagination: { total: 1, page: 1, pageSize: 5, totalPages: 1, totalItems: 1 },
-          }),
-        });
-      } else {
-        await route.continue();
-      }
+  test('Clicking "Site diary" in Latest from the site navigates to /diary', async ({ page }) => {
+    const state = newHomeMockState({
+      diary: [mockHomeDiaryEntry({ id: 'mock-recent-001', title: 'Recent note' })],
     });
+    await page.request.patch('/api/users/me/preferences', {
+      data: { key: 'home.hiddenSections', value: '[]' },
+    });
+    await installHomeMocks(page, state);
+    const home = new HomePage(page);
+    await home.goto();
 
-    try {
-      // Reset hidden cards on this test's dedicated user (see Scenario 3's note)
-      await page.request.patch('/api/users/me/preferences', {
-        data: { key: 'dashboard.hiddenCards', value: '[]' },
-      });
-
-      await dashboardPage.goto();
-      await dashboardPage.waitForCardsLoaded();
-
-      // On mobile the Recent Diary card may be inside the primary section of mobile layout.
-      // The card() helper finds article elements in both grid and mobile sections.
-      const viewAllLink = dashboardPage.recentDiaryViewAllLink();
-      await expect(viewAllLink.first()).toBeVisible();
-
-      await viewAllLink.first().click();
-
-      // Should navigate to /diary
-      await page.waitForURL('**/diary', { timeout: 15_000 });
-      expect(page.url()).toMatch(/\/diary$/);
-    } finally {
-      await page.unroute('**/api/diary-entries*');
-    }
+    await expect(home.latestMoreLink).toBeVisible();
+    await home.latestMoreLink.click();
+    await page.waitForURL('**/diary', { timeout: 15_000 });
+    expect(page.url()).toMatch(/\/diary$/);
   });
 });
 
@@ -417,7 +327,7 @@ test.describe('No print button on detail page (Scenario 8)', { tag: '@responsive
       });
 
       await detailPage.goto(createdId);
-      await expect(detailPage.backButton).toBeVisible();
+      await expect(detailPage.loaded).toBeVisible();
 
       // UAT fix #845: print button removed from detail page
       const printButton = page.getByRole('button', { name: /Print/i });

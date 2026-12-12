@@ -18,7 +18,8 @@ services:
     #   - PAPERLESS_FILTER_TAG=cornerstone                      # Optional: only show documents with this Paperless-ngx tag
     #   - BACKUP_DIR=/backups                                   # Backup destination directory (default: /backups)
     #   - BACKUP_CADENCE=0 2 * * *                              # Cron expression for scheduled backups (e.g., daily at 2 AM)
-    #   - BACKUP_RETENTION=7                                    # Maximum number of backup archives to retain
+    #   - BACKUP_RETENTION=7                                    # Maximum number of local backup archives to retain (uploaded backups are kept)
+    #   - BACKUP_UPLOAD_MAX_SIZE_MB=20480                       # Maximum size of an uploaded backup in MB (default: 20480 = 20 GB)
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://localhost:3000/api/health').then(r=>{if(!r.ok)throw r.status}).catch(()=>process.exit(1))"]

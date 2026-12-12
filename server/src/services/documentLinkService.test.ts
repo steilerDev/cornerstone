@@ -4,7 +4,7 @@
  * Tests cover:
  * - createLink (success, entity not found, duplicate, household_item not implemented)
  * - getLinksForEntity (empty, with links, Paperless not configured, Paperless error/404)
- * - deleteLink (success, not found)
+ * - entityExists, deleteLinkWithSnapshot, restoreDeletedLink (every conflict branch)
  * - deleteLinksForEntity (cleans up all links for entity)
  *
  * Strategy:
@@ -15,6 +15,7 @@
 
 import { describe, it, expect, beforeEach, afterEach, jest } from '@jest/globals';
 import Database from 'better-sqlite3';
+import { eq } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/better-sqlite3';
 import type { BetterSQLite3Database } from 'drizzle-orm/better-sqlite3';
 import { runMigrations } from '../db/migrate.js';
@@ -22,6 +23,7 @@ import * as schema from '../db/schema.js';
 import * as documentLinkService from './documentLinkService.js';
 import { type AppError, NotFoundError } from '../errors/AppError.js';
 import type { DocumentLinkEntityType } from '@cornerstone/shared';
+import { _resetFilterTagCache } from './paperlessService.js';
 
 // ─── Mock global fetch (used by paperlessService.getDocument) ─────────────────
 
@@ -672,6 +674,69 @@ describe('documentLinkService', () => {
       expect(result[0]!.document).toBeNull();
     });
 
+    describe('with a configured filter tag', () => {
+      beforeEach(() => _resetFilterTagCache());
+      const CONFIG_TAGGED = { ...PAPERLESS_CONFIG_ENABLED, paperlessFilterTag: 'invoice' };
+
+      it('keeps a document that carries the tag', async () => {
+        const workItemId = insertTestWorkItem();
+        insertRawDocumentLink('work_item', workItemId, 42);
+        mockFetch
+          .mockResolvedValueOnce(mockJsonResponse(RAW_TAGS_RESPONSE)) // filter tag lookup
+          .mockResolvedValueOnce(mockJsonResponse(RAW_TAGS_RESPONSE)) // tags map
+          .mockResolvedValueOnce(mockJsonResponse({ count: 1, results: [RAW_DOCUMENT] }));
+
+        const result = await documentLinkService.getLinksForEntity(
+          db,
+          'work_item',
+          workItemId,
+          CONFIG_TAGGED,
+        );
+
+        expect(result[0]!.document?.id).toBe(42);
+      });
+
+      it('returns document: null for a document without the tag', async () => {
+        const workItemId = insertTestWorkItem();
+        insertRawDocumentLink('work_item', workItemId, 42);
+        mockFetch
+          .mockResolvedValueOnce(mockJsonResponse(RAW_TAGS_RESPONSE))
+          .mockResolvedValueOnce(mockJsonResponse(RAW_TAGS_RESPONSE))
+          .mockResolvedValueOnce(
+            mockJsonResponse({ count: 1, results: [{ ...RAW_DOCUMENT, tags: [99] }] }),
+          );
+
+        const result = await documentLinkService.getLinksForEntity(
+          db,
+          'work_item',
+          workItemId,
+          CONFIG_TAGGED,
+        );
+
+        expect(result).toHaveLength(1);
+        expect(result[0]!.paperlessDocumentId).toBe(42);
+        expect(result[0]!.document).toBeNull();
+      });
+
+      it('returns document: null without a documents request when the tag cannot be resolved', async () => {
+        const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+        const workItemId = insertTestWorkItem();
+        insertRawDocumentLink('work_item', workItemId, 42);
+        mockFetch.mockResolvedValueOnce(mockJsonResponse({ count: 0, results: [] }));
+
+        const result = await documentLinkService.getLinksForEntity(
+          db,
+          'work_item',
+          workItemId,
+          CONFIG_TAGGED,
+        );
+
+        expect(result[0]!.document).toBeNull();
+        expect(mockFetch).toHaveBeenCalledTimes(1);
+        warn.mockRestore();
+      });
+    });
+
     it('only returns links for the specified entity, not others', async () => {
       const workItem1 = insertTestWorkItem('Item 1');
       const workItem2 = insertTestWorkItem('Item 2');
@@ -751,24 +816,75 @@ describe('documentLinkService', () => {
     });
   });
 
-  // ─── deleteLink() ──────────────────────────────────────────────────────────
+  // ─── entityExists() ────────────────────────────────────────────────────────
 
-  describe('deleteLink()', () => {
-    it('returns true and deletes the link when found', () => {
-      const workItemId = insertTestWorkItem();
-      const linkId = insertRawDocumentLink('work_item', workItemId, 42);
+  describe('entityExists()', () => {
+    it('is true for an existing record of every entity type', () => {
+      const vendorId = insertTestVendor();
+      const now = new Date().toISOString();
+      db.insert(schema.householdItems)
+        .values({
+          id: 'hi-1',
+          name: 'Fixture sofa',
+          categoryId: 'hic-furniture',
+          status: 'planned',
+          quantity: 1,
+          createdBy: null,
+          createdAt: now,
+          updatedAt: now,
+        })
+        .run();
+      const ids: Record<DocumentLinkEntityType, string> = {
+        work_item: insertTestWorkItem(),
+        invoice: insertTestInvoice(vendorId),
+        household_item: 'hi-1',
+        budget_source: insertTestBudgetSource(),
+        subsidy_program: insertTestSubsidyProgram(),
+      };
 
-      const result = documentLinkService.deleteLink(db, linkId);
-
-      expect(result).toBe(true);
-      const remaining = db.select().from(schema.documentLinks).all();
-      expect(remaining).toHaveLength(0);
+      for (const type of Object.keys(ids) as DocumentLinkEntityType[]) {
+        expect(documentLinkService.entityExists(db, type, ids[type])).toBe(true);
+      }
     });
 
-    it('returns false when link does not exist', () => {
-      const result = documentLinkService.deleteLink(db, 'non-existent-id');
+    it('is false for an unknown id of every entity type', () => {
+      for (const type of [
+        'work_item',
+        'invoice',
+        'household_item',
+        'budget_source',
+        'subsidy_program',
+      ] as DocumentLinkEntityType[]) {
+        expect(documentLinkService.entityExists(db, type, 'missing')).toBe(false);
+      }
+    });
 
-      expect(result).toBe(false);
+    it('does not match an id that exists under another entity type', () => {
+      const workItemId = insertTestWorkItem();
+      expect(documentLinkService.entityExists(db, 'invoice', workItemId)).toBe(false);
+    });
+  });
+
+  // ─── deleteLinkWithSnapshot() ──────────────────────────────────────────────
+
+  describe('deleteLinkWithSnapshot()', () => {
+    it('deletes the link and returns its full row', () => {
+      const workItemId = insertTestWorkItem();
+      const linkId = insertRawDocumentLink('work_item', workItemId, 42);
+      const before = db.select().from(schema.documentLinks).all()[0]!;
+
+      const snapshot = documentLinkService.deleteLinkWithSnapshot(db, linkId);
+
+      expect(snapshot).toEqual({ row: before });
+      expect(db.select().from(schema.documentLinks).all()).toHaveLength(0);
+    });
+
+    it('returns null when the link does not exist and deletes nothing', () => {
+      const workItemId = insertTestWorkItem();
+      insertRawDocumentLink('work_item', workItemId, 42);
+
+      expect(documentLinkService.deleteLinkWithSnapshot(db, 'non-existent-id')).toBeNull();
+      expect(db.select().from(schema.documentLinks).all()).toHaveLength(1);
     });
 
     it('only deletes the specified link, not others', () => {
@@ -776,11 +892,157 @@ describe('documentLinkService', () => {
       const linkId1 = insertRawDocumentLink('work_item', workItemId, 42);
       insertRawDocumentLink('work_item', workItemId, 99);
 
-      documentLinkService.deleteLink(db, linkId1);
+      documentLinkService.deleteLinkWithSnapshot(db, linkId1);
 
       const remaining = db.select().from(schema.documentLinks).all();
       expect(remaining).toHaveLength(1);
       expect(remaining[0]!.paperlessDocumentId).toBe(99);
+    });
+  });
+
+  // ─── restoreDeletedLink() ──────────────────────────────────────────────────
+
+  describe('restoreDeletedLink()', () => {
+    function restore(snapshot: documentLinkService.DeletedDocumentLinkSnapshot): void {
+      db.transaction((tx) => documentLinkService.restoreDeletedLink(tx, snapshot));
+    }
+
+    function expectConflict(snapshot: documentLinkService.DeletedDocumentLinkSnapshot): void {
+      let caught: unknown;
+      try {
+        restore(snapshot);
+      } catch (err) {
+        caught = err;
+      }
+      const err = caught as AppError;
+      expect(err).toBeDefined();
+      expect(err.statusCode).toBe(409);
+      expect(err.code).toBe('CONFLICT');
+      expect(err.details).toEqual({
+        changed: [{ type: 'document_link', id: snapshot.row.id }],
+      });
+    }
+
+    it('restores the row byte-identical (id, attachmentType, createdAt, createdBy)', () => {
+      const vendorId = insertTestVendor();
+      const invoiceId = insertTestInvoice(vendorId);
+      const link = documentLinkService.createLink(
+        db,
+        'invoice',
+        invoiceId,
+        42,
+        'user-001',
+        'invoice',
+      );
+      const before = db.select().from(schema.documentLinks).all()[0]!;
+      const snapshot = documentLinkService.deleteLinkWithSnapshot(db, link.id)!;
+
+      restore(snapshot);
+
+      const after = db.select().from(schema.documentLinks).all();
+      expect(after).toEqual([before]);
+      expect(after[0]!.attachmentType).toBe('invoice');
+    });
+
+    it('keeps createdBy while the creating user still exists', () => {
+      const workItemId = insertTestWorkItem();
+      const linkId = insertRawDocumentLink('work_item', workItemId, 42, 'user-001');
+      const snapshot = documentLinkService.deleteLinkWithSnapshot(db, linkId)!;
+
+      restore(snapshot);
+
+      expect(db.select().from(schema.documentLinks).all()[0]!.createdBy).toBe('user-001');
+    });
+
+    it('nulls createdBy when the creating user no longer exists', () => {
+      const workItemId = insertTestWorkItem();
+      insertTestUser('user-002', 'second@example.com', 'Second User');
+      const linkId = insertRawDocumentLink('work_item', workItemId, 42, 'user-002');
+      const snapshot = documentLinkService.deleteLinkWithSnapshot(db, linkId)!;
+      sqlite.pragma('foreign_keys = OFF');
+      db.delete(schema.users).where(eq(schema.users.id, 'user-002')).run();
+      sqlite.pragma('foreign_keys = ON');
+
+      restore(snapshot);
+
+      const rows = db.select().from(schema.documentLinks).all();
+      expect(rows).toHaveLength(1);
+      expect(rows[0]!.id).toBe(linkId);
+      expect(rows[0]!.createdBy).toBeNull();
+    });
+
+    it('restores a link whose createdBy was already null', () => {
+      const workItemId = insertTestWorkItem();
+      const linkId = `link-${++idCounter}`;
+      db.insert(schema.documentLinks)
+        .values({
+          id: linkId,
+          entityType: 'work_item',
+          entityId: workItemId,
+          paperlessDocumentId: 7,
+          createdBy: null,
+          createdAt: new Date().toISOString(),
+        })
+        .run();
+      const snapshot = documentLinkService.deleteLinkWithSnapshot(db, linkId)!;
+
+      restore(snapshot);
+
+      expect(db.select().from(schema.documentLinks).all()[0]!.createdBy).toBeNull();
+    });
+
+    it('refuses with a 409 when the linked record was deleted meanwhile', () => {
+      const workItemId = insertTestWorkItem();
+      const linkId = insertRawDocumentLink('work_item', workItemId, 42);
+      const snapshot = documentLinkService.deleteLinkWithSnapshot(db, linkId)!;
+      db.delete(schema.workItems).where(eq(schema.workItems.id, workItemId)).run();
+
+      expectConflict(snapshot);
+      expect(db.select().from(schema.documentLinks).all()).toHaveLength(0);
+    });
+
+    it('refuses with a 409 when the same document was linked again to the same record', () => {
+      const workItemId = insertTestWorkItem();
+      const linkId = insertRawDocumentLink('work_item', workItemId, 42);
+      const snapshot = documentLinkService.deleteLinkWithSnapshot(db, linkId)!;
+      const relinkedId = insertRawDocumentLink('work_item', workItemId, 42);
+
+      expectConflict(snapshot);
+      const rows = db.select().from(schema.documentLinks).all();
+      expect(rows.map((r) => r.id)).toEqual([relinkedId]);
+    });
+
+    it('restores when only a different document or a different record is linked', () => {
+      const workItemId = insertTestWorkItem();
+      const otherWorkItemId = insertTestWorkItem('Other task');
+      const linkId = insertRawDocumentLink('work_item', workItemId, 42);
+      const snapshot = documentLinkService.deleteLinkWithSnapshot(db, linkId)!;
+      insertRawDocumentLink('work_item', workItemId, 43);
+      insertRawDocumentLink('work_item', otherWorkItemId, 42);
+
+      restore(snapshot);
+
+      expect(db.select().from(schema.documentLinks).all()).toHaveLength(3);
+    });
+
+    it('refuses with a 409 when the id is already taken by another link', () => {
+      const workItemId = insertTestWorkItem();
+      const otherWorkItemId = insertTestWorkItem('Other task');
+      const linkId = insertRawDocumentLink('work_item', workItemId, 42);
+      const snapshot = documentLinkService.deleteLinkWithSnapshot(db, linkId)!;
+      db.insert(schema.documentLinks)
+        .values({
+          id: linkId,
+          entityType: 'work_item',
+          entityId: otherWorkItemId,
+          paperlessDocumentId: 99,
+          createdBy: null,
+          createdAt: new Date().toISOString(),
+        })
+        .run();
+
+      expectConflict(snapshot);
+      expect(db.select().from(schema.documentLinks).all()).toHaveLength(1);
     });
   });
 
@@ -962,6 +1224,187 @@ describe('documentLinkService', () => {
       const remaining = db.select().from(schema.documentLinks).all();
       expect(remaining).toHaveLength(1);
       expect(remaining[0]!.entityType).toBe('work_item');
+    });
+  });
+
+  // ─── getLinksForDocument() (#2252) ─────────────────────────────────────────
+
+  describe('getLinksForDocument()', () => {
+    function insertHouseholdItem(id: string, name: string) {
+      const now = new Date().toISOString();
+      db.insert(schema.householdItems)
+        .values({
+          id,
+          name,
+          categoryId: 'hic-furniture',
+          status: 'planned',
+          quantity: 1,
+          createdBy: null,
+          createdAt: now,
+          updatedAt: now,
+        })
+        .run();
+    }
+
+    function insertLinkRow(
+      id: string,
+      entityType: DocumentLinkEntityType,
+      entityId: string,
+      paperlessDocumentId: number,
+      createdAt: string,
+      createdBy: string | null = 'user-001',
+    ) {
+      db.insert(schema.documentLinks)
+        .values({ id, entityType, entityId, paperlessDocumentId, createdBy, createdAt })
+        .run();
+    }
+
+    it('returns an empty list for a document that has no links, without calling Paperless', () => {
+      const workItemId = insertTestWorkItem();
+      insertRawDocumentLink('work_item', workItemId, 42);
+
+      expect(documentLinkService.getLinksForDocument(db, 999)).toEqual([]);
+      expect(mockFetch).not.toHaveBeenCalled();
+    });
+
+    it('summarises the linked record of each of the five kinds', () => {
+      const workItemId = insertTestWorkItem('Fixture task');
+      insertHouseholdItem('hi-77', 'Fixture oven');
+      const sourceId = insertTestBudgetSource('Fixture loan');
+      const programId = insertTestSubsidyProgram('Fixture grant');
+      const vendorId = insertTestVendor('Fixture Roofing Ltd');
+      const invoiceId = insertTestInvoice(vendorId);
+      const invoiceRow = db
+        .select()
+        .from(schema.invoices)
+        .where(eq(schema.invoices.id, invoiceId))
+        .get()!;
+      insertRawDocumentLink('work_item', workItemId, 42);
+      insertRawDocumentLink('household_item', 'hi-77', 42);
+      insertRawDocumentLink('budget_source', sourceId, 42);
+      insertRawDocumentLink('subsidy_program', programId, 42);
+      insertRawDocumentLink('invoice', invoiceId, 42);
+
+      const result = documentLinkService.getLinksForDocument(db, 42);
+
+      const byType = Object.fromEntries(result.map((l) => [l.entityType, l]));
+      expect(result).toHaveLength(5);
+      expect(byType.work_item!.entity).toEqual({
+        title: 'Fixture task',
+        vendorName: null,
+        invoiceStatus: null,
+      });
+      expect(byType.household_item!.entity).toEqual({
+        title: 'Fixture oven',
+        vendorName: null,
+        invoiceStatus: null,
+      });
+      expect(byType.budget_source!.entity).toEqual({
+        title: 'Fixture loan',
+        vendorName: null,
+        invoiceStatus: null,
+      });
+      expect(byType.subsidy_program!.entity).toEqual({
+        title: 'Fixture grant',
+        vendorName: null,
+        invoiceStatus: null,
+      });
+      expect(byType.invoice!.entity).toEqual({
+        title: invoiceRow.invoiceNumber,
+        vendorName: 'Fixture Roofing Ltd',
+        invoiceStatus: 'pending',
+      });
+      expect(byType.invoice!.entityId).toBe(invoiceId);
+    });
+
+    it('reports the offer (quotation) status and a null invoice number of an invoice record', () => {
+      const vendorId = insertTestVendor('Fixture Plumbing');
+      const invoiceId = insertTestInvoice(vendorId);
+      db.update(schema.invoices)
+        .set({ status: 'quotation', invoiceNumber: null })
+        .where(eq(schema.invoices.id, invoiceId))
+        .run();
+      insertRawDocumentLink('invoice', invoiceId, 7);
+
+      const [link] = documentLinkService.getLinksForDocument(db, 7);
+
+      expect(link!.entity).toEqual({
+        title: null,
+        vendorName: 'Fixture Plumbing',
+        invoiceStatus: 'quotation',
+      });
+    });
+
+    it('returns entity null for a link whose record no longer exists, and keeps the link listed', () => {
+      const keptId = insertTestWorkItem('Still here');
+      insertLinkRow('l-1', 'work_item', keptId, 42, '2026-01-01T00:00:00.000Z');
+      insertLinkRow('l-2', 'work_item', 'gone-work-item', 42, '2026-01-02T00:00:00.000Z');
+      insertLinkRow('l-3', 'invoice', 'gone-invoice', 42, '2026-01-03T00:00:00.000Z');
+      insertLinkRow('l-4', 'household_item', 'gone-hi', 42, '2026-01-04T00:00:00.000Z');
+      insertLinkRow('l-5', 'budget_source', 'gone-src', 42, '2026-01-05T00:00:00.000Z');
+      insertLinkRow('l-6', 'subsidy_program', 'gone-prog', 42, '2026-01-06T00:00:00.000Z');
+
+      const result = documentLinkService.getLinksForDocument(db, 42);
+
+      expect(result.map((l) => [l.id, l.entity === null])).toEqual([
+        ['l-1', false],
+        ['l-2', true],
+        ['l-3', true],
+        ['l-4', true],
+        ['l-5', true],
+        ['l-6', true],
+      ]);
+    });
+
+    it('does not resolve a record id under the wrong entity type', () => {
+      const workItemId = insertTestWorkItem('A task');
+      insertLinkRow('l-1', 'invoice', workItemId, 42, '2026-01-01T00:00:00.000Z');
+
+      const [link] = documentLinkService.getLinksForDocument(db, 42);
+
+      expect(link!.entity).toBeNull();
+    });
+
+    it('only returns the links of the requested document', () => {
+      const workItemId = insertTestWorkItem('Shared task');
+      insertLinkRow('l-1', 'work_item', workItemId, 42, '2026-01-01T00:00:00.000Z');
+      insertLinkRow('l-2', 'work_item', workItemId, 43, '2026-01-02T00:00:00.000Z');
+
+      const result = documentLinkService.getLinksForDocument(db, 43);
+
+      expect(result.map((l) => l.id)).toEqual(['l-2']);
+      expect(result[0]!.paperlessDocumentId).toBe(43);
+    });
+
+    it('orders by creation time, then by id', () => {
+      const a = insertTestWorkItem('A');
+      const b = insertTestWorkItem('B');
+      const c = insertTestWorkItem('C');
+      insertLinkRow('z-first', 'work_item', a, 42, '2026-01-01T00:00:00.000Z');
+      insertLinkRow('m-tie', 'work_item', b, 42, '2026-01-02T00:00:00.000Z');
+      insertLinkRow('b-tie', 'work_item', c, 42, '2026-01-02T00:00:00.000Z');
+
+      const result = documentLinkService.getLinksForDocument(db, 42);
+
+      expect(result.map((l) => l.id)).toEqual(['z-first', 'b-tie', 'm-tie']);
+    });
+
+    it('resolves the creator of each link, and null when the creator is unset', () => {
+      const [w1, w2, w3, w4] = [1, 2, 3, 4].map((n) => insertTestWorkItem(`Task ${n}`));
+      const other = insertTestUser('user-002', 'other@example.com', 'Other Person');
+      insertLinkRow('l-1', 'work_item', w1!, 42, '2026-01-01T00:00:00.000Z', 'user-001');
+      insertLinkRow('l-2', 'work_item', w2!, 42, '2026-01-02T00:00:00.000Z', other);
+      insertLinkRow('l-3', 'work_item', w3!, 42, '2026-01-03T00:00:00.000Z', null);
+      insertLinkRow('l-4', 'work_item', w4!, 42, '2026-01-04T00:00:00.000Z', 'user-001');
+
+      const result = documentLinkService.getLinksForDocument(db, 42);
+
+      expect(result.map((l) => l.createdBy)).toEqual([
+        { id: 'user-001', displayName: 'Test User' },
+        { id: 'user-002', displayName: 'Other Person' },
+        null,
+        { id: 'user-001', displayName: 'Test User' },
+      ]);
     });
   });
 

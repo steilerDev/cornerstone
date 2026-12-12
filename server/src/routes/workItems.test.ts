@@ -11,6 +11,7 @@ import type { FastifyInstance } from 'fastify';
 import type {
   WorkItemDetail,
   WorkItemListResponse,
+  WorkItemListRowsResponse,
   ApiErrorResponse,
   CreateWorkItemRequest,
   UpdateWorkItemRequest,
@@ -201,12 +202,13 @@ describe('Work Item Routes', () => {
       expect(workItem.title).toBe('Pour foundation');
       expect(workItem.description).toBe('Pour concrete foundation for main structure');
       expect(workItem.status).toBe('in_progress');
-      // autoReschedule() runs after creation. The item has status 'in_progress', so Rule 3
-      // floors the end date to today when the computed EF (startDate + durationDays =
-      // 2026-03-05) is in the past. startDate is preserved as the user set it.
+      // autoReschedule() persists the PLANNED end (startDate + durationDays = 2026-03-05);
+      // the today floor is a read-time projection (contract 4, #2199).
       expect(workItem.startDate).toBe('2026-03-01');
+      expect(workItem.endDate).toBe('2026-03-05');
       const todayStr = new Date().toISOString().slice(0, 10);
-      expect(workItem.endDate).toBe(todayStr);
+      expect(workItem.projectedEndDate).toBe(todayStr);
+      expect(workItem.isLate).toBe(true);
       expect(workItem.durationDays).toBe(4);
       expect(workItem.startAfter).toBe('2026-02-28');
       expect(workItem.startBefore).toBe('2026-03-10');
@@ -354,6 +356,26 @@ describe('Work Item Routes', () => {
       const error = JSON.parse(response.body) as ApiErrorResponse;
       expect(error.error.code).toBe('VALIDATION_ERROR');
       expect(error.error.message).toContain('User not found');
+    });
+
+    it('fails with 400 VALIDATION_ERROR when both assignedUserId and assignedVendorId are set', async () => {
+      const { userId, cookie } = await createUserWithSession(
+        'user@example.com',
+        'User',
+        'password',
+      );
+      const vendorId = insertTestVendor('Both Vendor');
+
+      const response = await app.inject({
+        method: 'POST',
+        url: '/api/work-items',
+        headers: { cookie },
+        payload: { title: 'Both', assignedUserId: userId, assignedVendorId: vendorId },
+      });
+
+      expect(response.statusCode).toBe(400);
+      const error = JSON.parse(response.body) as ApiErrorResponse;
+      expect(error.error.code).toBe('VALIDATION_ERROR');
     });
 
     it('fails with 400 when areaId does not exist (UAT-3.2-09)', async () => {
@@ -510,6 +532,197 @@ describe('Work Item Routes', () => {
       expect(workItem).not.toHaveProperty('created_by');
       expect(workItem).not.toHaveProperty('created_at');
       expect(workItem).not.toHaveProperty('updated_at');
+    });
+  });
+
+  describe('GET /api/work-items — shown-date query params (contract 4, #2199)', () => {
+    it('accepts the four date filters and filters on the shown dates', async () => {
+      const { userId, cookie } = await createUserWithSession('u@example.com', 'U', 'password123');
+      const now = new Date().toISOString();
+      const day = (offset: number) => {
+        const d = new Date();
+        d.setUTCDate(d.getUTCDate() + offset);
+        return d.toISOString().slice(0, 10);
+      };
+      app.db
+        .insert(schema.workItems)
+        .values([
+          {
+            id: 'wi-late',
+            title: 'Late',
+            status: 'not_started',
+            startDate: day(-5),
+            endDate: day(-2),
+            durationDays: 3,
+            createdBy: userId,
+            createdAt: now,
+            updatedAt: now,
+          },
+          {
+            id: 'wi-future',
+            title: 'Future',
+            status: 'not_started',
+            startDate: day(20),
+            endDate: day(23),
+            durationDays: 3,
+            createdBy: userId,
+            createdAt: now,
+            updatedAt: now,
+          },
+        ])
+        .run();
+
+      const response = await app.inject({
+        method: 'GET',
+        url: `/api/work-items?startDateFrom=${day(0)}&startDateTo=${day(1)}&endDateFrom=${day(0)}&endDateTo=${day(10)}`,
+        headers: { cookie },
+      });
+
+      expect(response.statusCode).toBe(200);
+      const body = response.json<{
+        items: Array<{ id: string }>;
+        pagination: { totalItems: number };
+      }>();
+      // The late task is shown from today (forecast), so a window starting today finds it.
+      expect(body.items.map((i) => i.id)).toEqual(['wi-late']);
+      expect(body.pagination.totalItems).toBe(1);
+    });
+
+    it.each(['startDateFrom', 'startDateTo', 'endDateFrom', 'endDateTo'])(
+      'rejects an invalid %s with 400 VALIDATION_ERROR',
+      async (param) => {
+        const { cookie } = await createUserWithSession('u@example.com', 'U', 'password123');
+        const response = await app.inject({
+          method: 'GET',
+          url: `/api/work-items?${param}=bad`,
+          headers: { cookie },
+        });
+        expect(response.statusCode).toBe(400);
+        expect(response.json<{ error: { code: string } }>().error.code).toBe('VALIDATION_ERROR');
+      },
+    );
+
+    it('rejects an impossible calendar date', async () => {
+      const { cookie } = await createUserWithSession('u@example.com', 'U', 'password123');
+      const response = await app.inject({
+        method: 'GET',
+        url: '/api/work-items?startDateFrom=2026-02-31',
+        headers: { cookie },
+      });
+      expect(response.statusCode).toBe(400);
+    });
+  });
+
+  describe('GET /api/work-items/:id/dependent-household-items', () => {
+    it('returns an empty list for a task nothing depends on', async () => {
+      const { userId, cookie } = await createUserWithSession('dep@example.com', 'D', 'password123');
+      const item = workItemService.createWorkItem(app.db, userId, { title: 'Pour slab' });
+      const response = await app.inject({
+        method: 'GET',
+        url: `/api/work-items/${item.id}/dependent-household-items`,
+        headers: { cookie },
+      });
+      expect(response.statusCode).toBe(200);
+      expect(response.json<{ householdItems: unknown[] }>()).toEqual({ householdItems: [] });
+    });
+
+    it('requires authentication', async () => {
+      const response = await app.inject({
+        method: 'GET',
+        url: '/api/work-items/wi-1/dependent-household-items',
+      });
+      expect(response.statusCode).toBe(401);
+    });
+  });
+
+  describe('GET /api/work-items — Tasks list rows (#2245)', () => {
+    async function seedTwo() {
+      const { userId, cookie } = await createUserWithSession(
+        'rows@example.com',
+        'R',
+        'password123',
+      );
+      const a = workItemService.createWorkItem(app.db, userId, { title: 'Pour slab' });
+      const b = workItemService.createWorkItem(app.db, userId, { title: 'Frame walls' });
+      return { cookie, a: a.id, b: b.id };
+    }
+    const get = (cookie: string, query: string) =>
+      app.inject({ method: 'GET', url: `/api/work-items${query}`, headers: { cookie } });
+
+    it('returns the row figures, scopeTotal and no groupCounts by default', async () => {
+      const { cookie } = await seedTwo();
+      const response = await get(cookie, '');
+      expect(response.statusCode).toBe(200);
+      const body = response.json<WorkItemListRowsResponse>();
+      expect(body.scopeTotal).toBe(2);
+      expect(body).not.toHaveProperty('groupCounts');
+      expect(body.items).toHaveLength(2);
+      expect(body.items[0]).toEqual(
+        expect.objectContaining({
+          grants: [],
+          expectedCost: null,
+          timeWindow: expect.any(String),
+          isCritical: expect.any(Boolean),
+          waitsFor: null,
+          holdsUp: null,
+        }),
+      );
+      expect(body.pagination.totalItems).toBe(2);
+    });
+
+    it('group=time returns groupCounts with every window key', async () => {
+      const { cookie } = await seedTwo();
+      const body = (await get(cookie, '?group=time')).json<WorkItemListRowsResponse>();
+      expect(Object.keys(body.groupCounts!)).toEqual([
+        'late',
+        'this_week',
+        'next_two_weeks',
+        'later',
+        'done',
+      ]);
+      expect(Object.values(body.groupCounts!).reduce((a, b) => a + b, 0)).toBe(2);
+    });
+
+    it('ids narrows the rows and ignores paging', async () => {
+      const { cookie, a } = await seedTwo();
+      const body = (
+        await get(cookie, `?ids=${a}&pageSize=1&page=4`)
+      ).json<WorkItemListRowsResponse>();
+      expect(body.items.map((i) => i.id)).toEqual([a]);
+      expect(body.pagination).toEqual({ page: 1, pageSize: 100, totalItems: 1, totalPages: 1 });
+      expect(body.scopeTotal).toBe(2);
+    });
+
+    it('rejects more than 100 ids with 400 VALIDATION_ERROR', async () => {
+      const { cookie } = await seedTwo();
+      const ids = Array.from({ length: 101 }, (_, i) => `x${i}`).join(',');
+      const response = await get(cookie, `?ids=${ids}`);
+      expect(response.statusCode).toBe(400);
+      expect(response.json<ApiErrorResponse>().error.code).toBe('VALIDATION_ERROR');
+    });
+
+    it('accepts sortBy=expected_cost and milestoneId', async () => {
+      const { cookie } = await seedTwo();
+      expect((await get(cookie, '?sortBy=expected_cost&sortOrder=asc')).statusCode).toBe(200);
+      const body = (await get(cookie, '?milestoneId=999')).json<WorkItemListRowsResponse>();
+      expect(body.items).toEqual([]);
+    });
+
+    it.each([
+      ['an unknown group', '?group=area'],
+      ['a non-numeric milestoneId', '?milestoneId=abc'],
+      ['a zero milestoneId', '?milestoneId=0'],
+      ['an unknown sort', '?sortBy=cost'],
+      ['an over-long ids list', `?ids=${'a'.repeat(4001)}`],
+    ])('rejects %s with 400', async (_name, query) => {
+      const { cookie } = await seedTwo();
+      const response = await get(cookie, query);
+      expect(response.statusCode).toBe(400);
+    });
+
+    it('requires authentication', async () => {
+      const response = await app.inject({ method: 'GET', url: '/api/work-items?group=time' });
+      expect(response.statusCode).toBe(401);
     });
   });
 
@@ -926,6 +1139,50 @@ describe('Work Item Routes', () => {
       expect(detail.dependencies).toBeDefined();
     });
 
+    it('returns the task page figures and the company phone, and no isCritical (#2248)', async () => {
+      const { userId, cookie } = await createUserWithSession(
+        'page@example.com',
+        'User',
+        'password',
+      );
+      const ts = '2026-01-01T00:00:00.000Z';
+      app.db
+        .insert(schema.vendors)
+        .values({
+          id: 'ven-page',
+          name: 'Company One',
+          phone: '+49 30 555',
+          createdAt: ts,
+          updatedAt: ts,
+        })
+        .run();
+      const workItem = workItemService.createWorkItem(app.db, userId, {
+        title: 'Page Task',
+        assignedVendorId: 'ven-page',
+      });
+
+      const response = await app.inject({
+        method: 'GET',
+        url: `/api/work-items/${workItem.id}`,
+        headers: { cookie },
+      });
+
+      expect(response.statusCode).toBe(200);
+      const body = JSON.parse(response.body) as Record<string, unknown>;
+      expect(body).toMatchObject({
+        id: workItem.id,
+        expectedCost: null,
+        grants: [],
+        waitsFor: null,
+        holdsUp: null,
+        assignedVendor: { id: 'ven-page', name: 'Company One', phone: '+49 30 555' },
+      });
+      for (const key of ['expectedCost', 'grants', 'waitsFor', 'holdsUp']) {
+        expect(body).toHaveProperty(key);
+      }
+      expect(body).not.toHaveProperty('isCritical');
+    });
+
     it('returns 404 for non-existent ID (UAT-3.2-25)', async () => {
       // Given: Authenticated user
       const { cookie } = await createUserWithSession('user@example.com', 'User', 'password');
@@ -1179,6 +1436,30 @@ describe('Work Item Routes', () => {
       expect(response.statusCode).toBe(200);
       const updated = JSON.parse(response.body) as WorkItemDetail;
       expect(updated.assignedVendor).toBeNull();
+    });
+
+    it('fails with 400 (not 500) when PATCH would leave both a user and a vendor assigned', async () => {
+      const { userId, cookie } = await createUserWithSession(
+        'user@example.com',
+        'User',
+        'password',
+      );
+      const vendorId = insertTestVendor('Patch Vendor');
+      const workItem = workItemService.createWorkItem(app.db, userId, {
+        title: 'Test',
+        assignedUserId: userId,
+      });
+
+      const response = await app.inject({
+        method: 'PATCH',
+        url: `/api/work-items/${workItem.id}`,
+        headers: { cookie },
+        payload: { assignedVendorId: vendorId },
+      });
+
+      expect(response.statusCode).toBe(400);
+      const error = JSON.parse(response.body) as ApiErrorResponse;
+      expect(error.error.code).toBe('VALIDATION_ERROR');
     });
 
     it('allows member users to update work items (UAT-3.2-38)', async () => {

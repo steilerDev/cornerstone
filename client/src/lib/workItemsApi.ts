@@ -1,18 +1,23 @@
 import { get, post, patch, del } from './apiClient.js';
+import type { UndoableDeleteResponse } from '@cornerstone/shared';
+import type { RequestOptions } from './apiClient.js';
 import type {
   WorkItemListResponse,
+  WorkItemListRowsResponse,
   WorkItemListQuery,
   WorkItemDetail,
+  WorkItemPageDetail,
   CreateWorkItemRequest,
   UpdateWorkItemRequest,
   SubsidyProgram,
-  WorkItemSubsidyPaybackResponse,
 } from '@cornerstone/shared';
 
-/**
- * Fetches a paginated list of work items with optional filters, search, and sorting.
- */
-export function listWorkItems(params?: WorkItemListQuery): Promise<WorkItemListResponse> {
+/** Query of the Tasks list rows: `ids` is a list here and joined for the request. */
+export type WorkItemRowsParams = Omit<WorkItemListQuery, 'ids'> & {
+  readonly ids?: readonly string[];
+};
+
+function buildListPath(params?: WorkItemRowsParams): string {
   const queryParams = new URLSearchParams();
 
   if (params?.page !== undefined) {
@@ -33,14 +38,27 @@ export function listWorkItems(params?: WorkItemListQuery): Promise<WorkItemListR
   if (params?.assignedVendorId) {
     queryParams.set('assignedVendorId', params.assignedVendorId);
   }
+  if (params?.milestoneId !== undefined) {
+    queryParams.set('milestoneId', params.milestoneId.toString());
+  }
   if (params?.q) {
     queryParams.set('q', params.q);
   }
+  if (params?.startDateFrom) queryParams.set('startDateFrom', params.startDateFrom);
+  if (params?.startDateTo) queryParams.set('startDateTo', params.startDateTo);
+  if (params?.endDateFrom) queryParams.set('endDateFrom', params.endDateFrom);
+  if (params?.endDateTo) queryParams.set('endDateTo', params.endDateTo);
   if (params?.budgetLinesMin !== undefined) {
     queryParams.set('budgetLinesMin', params.budgetLinesMin.toString());
   }
   if (params?.budgetLinesMax !== undefined) {
     queryParams.set('budgetLinesMax', params.budgetLinesMax.toString());
+  }
+  if (params?.group) {
+    queryParams.set('group', params.group);
+  }
+  if (params?.ids && params.ids.length > 0) {
+    queryParams.set('ids', params.ids.join(','));
   }
   if (params?.sortBy) {
     queryParams.set('sortBy', params.sortBy);
@@ -50,16 +68,36 @@ export function listWorkItems(params?: WorkItemListQuery): Promise<WorkItemListR
   }
 
   const queryString = queryParams.toString();
-  const path = queryString ? `/work-items?${queryString}` : '/work-items';
+  return queryString ? `/work-items?${queryString}` : '/work-items';
+}
 
-  return get<WorkItemListResponse>(path);
+/**
+ * Fetches a paginated list of work items with optional filters, search, and sorting.
+ */
+export function listWorkItems(
+  params?: WorkItemRowsParams,
+  options?: RequestOptions,
+): Promise<WorkItemListResponse> {
+  return get<WorkItemListResponse>(buildListPath(params), options);
+}
+
+/**
+ * Fetches the rows of the Tasks list: the list response with the row figures (expected cost,
+ * time window, critical, waits for, holds up), `scopeTotal` and, with `group: 'time'`,
+ * `groupCounts`.
+ */
+export function listWorkItemRows(
+  params?: WorkItemRowsParams,
+  options?: RequestOptions,
+): Promise<WorkItemListRowsResponse> {
+  return get<WorkItemListRowsResponse>(buildListPath(params), options);
 }
 
 /**
  * Fetches a single work item by ID with full details.
  */
-export function getWorkItem(id: string): Promise<WorkItemDetail> {
-  return get<WorkItemDetail>(`/work-items/${id}`);
+export function getWorkItem(id: string): Promise<WorkItemPageDetail> {
+  return get<WorkItemPageDetail>(`/work-items/${id}`);
 }
 
 /**
@@ -104,16 +142,9 @@ export function linkWorkItemSubsidy(workItemId: string, subsidyProgramId: string
 /**
  * Unlinks a subsidy program from a work item.
  */
-export function unlinkWorkItemSubsidy(workItemId: string, subsidyProgramId: string): Promise<void> {
-  return del<void>(`/work-items/${workItemId}/subsidies/${subsidyProgramId}`);
-}
-
-/**
- * Fetches the expected subsidy payback for a work item.
- * Returns total payback and a per-subsidy breakdown.
- */
-export function fetchWorkItemSubsidyPayback(
+export function unlinkWorkItemSubsidy(
   workItemId: string,
-): Promise<WorkItemSubsidyPaybackResponse> {
-  return get<WorkItemSubsidyPaybackResponse>(`/work-items/${workItemId}/subsidy-payback`);
+  subsidyProgramId: string,
+): Promise<UndoableDeleteResponse> {
+  return del<UndoableDeleteResponse>(`/work-items/${workItemId}/subsidies/${subsidyProgramId}`);
 }

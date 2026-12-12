@@ -1,169 +1,122 @@
 {
-  "page": {
-    "title": "Projekt"
-  },
-  "newButton": "Neuer Haushaltsartikel",
-  "search": {
-    "placeholder": "Haushaltsartikel durchsuchen...",
-    "ariaLabel": "Haushaltsartikel durchsuchen"
-  },
-  "filters": {
-    "ariaLabel": "Haushaltsartikel-Filter",
-    "category": "Kategorie:",
-    "area": "Bereich:",
-    "status": "Status:",
-    "room": "Raum:",
-    "vendor": "Auftragnehmer:",
-    "sortBy": "Sortieren nach:",
-    "allCategories": "Alle Kategorien",
-    "allAreas": "Alle Bereiche",
-    "allStatuses": "Alle Status",
-    "allVendors": "Alle Auftragnehmer",
-    "roomPlaceholder": "Nach Raum filtern...",
-    "roomAriaLabel": "Nach Raum filtern",
-    "toggleSort": "Sortierreihenfolge umschalten"
-  },
-  "sort": {
-    "options": {
-      "name": "Name",
-      "category": "Kategorie",
-      "status": "Status",
-      "room": "Raum",
-      "order_date": "Bestelldatum",
-      "target_delivery_date": "Ziellieferdatum",
-      "created_at": "Erstellt",
-      "updated_at": "Aktualisiert"
-    },
-    "asc": "↑ Aufsteigend",
-    "desc": "↓ Absteigend"
-  },
-  "status": {
-    "planned": "Geplant",
-    "purchased": "Gekauft",
-    "scheduled": "Geplant",
-    "arrived": "Angekommen"
-  },
-  "table": {
-    "sectionTitle": "Haushaltsartikel",
-    "headers": {
-      "name": "Name",
-      "category": "Kategorie",
+  "list": {
+    "newPurchase": "Neue Anschaffung",
+    "titleHeader": "Anschaffung",
+    "statusHeader": "Status",
+    "search": "Anschaffungen durchsuchen",
+    "resultCount_one": "{{count}} Anschaffung",
+    "resultCount_other": "{{count}} Anschaffungen",
+    "empty": "Noch keine Anschaffungen",
+    "emptyDescription": "Füge deine erste Anschaffung hinzu, um loszulegen.",
+    "noMatch": "Keine Anschaffungen entsprechen deinen Filtern.",
+    "loadFailed": "Anschaffungen konnten nicht geladen werden.",
+    "groupBy": {
       "status": "Status",
       "area": "Bereich",
-      "vendor": "Auftragnehmer",
-      "plannedCost": "Geplante Kosten",
+      "company": "Firma"
+    },
+    "group": {
+      "noArea": "Kein Bereich",
+      "noCompany": "Keine Firma"
+    },
+    "sort": {
+      "name": "Name",
+      "status": "Status",
+      "category": "Kategorie",
+      "delivery": "Lieferung",
       "targetDelivery": "Ziellieferdatum",
-      "actualDelivery": "Tatsächliche Lieferung",
-      "actualCost": "Tatsächliche Kosten",
-      "subsidyReduction": "Förderabzug",
-      "netCost": "Nettokosten",
+      "deliveredOn": "Geliefert am",
       "orderDate": "Bestelldatum",
-      "budgetLines": "Budgetpositionen",
-      "actions": "Aktionen"
+      "expectedCost": "Erwartete Kosten",
+      "invoiced": "Berechnet"
+    },
+    "columns": {
+      "area": "Bereich",
+      "company": "Firma",
+      "delivery": "Lieferung",
+      "expectedCost": "Erwartete Kosten",
+      "invoiced": "Berechnet",
+      "category": "Kategorie",
+      "orderDate": "Bestelldatum",
+      "grants": "Förderung",
+      "afterGrants": "Nach Förderung",
+      "costLines": "Kostenpositionen"
+    },
+    "row": {
+      "notSet": "Nicht festgelegt",
+      "target": "Ziel",
+      "delivered": "Geliefert",
+      "open": "Öffnen"
+    },
+    "filters": {
+      "category": "Kategorie",
+      "anyCategory": "Alle Kategorien",
+      "area": "Bereich",
+      "company": "Firma",
+      "targetDelivery": "Ziellieferdatum",
+      "deliveredOn": "Geliefert am",
+      "expectedCost": "Erwartete Kosten",
+      "invoiced": "Berechnet",
+      "grants": "Förderung",
+      "afterGrants": "Nach Förderung",
+      "costLines": "Kostenpositionen",
+      "from": "Von",
+      "to": "Bis",
+      "min": "Min",
+      "max": "Max",
+      "optionsFailed": "Kategorien konnten nicht geladen werden."
+    },
+    "footer": {
+      "label": "Summen",
+      "labelFiltered": "Summen (gefiltert)",
+      "expectedCost": "Erwartete Kosten",
+      "invoiced": "Berechnet",
+      "paid": "Bezahlt"
     }
-  },
-  "results": {
-    "itemFound": "Haushaltsartikel gefunden",
-    "itemsFound": "Haushaltsartikel gefunden"
-  },
-  "card": {
-    "category": "Kategorie:",
-    "status": "Status:",
-    "room": "Raum:",
-    "vendor": "Auftragnehmer:",
-    "plannedCost": "Geplante Kosten:",
-    "targetDelivery": "Ziellieferdatum:"
-  },
-  "empty": {
-    "noItems": "Noch keine Haushaltsartikel",
-    "noItemsMessage": "Erstellen Sie Ihren ersten Haushaltsartikel zum Verfolgen.",
-    "noResults": "Keine Haushaltsartikel entsprechen Ihren Filtern",
-    "noResultsMessage": "Versuchen Sie, Ihre Such- oder Filterkriterien anzupassen.",
-    "createFirstItem": "Ersten Artikel erstellen",
-    "clearAllFilters": "Alle Filter löschen"
-  },
-  "menu": {
-    "actions": "Aktionen für {{name}}",
-    "edit": "Bearbeiten",
-    "delete": "Löschen"
-  },
-  "pagination": {
-    "showing": "Zeige",
-    "to": "bis",
-    "of": "von",
-    "items": "Artikel",
-    "previous": "← Zurück",
-    "next": "Weiter →"
-  },
-  "delete": {
-    "confirm": "Haushaltsartikel löschen",
-    "message": "Möchten Sie wirklich löschen",
-    "warning": "Diese Aktion kann nicht rückgängig gemacht werden.",
-    "cancel": "Abbrechen",
-    "delete": "Artikel löschen",
-    "deleting": "Wird gelöscht..."
-  },
-  "loading": "Haushaltsartikel werden geladen...",
-  "error": "Fehler beim Laden der Haushaltsartikel. Bitte versuchen Sie es erneut.",
-  "deleteError": "Fehler beim Löschen des Haushaltsartikels. Bitte versuchen Sie es erneut.",
-  "keyboard": {
-    "newItem": "Neuer Haushaltsartikel",
-    "focusSearch": "Suchfeld fokussieren",
-    "selectNext": "Nächsten Artikel wählen",
-    "selectPrevious": "Vorherigen Artikel wählen",
-    "openSelected": "Ausgewählten Artikel öffnen",
-    "showShortcuts": "Tastaturkürzel anzeigen",
-    "closeDialog": "Dialog schließen oder abbrechen"
   },
   "create": {
     "errors": {
-      "loadFailed": "Formulardaten konnten nicht geladen werden. Bitte versuchen Sie es erneut."
+      "loadFailed": "Formulardaten konnten nicht geladen werden. Bitte versuche es erneut."
     },
-    "title": "Neuer Haushaltsartikel",
-    "backButton": "← Zurück zu Haushaltsartikeln",
-    "loading": "Wird geladen...",
-    "errorBanner": "Fehler beim Laden der Formulardaten. Bitte versuchen Sie es erneut.",
     "form": {
       "name": {
         "label": "Name",
-        "required": "*",
-        "placeholder": "Artikelnamen eingeben",
-        "error": "Name ist erforderlich"
+        "placeholder": "Name der Anschaffung eingeben",
+        "error": "Gib einen Namen ein."
       },
       "description": {
         "label": "Beschreibung",
-        "placeholder": "Artikel beschreiben"
+        "placeholder": "Anschaffung beschreiben"
       },
       "category": {
         "label": "Kategorie",
-        "required": "*",
-        "placeholder": "— Kategorie wählen —",
-        "error": "Kategorie ist erforderlich"
+        "placeholder": "Kategorie wählen",
+        "error": "Wähle eine Kategorie."
       },
       "status": {
-        "label": "Kaufstatus"
+        "label": "Status"
       },
       "quantity": {
         "label": "Menge",
-        "error": "Menge muss mindestens 1 sein"
+        "error": "Gib eine ganze Zahl ab 1 ein."
       },
       "vendor": {
-        "label": "Auftragnehmer",
-        "placeholder": "Kein Auftragnehmer"
+        "label": "Firma",
+        "placeholder": "Keine Firma"
+      },
+      "waitsFor": {
+        "label": "Wartet auf",
+        "hint": "Optional. Aufgaben oder Meilensteine, die zuerst abgeschlossen sein müssen."
       },
       "area": {
         "label": "Bereich"
       },
       "url": {
-        "label": "URL",
+        "label": "Produktlink",
         "placeholder": "https://example.com"
       },
-      "room": {
-        "label": "Raum",
-        "placeholder": "z. B. Küche, Schlafzimmer"
-      },
       "orderDate": {
-        "label": "Bestelldatum"
+        "label": "Bestellt am"
       },
       "earliestDelivery": {
         "label": "Früheste Lieferung"
@@ -172,188 +125,88 @@
         "label": "Späteste Lieferung"
       },
       "actualDelivery": {
-        "label": "Tatsächliche Lieferung"
+        "label": "Geliefert am"
       },
       "deliveryWindow": {
-        "error": "Das früheste Lieferdatum muss vor oder gleich dem spätesten Lieferdatum liegen"
+        "error": "Die späteste Lieferung kann nicht vor der frühesten liegen."
       },
       "deliveryDates": {
-        "error": "Das tatsächliche Lieferdatum muss nach oder gleich dem Bestelldatum liegen"
-      },
-      "tags": {
-        "label": "Tags"
+        "error": "Das Lieferdatum kann nicht vor dem Bestelldatum liegen."
       }
-    },
-    "cancel": "Abbrechen",
-    "submit": "Artikel erstellen",
-    "submitting": "Wird erstellt...",
-    "success": "Haushaltsartikel erfolgreich erstellt"
+    }
   },
-  "edit": {
-    "errors": {
-      "loadFailed": "Formulardaten konnten nicht geladen werden. Bitte versuchen Sie es erneut."
+  "purchasePage": {
+    "typeLabel": "Anschaffung",
+    "loading": "Anschaffung wird geladen…",
+    "deleted": "Anschaffung gelöscht.",
+    "deleteError": "Die Anschaffung konnte nicht gelöscht werden.",
+    "strip": {
+      "delivery": "Lieferung",
+      "where": "Wo",
+      "company": "Firma",
+      "cost": "Erwartete Kosten",
+      "invoiced": "Berechnet",
+      "waitsFor": "Wartet auf",
+      "delivered": "Geliefert {{date}}",
+      "target": "Ziel {{date}}",
+      "window": "Zeitfenster {{start}} – {{end}}",
+      "noneYet": "Noch keine",
+      "nothing": "Nichts",
+      "more": "+{{count}}",
+      "grantsMore_one": "{{name}} und {{count}} weiteres",
+      "grantsMore_other": "{{name}} und {{count}} weitere"
     },
-    "title": "Haushaltsartikel bearbeiten",
-    "backButton": "← Zurück zum Artikel",
-    "loading": "Wird geladen...",
-    "errorBanner": "Fehler beim Laden der Formulardaten. Bitte versuchen Sie es erneut.",
-    "notFound": "Haushaltsartikel nicht gefunden",
-    "notFoundMessage": "Der gesuchte Haushaltsartikel existiert nicht.",
-    "form": {
-      "name": {
-        "label": "Name",
-        "required": "*",
-        "placeholder": "Artikelnamen eingeben",
-        "error": "Name ist erforderlich"
-      },
-      "description": {
-        "label": "Beschreibung",
-        "placeholder": "Artikel beschreiben"
-      },
-      "category": {
-        "label": "Kategorie",
-        "required": "*",
-        "placeholder": "— Kategorie wählen —",
-        "error": "Kategorie ist erforderlich"
-      },
-      "quantity": {
-        "label": "Menge",
-        "error": "Menge muss mindestens 1 sein"
-      },
-      "vendor": {
-        "label": "Auftragnehmer",
-        "placeholder": "Kein Auftragnehmer"
-      },
-      "area": {
-        "label": "Bereich"
-      },
-      "url": {
-        "label": "URL",
-        "placeholder": "https://example.com"
-      },
-      "room": {
-        "label": "Raum",
-        "placeholder": "z. B. Küche, Schlafzimmer"
-      },
-      "tags": {
-        "label": "Tags"
-      }
+    "overview": {
+      "details": "Details",
+      "nothingYet": "Noch nichts hinzugefügt",
+      "opensInNewTab": "(öffnet in einem neuen Tab)",
+      "saveError": "Die Anschaffung konnte nicht gespeichert werden."
     },
-    "cancel": "Abbrechen",
-    "submit": "Änderungen speichern",
-    "submitting": "Wird gespeichert...",
-    "success": "Haushaltsartikel erfolgreich aktualisiert"
-  },
-  "picker": {
-    "placeholder": "Haushaltsartikel suchen...",
-    "emptyHint": "Zum Suchen von Haushaltsartikeln tippen",
-    "noResults": "Keine passenden Haushaltsartikel gefunden",
-    "loadError": "Haushaltsartikel konnten nicht geladen werden",
-    "searchError": "Suche nach Haushaltsartikeln fehlgeschlagen"
-  },
-  "detail": {
-    "loading": "Haushaltsartikel wird geladen...",
-    "error": "Fehler",
-    "notFound": "Artikel nicht gefunden",
-    "notFoundMessage": "Der gesuchte Haushaltsartikel existiert nicht oder wurde entfernt.",
-    "backToHouseholdItems": "Zurück zu Haushaltsartikeln",
-    "retry": "Erneut versuchen",
-    "backToSchedule": "← Zurück zum Zeitplan",
-    "toHouseholdItems": "Zu Haushaltsartikeln",
-    "backButton": "← Zurück zu Haushaltsartikeln",
-    "toSchedule": "Zum Zeitplan",
-    "edit": "Bearbeiten",
-    "details": {
-      "title": "Details",
-      "description": "Beschreibung",
-      "vendor": "Auftragnehmer",
-      "productUrl": "Produkt-URL",
-      "room": "Raum",
-      "quantity": "Menge",
-      "tags": "Tags",
-      "noTags": "Keine Tags"
+    "timing": {
+      "delivery": "Lieferung",
+      "targetDelivery": "Ziellieferdatum",
+      "saveError": "Die Termine konnten nicht gespeichert werden.",
+      "lateLatest": "Die späteste Lieferung ({{date}}) ist vorbei, und es ist noch nichts geliefert.",
+      "lateTarget": "Das Ziellieferdatum ({{date}}) ist vorbei, und es ist noch nichts geliefert.",
+      "lateGeneric": "Verspätet: Die Lieferung wird jetzt nach dem geplanten Zeitfenster erwartet.",
+      "waitsFor": "Wartet auf",
+      "depError": "Diese Abhängigkeiten konnten nicht hinzugefügt werden: {{titles}}",
+      "waitsForEmpty": "Diese Anschaffung wartet auf keine Aufgabe und keinen Meilenstein.",
+      "add": "Hinzufügen",
+      "addError": "Hinzufügen nicht möglich. Versuche es erneut.",
+      "kindTask": "Aufgabe",
+      "kindMilestone": "Meilenstein",
+      "rowFacts": "{{kind}} · {{date}}"
     },
-    "area": {
-      "title": "Bereich",
-      "label": "Bereich",
-      "updated": "Bereich erfolgreich aktualisiert",
-      "updateFailed": "Bereich konnte nicht aktualisiert werden. Bitte versuchen Sie es erneut."
+    "cost": {
+      "grants": "Förderprogramme",
+      "grantsEmpty": "Kein Förderprogramm deckt diese Anschaffung ab.",
+      "add": "Hinzufügen",
+      "loadError": "Die Liste konnte nicht geladen werden.",
+      "linkError": "Hinzufügen nicht möglich. Versuche es erneut."
     },
-    "datesDelivery": {
-      "title": "Daten & Lieferung",
-      "purchaseStatus": "Kaufstatus",
-      "actualDate": "Tatsächliches Datum",
-      "targetDate": "Zieldatum",
-      "orderDate": "Bestelldatum",
-      "actualDelivery": "Tatsächliche Lieferung",
-      "earliestDelivery": "Früheste Lieferung",
-      "latestDelivery": "Späteste Lieferung",
-      "clearOrderDate": "Bestelldatum löschen",
-      "clearActualDelivery": "Tatsächliches Lieferdatum löschen",
-      "clearEarliestDelivery": "Frühestes Lieferdatum löschen",
-      "clearLatestDelivery": "Spätestes Lieferdatum löschen",
-      "failedUpdateOrderDate": "Fehler beim Aktualisieren des Bestelldatums",
-      "failedUpdateActualDelivery": "Fehler beim Aktualisieren des tatsächlichen Lieferdatums",
-      "failedUpdateEarliestDelivery": "Fehler beim Aktualisieren des frühesten Lieferdatums",
-      "failedUpdateLatestDelivery": "Fehler beim Aktualisieren des spätesten Lieferdatums"
+    "diary": {
+      "title": "Bautagebuch",
+      "log": "Für diese Anschaffung erfassen",
+      "forCompany": "Einträge für {{company}}",
+      "forPurchase": "Einträge für diese Anschaffung",
+      "otherEntries": "Andere Einträge",
+      "fromPhotoTags": "aus Foto-Tags und Daten",
+      "empty": "Für diese Anschaffung gibt es noch keine Einträge.",
+      "loadError": "Die Einträge konnten nicht geladen werden.",
+      "showAll": "Alle im Bautagebuch anzeigen",
+      "srCount_one": "{{count}} Eintrag",
+      "srCount_other": "{{count}} Einträge"
     },
-    "dependencies": {
-      "title": "Abhängigkeiten",
-      "noDependencies": "Noch keine Abhängigkeiten. Fügen Sie eine Abhängigkeit hinzu, um diesen Artikel zu planen.",
-      "workItem": "Arbeitspaket",
-      "milestone": "Meilenstein",
-      "removeDependency": "Abhängigkeit entfernen von",
-      "confirm": "Bestätigen",
-      "cancel": "Abbrechen",
-      "search": "Arbeitspakete oder Meilensteine zum Hinzufügen durchsuchen...",
-      "noMatches": "Keine Artikel entsprechen Ihrer Suche",
-      "failedAdd": "Fehler beim Hinzufügen der Abhängigkeit",
-      "failedRemove": "Fehler beim Entfernen der Abhängigkeit",
-      "addedSuccess": "Abhängigkeit erfolgreich hinzugefügt",
-      "removedSuccess": "Abhängigkeit entfernt"
+    "history": {
+      "title": "Verlauf",
+      "created": "Erstellt von {{name}} am {{date}}",
+      "createdUnknown": "Erstellt am {{date}}",
+      "updated": "Zuletzt aktualisiert {{date}}"
     },
-    "metadata": {
-      "createdBy": "Erstellt von",
-      "createdAt": "Erstellt am",
-      "updatedAt": "Aktualisiert am"
-    },
-    "delete": {
-      "confirm": "Haushaltsartikel löschen",
-      "message": "Möchten Sie wirklich löschen",
-      "warning": "Diese Aktion kann nicht rückgängig gemacht werden.",
-      "cancel": "Abbrechen",
-      "delete": "Artikel löschen",
-      "deleting": "Wird gelöscht...",
-      "deleted": "Haushaltsartikel erfolgreich gelöscht"
-    },
-    "status": {
-      "planned": "Geplant",
-      "purchased": "Gekauft",
-      "scheduled": "Geplant",
-      "arrived": "Angekommen",
-      "late": "Verspätet",
-      "updated": "Status aktualisiert",
-      "updateFailed": "Fehler beim Aktualisieren des Status. Bitte versuchen Sie es erneut."
-    },
-    "budget": {
-      "title": "Budget",
-      "emptyState": "Noch keine Budgetpositionen. Fügen Sie die erste Position hinzu, um Kosten zu verfolgen.",
-      "addLineButton": "+ Zeile hinzufügen",
-      "linkInvoiceButton": "Mit Rechnung verknüpfen",
-      "confidenceLabel": "Konfidenz:",
-      "plannedAmountLabel": "Geplanter Betrag",
-      "actualCostLabel": "Tatsächliche Kosten",
-      "paybackLabel": "Rückzahlung"
-    },
-    "errors": {
-      "itemNotFound": "Artikel nicht gefunden",
-      "loadFailed": "Haushaltsartikel konnte nicht geladen werden. Bitte versuchen Sie es erneut.",
-      "deleteFailed": "Haushaltsartikel konnte nicht gelöscht werden. Bitte versuchen Sie es erneut.",
-      "alreadyLinkedSubsidy": "Dieses Förderprogramm ist bereits verknüpft",
-      "linkSubsidy": "Förderprogramm konnte nicht verknüpft werden",
-      "unlinkSubsidy": "Verknüpfung mit dem Förderprogramm konnte nicht aufgehoben werden",
-      "unlinkInvoice": "Verknüpfung der Budgetposition mit der Rechnung konnte nicht aufgehoben werden"
-    },
-    "closeErrorMessage": "Fehlermeldung schließen"
+    "shortcuts": {
+      "edit": "Details der Anschaffung bearbeiten",
+      "delete": "Anschaffung löschen"
+    }
   }
 }

@@ -1,12 +1,17 @@
 import type { FastifyInstance } from 'fastify';
 import { UnauthorizedError } from '../errors/AppError.js';
 import * as householdItemService from '../services/householdItemService.js';
+import { issueRestoreToken, runUndoable, undoStore } from '../services/undoService.js';
+import { autoReschedule, autoRescheduleLogged } from '../services/schedulingEngine.js';
+import { undoableDeleteResponse } from './undoResponseSchema.js';
 import * as householdItemDepService from '../services/householdItemDepService.js';
+import { HOUSEHOLD_ITEM_LIST_SORTS } from '@cornerstone/shared';
 import type {
   CreateHouseholdItemRequest,
   UpdateHouseholdItemRequest,
   HouseholdItemListQuery,
   CreateHouseholdItemDepRequest,
+  UndoableDeleteResponse,
 } from '@cornerstone/shared';
 
 // JSON schema for POST /api/household-items (create household item)
@@ -56,18 +61,18 @@ const listHouseholdItemsSchema = {
       actualCostMax: { type: 'number' },
       budgetLinesMin: { type: 'number' },
       budgetLinesMax: { type: 'number' },
-      sortBy: {
-        type: 'string',
-        enum: [
-          'name',
-          'category',
-          'status',
-          'order_date',
-          'target_delivery_date',
-          'created_at',
-          'updated_at',
-        ],
-      },
+      expectedCostMin: { type: 'number' },
+      expectedCostMax: { type: 'number' },
+      grantsMin: { type: 'number' },
+      grantsMax: { type: 'number' },
+      afterGrantsMin: { type: 'number' },
+      afterGrantsMax: { type: 'number' },
+      targetDeliveryFrom: { type: 'string', format: 'date' },
+      targetDeliveryTo: { type: 'string', format: 'date' },
+      actualDeliveryFrom: { type: 'string', format: 'date' },
+      actualDeliveryTo: { type: 'string', format: 'date' },
+      group: { type: 'string', enum: ['status'] },
+      sortBy: { type: 'string', enum: [...HOUSEHOLD_ITEM_LIST_SORTS] },
       sortOrder: { type: 'string', enum: ['asc', 'desc'] },
     },
     additionalProperties: false,
@@ -160,6 +165,7 @@ const deleteHouseholdItemDepSchema = {
       predecessorId: { type: 'string' },
     },
   },
+  response: undoableDeleteResponse,
 };
 
 export default async function householdItemRoutes(fastify: FastifyInstance) {
@@ -199,11 +205,9 @@ export default async function householdItemRoutes(fastify: FastifyInstance) {
 
     const query = request.query as HouseholdItemListQuery;
 
-    const result = householdItemService.listHouseholdItems(
-      fastify.db,
-      query,
-      fastify.config.vatRate,
-    );
+    const result = householdItemService.listHouseholdItemRows(fastify.db, query, {
+      vatRate: fastify.config.vatRate,
+    });
 
     return reply.status(200).send(result);
   });
@@ -221,11 +225,9 @@ export default async function householdItemRoutes(fastify: FastifyInstance) {
 
     const { id } = request.params as { id: string };
 
-    const householdItem = householdItemService.getHouseholdItemById(
-      fastify.db,
-      id,
-      fastify.config.vatRate,
-    );
+    const householdItem = householdItemService.getHouseholdItemPageDetail(fastify.db, id, {
+      vatRate: fastify.config.vatRate,
+    });
 
     return reply.status(200).send({ householdItem });
   });
@@ -244,14 +246,14 @@ export default async function householdItemRoutes(fastify: FastifyInstance) {
     const { id } = request.params as { id: string };
     const data = request.body as UpdateHouseholdItemRequest;
 
-    const householdItem = householdItemService.updateHouseholdItem(
+    const { result: householdItem, undo } = runUndoable(
       fastify.db,
-      id,
-      data,
-      fastify.config.vatRate,
+      undoStore,
+      { userId: request.user.id, subject: { type: 'household_item', id }, reschedules: true },
+      () => householdItemService.updateHouseholdItem(fastify.db, id, data, fastify.config.vatRate),
     );
 
-    return reply.status(200).send({ householdItem });
+    return reply.status(200).send(undo ? { householdItem, undo } : { householdItem });
   });
 
   /**
@@ -337,9 +339,21 @@ export default async function householdItemRoutes(fastify: FastifyInstance) {
         predecessorId: string;
       };
 
-      householdItemDepService.deleteDep(fastify.db, id, predecessorType, predecessorId);
+      const snapshot = householdItemDepService.deleteDepWithSnapshot(
+        fastify.db,
+        id,
+        predecessorType,
+        predecessorId,
+      );
+      const undo = issueRestoreToken(undoStore, {
+        userId: request.user.id,
+        subject: { type: 'household_item', id },
+        restore: (tx) => householdItemDepService.restoreDeletedDep(tx, snapshot),
+        afterRestore: () => autoReschedule(fastify.db),
+      });
+      autoRescheduleLogged(fastify.db, request.log);
 
-      return reply.status(204).send();
+      return reply.status(200).send({ undo } satisfies UndoableDeleteResponse);
     },
   );
 }

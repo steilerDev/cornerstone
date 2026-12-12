@@ -1,165 +1,223 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useAnchorHeadingFocus } from '../../hooks/useAnchorHeadingFocus.js';
 import { useDavToken } from '../../hooks/useDavToken.js';
 import { useFormatters } from '../../lib/formatters.js';
 import { FormError } from '../FormError/FormError.js';
+import { ConfirmDialog } from '../ConfirmDialog/ConfirmDialog.js';
+import { Skeleton } from '../Skeleton/Skeleton.js';
+import { SecretReveal } from './SecretReveal.js';
+import { CALENDAR_SYNC_ANCHOR } from './calendarSyncAnchor.js';
 import styles from './DavAccessCard.module.css';
+
+export { CALENDAR_SYNC_ANCHOR };
+
+type PendingFocus = 'copy' | 'regenerate' | null;
 
 export function DavAccessCard() {
   const { t } = useTranslation('settings');
+  const { t: tCommon } = useTranslation('common');
   const { formatDate } = useFormatters();
   const { status, isLoading, error, newToken, generate, revoke, clearNewToken } = useDavToken();
   const [isGenerating, setIsGenerating] = useState(false);
   const [isRevoking, setIsRevoking] = useState(false);
   const [copySuccess, setCopySuccess] = useState(false);
+  const [showRevokeConfirm, setShowRevokeConfirm] = useState(false);
+  const [showRegenerateConfirm, setShowRegenerateConfirm] = useState(false);
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const copyRef = useRef<HTMLButtonElement>(null);
+  const regenerateRef = useRef<HTMLButtonElement>(null);
+  const pendingFocusRef = useRef<PendingFocus>(null);
+
+  // Move focus to the control the last action calls for, once it is in the DOM.
+  useEffect(() => {
+    const target = pendingFocusRef.current;
+    if (!target) return;
+    const element = target === 'copy' ? copyRef.current : regenerateRef.current;
+    if (element?.isConnected) {
+      element.focus();
+      pendingFocusRef.current = null;
+    }
+  }, [newToken, status, showRegenerateConfirm]);
+
+  useAnchorHeadingFocus(CALENDAR_SYNC_ANCHOR, headingRef);
+
+  const busy = isGenerating || isRevoking;
 
   const handleGenerate = async () => {
+    if (busy) return;
     setIsGenerating(true);
+    pendingFocusRef.current = 'copy';
     try {
       await generate();
+    } catch {
+      // The hook shows the translated error on the section; focus stays on Generate.
+      pendingFocusRef.current = null;
     } finally {
       setIsGenerating(false);
     }
   };
 
-  const handleRevoke = async () => {
-    if (window.confirm(t('dav.revokeConfirm'))) {
-      setIsRevoking(true);
-      try {
-        await revoke();
-      } finally {
-        setIsRevoking(false);
-      }
-    }
-  };
-
-  const handleCopyToken = async () => {
-    if (!newToken) return;
-
+  const handleRegenerateConfirm = async () => {
+    setIsGenerating(true);
     try {
-      await navigator.clipboard.writeText(newToken);
-      setCopySuccess(true);
-      setTimeout(() => setCopySuccess(false), 2000);
+      await generate();
+      // Set after the await so focus never leaves the open dialog early.
+      pendingFocusRef.current = 'copy';
     } catch {
-      // Fallback for older browsers
-      const textarea = document.createElement('textarea');
-      textarea.value = newToken;
-      document.body.appendChild(textarea);
-      textarea.select();
-      document.execCommand('copy');
-      document.body.removeChild(textarea);
-      setCopySuccess(true);
-      setTimeout(() => setCopySuccess(false), 2000);
+      // The hook shows the translated error on the section.
+    } finally {
+      setIsGenerating(false);
+      setShowRegenerateConfirm(false);
     }
   };
 
-  if (isLoading) {
-    return (
-      <section className={styles.card}>
-        <h2 className={styles.cardTitle}>{t('dav.heading')}</h2>
-        <div className={styles.loading}>{t('dav.loading')}</div>
-      </section>
-    );
-  }
+  const handleRevoke = async () => {
+    setIsRevoking(true);
+    try {
+      await revoke();
+    } catch {
+      // The hook shows the translated error on the section.
+    } finally {
+      setIsRevoking(false);
+      setShowRevokeConfirm(false);
+    }
+  };
+
+  const handleHideToken = () => {
+    pendingFocusRef.current = 'regenerate';
+    clearNewToken();
+  };
 
   return (
-    <section className={styles.card}>
-      <h2 className={styles.cardTitle}>{t('dav.heading')}</h2>
-      <p className={styles.cardDescription}>{t('dav.description')}</p>
+    <section
+      className={styles.card}
+      aria-labelledby={CALENDAR_SYNC_ANCHOR}
+      data-testid="account-sync"
+    >
+      <h2 id={CALENDAR_SYNC_ANCHOR} ref={headingRef} tabIndex={-1} className={styles.cardTitle}>
+        {t('dav.heading')}
+      </h2>
+      <p className={styles.description}>{t('dav.description')}</p>
 
-      {error && <FormError message={error} />}
+      {/* Always mounted so the announcement is reliable; deliberately not atomic. */}
+      <span role="status" className={styles.srOnly} data-testid="account-sync-copy-status">
+        {copySuccess ? t('dav.tokenCopiedAnnouncement') : ''}
+      </span>
 
-      {/* Token Status */}
-      <div className={styles.statusSection}>
-        {status?.hasToken && status.createdAt ? (
-          <div className={styles.statusMessage}>
-            {t('dav.tokenActive', { date: formatDate(status.createdAt) })}
+      {isLoading ? (
+        <Skeleton lines={2} />
+      ) : (
+        <>
+          {error && <FormError message={error} />}
+
+          <div className={styles.statusPanel}>
+            {status?.hasToken && status.createdAt
+              ? t('dav.tokenActive', { date: formatDate(status.createdAt) })
+              : t('dav.noTokenInfo')}
           </div>
-        ) : (
-          <div className={styles.statusMessage}>{t('dav.noTokenInfo')}</div>
-        )}
-      </div>
 
-      {/* New Token Display */}
-      {newToken && (
-        <div className={styles.tokenDisplaySection} role="status" aria-atomic="true">
-          <div className={styles.tokenWarning}>{t('dav.tokenWarning')}</div>
-          <div className={styles.tokenDisplayBox}>
-            <code className={styles.tokenValue}>{newToken}</code>
-            <button
-              type="button"
-              className={styles.copyButton}
-              onClick={() => void handleCopyToken()}
-              aria-label={t('dav.copyToken')}
-            >
-              {copySuccess ? t('dav.tokenCopied') : t('dav.copyToken')}
-            </button>
+          {newToken && (
+            <SecretReveal
+              key={newToken}
+              secret={newToken}
+              warning={t('dav.tokenWarning')}
+              copyLabel={t('dav.copyToken')}
+              copiedLabel={t('dav.tokenCopied')}
+              hideLabel={t('dav.hideToken')}
+              copyFailedMessage={tCommon('secretReveal.copyFailed')}
+              onHide={handleHideToken}
+              onCopiedChange={setCopySuccess}
+              copyRef={copyRef}
+              testIdPrefix="account-sync"
+            />
+          )}
+
+          {status && (
+            <div className={styles.urlPanel}>
+              <div className={styles.urlLabel}>{t('dav.serverUrl')}</div>
+              <div className={styles.url}>{status.davUrl}</div>
+            </div>
+          )}
+
+          <div className={styles.actions}>
+            {status?.hasToken ? (
+              <>
+                <a
+                  href="/api/users/me/dav/profile"
+                  download="Cornerstone-DAV.mobileconfig"
+                  className={styles.linkButton}
+                  data-testid="account-sync-download"
+                >
+                  {t('dav.downloadProfile')}
+                </a>
+                <button
+                  ref={regenerateRef}
+                  type="button"
+                  className={styles.secondaryButton}
+                  data-testid="account-sync-regenerate"
+                  aria-disabled={busy ? 'true' : undefined}
+                  onClick={() => {
+                    if (!busy) setShowRegenerateConfirm(true);
+                  }}
+                >
+                  {isGenerating ? t('dav.generating') : t('dav.regenerateToken')}
+                </button>
+                <button
+                  type="button"
+                  className={styles.secondaryButton}
+                  data-testid="account-sync-revoke"
+                  aria-disabled={busy ? 'true' : undefined}
+                  onClick={() => {
+                    if (!busy) setShowRevokeConfirm(true);
+                  }}
+                >
+                  {isRevoking ? t('dav.revoking') : t('dav.revokeToken')}
+                </button>
+              </>
+            ) : (
+              <button
+                type="button"
+                className={styles.secondaryButton}
+                data-testid="account-sync-generate"
+                aria-disabled={isGenerating ? 'true' : undefined}
+                onClick={() => void handleGenerate()}
+              >
+                {isGenerating ? t('dav.generating') : t('dav.generateToken')}
+              </button>
+            )}
           </div>
-        </div>
+        </>
       )}
 
-      {/* Server URL for Manual Setup */}
-      <div className={styles.serverUrlSection}>
-        <div className={styles.serverUrlLabel}>{t('dav.serverUrl')}:</div>
-        <div className={styles.serverUrl}>{window.location.origin}/dav/</div>
-      </div>
-
-      {/* Action Buttons */}
-      <div className={styles.actionButtons}>
-        {status?.hasToken ? (
-          <>
-            <button
-              type="button"
-              className={styles.regenerateButton}
-              onClick={() => void handleGenerate()}
-              disabled={isGenerating || isRevoking}
-            >
-              {isGenerating ? t('dav.generating') : t('dav.regenerateToken')}
-            </button>
-            <button
-              type="button"
-              className={styles.revokeButton}
-              onClick={() => void handleRevoke()}
-              disabled={isGenerating || isRevoking}
-            >
-              {isRevoking ? t('dav.revoking') : t('dav.revokeToken')}
-            </button>
-          </>
-        ) : (
-          <button
-            type="button"
-            className={styles.generateButton}
-            onClick={() => void handleGenerate()}
-            disabled={isGenerating}
-          >
-            {isGenerating ? t('dav.generating') : t('dav.generateToken')}
-          </button>
-        )}
-      </div>
-
-      {/* Download Profile Link */}
-      {status?.hasToken && (
-        <div className={styles.downloadSection}>
-          <a
-            href="/api/users/me/dav/profile"
-            download="Cornerstone-DAV.mobileconfig"
-            className={styles.downloadLink}
-          >
-            {t('dav.downloadProfile')}
-          </a>
-        </div>
+      {showRegenerateConfirm && (
+        <ConfirmDialog
+          title={t('dav.regenerateTitle')}
+          lead={t('dav.regenerateLead')}
+          irreversible
+          confirmLabel={t('dav.regenerateAction')}
+          busyLabel={t('dav.generating')}
+          busy={isGenerating}
+          onConfirm={() => void handleRegenerateConfirm()}
+          onCancel={() => setShowRegenerateConfirm(false)}
+          returnFocusRef={headingRef}
+          testIdPrefix="dav-regenerate"
+        />
       )}
 
-      {/* Clear the token display after it's been seen */}
-      {newToken && (
-        <button
-          type="button"
-          className={styles.hideTokenButton}
-          onClick={clearNewToken}
-          title={t('dav.hideTokenDisplay')}
-        >
-          ×
-        </button>
+      {showRevokeConfirm && (
+        <ConfirmDialog
+          title={t('dav.revokeTitle')}
+          lead={t('dav.revokeLead')}
+          irreversible
+          confirmLabel={t('dav.revokeAction')}
+          busyLabel={t('dav.revoking')}
+          busy={isRevoking}
+          onConfirm={() => void handleRevoke()}
+          onCancel={() => setShowRevokeConfirm(false)}
+          returnFocusRef={headingRef}
+          testIdPrefix="dav-revoke"
+        />
       )}
     </section>
   );

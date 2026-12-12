@@ -10,6 +10,13 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  # @actions/cache (used by actions/cache and setup-node) keeps a step alive until its
+  # per-segment download timer fires, even after the restore already failed — 10 min by
+  # default. A healthy restore of our largest cache (~400 MB) takes <10s, so cap the
+  # stall at 2 min; a timed-out restore is a cache miss, never a failed step.
+  SEGMENT_DOWNLOAD_TIMEOUT_MINS: 2
+
 jobs:
   detect-changes:
     name: Detect Changes
@@ -47,7 +54,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Setup Node.js
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v6
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v6
         with:
           node-version-file: .nvmrc
           cache: npm
@@ -84,6 +91,22 @@ jobs:
         # Zero warnings: any warning fails the gate.
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: npx eslint . --max-warnings=0
+
+      - name: Restructure maps, route drift, pattern baseline and privacy check
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: npm run plan:check
+
+      - name: Restructure builder tests
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: npm run test:plan
+
+      # Re-scanned on PR title/body edits by .github/workflows/pr-text-scan.yml (non-blocking).
+      - name: Scan PR title and body for personal data
+        if: ${{ !cancelled() && github.event_name == 'pull_request' && github.event.pull_request.user.login != 'dependabot[bot]' }}
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: printf '%s\n%s\n' "$PR_TITLE" "$PR_BODY" | node plan/restructure/scripts/scan-privacy.mjs --stdin --profile contact
 
   trailer-check:
     name: Trailer Check
@@ -123,7 +146,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Setup Node.js
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v6
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v6
         with:
           node-version-file: .nvmrc
           cache: npm
@@ -160,7 +183,7 @@ jobs:
 
       - name: Upload coverage
         if: ${{ always() }}
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: coverage-shard-${{ matrix.shardIndex }}
           path: coverage/coverage-shard-${{ matrix.shardIndex }}.json
@@ -169,7 +192,7 @@ jobs:
       # Per-file runtimes consumed by scripts/update-jest-timings.mjs.
       - name: Upload test timings
         if: ${{ always() }}
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: jest-timings-shard-${{ matrix.shardIndex }}
           path: jest-timings/shard-${{ matrix.shardIndex }}.json
@@ -187,12 +210,12 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Setup Node.js
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v6
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v6
         with:
           node-version-file: .nvmrc
 
       - name: Download coverage artifacts
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           pattern: coverage-shard-*
           path: coverage-parts
@@ -202,7 +225,7 @@ jobs:
         run: node scripts/merge-coverage.mjs coverage-parts coverage
 
       - name: Upload coverage report
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: coverage-report
           path: |
@@ -298,7 +321,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Login to DHI registry
-        uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
         with:
           registry: dhi.io
           username: ${{ vars.DOCKERHUB_USERNAME }}
@@ -321,7 +344,7 @@ jobs:
         run: docker save cornerstone:e2e -o cornerstone-e2e.tar
 
       - name: Upload image artifact
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: cornerstone-docker-image
           path: cornerstone-e2e.tar
@@ -340,7 +363,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Setup Node.js
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v6
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v6
         with:
           node-version-file: .nvmrc
           cache: npm
@@ -453,7 +476,7 @@ jobs:
 
     steps:
       - name: Download image artifact
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: cornerstone-docker-image
 
@@ -461,7 +484,7 @@ jobs:
         run: docker load -i cornerstone-e2e.tar
 
       - name: Login to Docker Hub
-        uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
         with:
           username: ${{ vars.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
@@ -483,7 +506,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Download image artifact
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: cornerstone-docker-image
 
@@ -491,7 +514,7 @@ jobs:
         run: docker load -i cornerstone-e2e.tar
 
       - name: Setup Node.js
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v6
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v6
         with:
           node-version-file: .nvmrc
           cache: npm
@@ -564,7 +587,7 @@ jobs:
 
       - name: Upload test results
         if: ${{ always() }}
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: e2e-smoke-results
           path: |
@@ -574,19 +597,43 @@ jobs:
           retention-days: 7
 
   e2e:
-    name: E2E Tests (Shard ${{ matrix.shardIndex }}/${{ matrix.shardTotal }})
+    name: E2E Tests (${{ matrix.project }} ${{ matrix.shardIndex }}/${{ matrix.shardTotal }})
     runs-on: ubuntu-latest
     needs: [detect-changes, docker, e2e-warmup]
     if: needs.detect-changes.outputs.app == 'true' || needs.detect-changes.outputs.e2e == 'true'
     timeout-minutes: 15
     strategy:
       fail-fast: ${{ github.base_ref == 'main' }}
+      # 16 jobs, sharded per Playwright project. A plain `--shard=n/16` splits the
+      # project-ordered test list (desktop -> tablet -> mobile) by test COUNT, so the
+      # first ~7 shards got only Chromium desktop tests (~1.2s avg, ~3.5m wall) and the
+      # last ~8 only WebKit tablet/mobile tests (~3.2s avg, 8-10m wall) — run 39268986051.
+      # Sharding each project on its own puts every job near the same wall time.
+      # Split is proportional to measured wall time per project (desktop ~22m,
+      # tablet ~32m, mobile ~34m on 2 workers). Re-balance the counts here when one
+      # project's shards drift >2m apart from the others'.
       matrix:
-        shardIndex: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
-        shardTotal: [16]
+        include:
+          - { project: desktop, shardIndex: 1, shardTotal: 4 }
+          - { project: desktop, shardIndex: 2, shardTotal: 4 }
+          - { project: desktop, shardIndex: 3, shardTotal: 4 }
+          - { project: desktop, shardIndex: 4, shardTotal: 4 }
+          - { project: tablet, shardIndex: 1, shardTotal: 6 }
+          - { project: tablet, shardIndex: 2, shardTotal: 6 }
+          - { project: tablet, shardIndex: 3, shardTotal: 6 }
+          - { project: tablet, shardIndex: 4, shardTotal: 6 }
+          - { project: tablet, shardIndex: 5, shardTotal: 6 }
+          - { project: tablet, shardIndex: 6, shardTotal: 6 }
+          - { project: mobile, shardIndex: 1, shardTotal: 6 }
+          - { project: mobile, shardIndex: 2, shardTotal: 6 }
+          - { project: mobile, shardIndex: 3, shardTotal: 6 }
+          - { project: mobile, shardIndex: 4, shardTotal: 6 }
+          - { project: mobile, shardIndex: 5, shardTotal: 6 }
+          - { project: mobile, shardIndex: 6, shardTotal: 6 }
     env:
       SHARD_INDEX: ${{ matrix.shardIndex }}
       SHARD_TOTAL: ${{ matrix.shardTotal }}
+      E2E_PROJECT: ${{ matrix.project }}
       E2E_FAIL_FAST: ${{ github.base_ref == 'main' && '1' || '' }}
 
     steps:
@@ -594,18 +641,22 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Download image artifact
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: cornerstone-docker-image
 
       - name: Load image
         run: docker load -i cornerstone-e2e.tar
 
+      # No `cache: npm` here: the ~270 MB npm cache saved ~5s of `npm ci -w e2e` per
+      # job, but 16 parallel restores pushed the cache store over its egress limit, and
+      # the failed restore then held this step for 10 minutes (run 39268986051: shard
+      # 15 was killed by the job timeout while its tests were passing).
       - name: Setup Node.js
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v6
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v6
         with:
           node-version-file: .nvmrc
-          cache: npm
+          package-manager-cache: false
 
       - name: Install E2E dependencies
         run: npm ci -w e2e
@@ -670,22 +721,26 @@ jobs:
         run: npx playwright install chromium chromium-headless-shell webkit
         working-directory: e2e
 
-      - name: Run E2E tests (shard ${{ matrix.shardIndex }}/${{ matrix.shardTotal }})
-        run: npm run test:e2e:shard
+      # `--project` also runs the `auth-setup` dependency. The blob file is named
+      # report-<project>-<n>.zip, so the merge job's merge-multiple download keeps
+      # every shard's report.
+      - name: Run E2E tests (${{ matrix.project }} shard ${{ matrix.shardIndex }}/${{ matrix.shardTotal }})
+        run: npm run test:shard -- --project="$E2E_PROJECT"
+        working-directory: e2e
 
       - name: Upload blob report
         if: ${{ always() }}
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: e2e-blob-report-${{ matrix.shardIndex }}
+          name: e2e-blob-report-${{ matrix.project }}-${{ matrix.shardIndex }}
           path: e2e/blob-report/
           retention-days: 1
 
       - name: Upload test output
         if: ${{ always() }}
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: e2e-test-output-${{ matrix.shardIndex }}
+          name: e2e-test-output-${{ matrix.project }}-${{ matrix.shardIndex }}
           path: |
             e2e/playwright-output/
             e2e/test-results/
@@ -702,7 +757,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Setup Node.js
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v6
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v6
         with:
           node-version-file: .nvmrc
           cache: npm
@@ -711,7 +766,7 @@ jobs:
         run: npm ci -w e2e
 
       - name: Download blob reports
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           pattern: e2e-blob-report-*
           path: e2e/all-blob-reports
@@ -721,7 +776,7 @@ jobs:
         run: npm run test:e2e:merge-reports
 
       - name: Upload merged report
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: e2e-test-results
           path: e2e/playwright-report/

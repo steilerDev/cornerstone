@@ -7,13 +7,13 @@
  * Scenarios covered:
  * 1.  [smoke] Photo section heading is rendered on the diary entry detail page
  * 2.  Photo empty state shown when no photos are attached
- * 3.  Photo count indicator shown on entry card when photoCount > 0 (mock API)
+ * 3.  Photo strip (up to 5 thumbnails + "+n") on the entry row when photoCount > 0 (mock API)
  * 4.  "Add photos" link navigates from detail page to edit page (for non-signed entries)
- * 5.  Photo section is visible on the edit page
+ * 5.  Photo controls are visible on the capture screen (edit URL)
  * 6.  [responsive] Photo section renders without horizontal scroll
  * 7.  Signature section is NOT shown when entry has no signatures
  * 8.  Signature section is rendered when entry metadata contains signatures (mock API)
- * 9.  Edit/Delete buttons are hidden for a signed entry (mock API — isSigned=true)
+ * 9.  Edit / Add photos are hidden for a signed entry; Delete stays in the "..." menu (mock API)
  * 10. "Add photos" link is hidden for signed entries (isSigned=true)
  * 11. Unfinished signature blocks promote client-side (#2088)
  * 12. [responsive] Signed draft survives leave-and-return, promotes, then locks (#2124)
@@ -22,9 +22,10 @@
 
 import { test, expect } from '../../fixtures/auth.js';
 import { DiaryEntryDetailPage } from '../../pages/DiaryEntryDetailPage.js';
-import { DiaryEntryEditPage } from '../../pages/DiaryEntryEditPage.js';
+import { DiaryCapturePage } from '../../pages/DiaryCapturePage.js';
 import { DiaryPage } from '../../pages/DiaryPage.js';
 import { API } from '../../fixtures/testData.js';
+import { stubUnfinishedEmpty } from '../../fixtures/diaryMocks.js';
 import {
   createDiaryEntryViaApi,
   createDraftDiaryEntryViaApi,
@@ -72,11 +73,21 @@ function makeMockListEntry(
     sourceEntityType: null,
     sourceEntityId: null,
     photoCount: 3,
+    thumbnails: [],
+    photoAreas: [],
     createdBy: { id: 'user-1', displayName: 'E2E Admin' },
     createdAt: '2026-03-14T10:00:00.000Z',
     updatedAt: '2026-03-14T10:00:00.000Z',
     ...overrides,
   };
+}
+
+/** n thumbnail descriptors as the list endpoint sends them (the images need not exist). */
+function mockThumbnails(count: number): Array<{ id: string; thumbnailUrl: string }> {
+  return Array.from({ length: count }, (_, i) => ({
+    id: `mock-thumb-${i}`,
+    thumbnailUrl: `/api/photos/mock-thumb-${i}/thumbnail`,
+  }));
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -98,7 +109,7 @@ test.describe('Photo section heading (Scenario 1)', { tag: '@responsive' }, () =
         });
 
         await detailPage.goto(createdId);
-        await expect(detailPage.backButton).toBeVisible();
+        await expect(detailPage.loaded).toBeVisible();
 
         // Photo section should always be rendered
         await expect(detailPage.photoSection).toBeVisible();
@@ -132,7 +143,7 @@ test.describe('Photo empty state (Scenario 2)', () => {
       });
 
       await detailPage.goto(createdId);
-      await expect(detailPage.backButton).toBeVisible();
+      await expect(detailPage.loaded).toBeVisible();
 
       // Empty state text must be present
       await expect(detailPage.photoEmptyState).toBeVisible();
@@ -147,11 +158,18 @@ test.describe('Photo empty state (Scenario 2)', () => {
 // ─────────────────────────────────────────────────────────────────────────────
 // Scenario 3: Photo count indicator on entry card when photoCount > 0 (mock)
 // ─────────────────────────────────────────────────────────────────────────────
-test.describe('Photo count indicator on entry card (Scenario 3)', () => {
-  test('Entry card shows photo count badge when photoCount > 0 (mock API)', async ({ page }) => {
+test.describe('Photo strip on the entry row (Scenario 3)', () => {
+  test('A row with photos shows up to 5 thumbnails and a "+n" tile (mock API)', async ({
+    page,
+  }) => {
     const diaryPage = new DiaryPage(page);
     const mockId = 'mock-entry-photos-001';
-    const mockEntry = makeMockListEntry({ id: mockId, photoCount: 3 });
+    // 8 photos, 5 thumbnails sent by the list endpoint
+    const mockEntry = makeMockListEntry({
+      id: mockId,
+      photoCount: 8,
+      thumbnails: mockThumbnails(5),
+    });
 
     await page.route('**/api/diary-entries*', async (route) => {
       if (route.request().method() === 'GET') {
@@ -167,26 +185,24 @@ test.describe('Photo count indicator on entry card (Scenario 3)', () => {
         await route.continue();
       }
     });
+    await stubUnfinishedEmpty(page);
 
     try {
       await diaryPage.goto();
       await diaryPage.waitForLoaded();
 
-      // The entry card should be visible
       await expect(diaryPage.entryCard(mockId)).toBeVisible();
-
-      // Photo count badge must be visible with count text
-      await expect(diaryPage.photoCountBadge(mockId)).toBeVisible();
-      const badgeText = await diaryPage.photoCountBadge(mockId).textContent();
-      expect(badgeText).toContain('3');
+      await expect(diaryPage.thumbs(mockId)).toBeVisible();
+      await expect(diaryPage.thumbImages(mockId)).toHaveCount(5);
+      await expect(diaryPage.thumbs(mockId)).toContainText('+3');
+      // The strip is decorative; the row announces the photo count in text
+      await expect(diaryPage.entryCard(mockId)).toContainText('8 photos');
     } finally {
       await page.unroute('**/api/diary-entries*');
     }
   });
 
-  test('Entry card does NOT show photo count badge when photoCount is 0 (mock API)', async ({
-    page,
-  }) => {
+  test('A row without photos has no strip (mock API)', async ({ page }) => {
     const diaryPage = new DiaryPage(page);
     const mockId = 'mock-entry-no-photos-002';
     const mockEntry = makeMockListEntry({ id: mockId, photoCount: 0 });
@@ -205,15 +221,14 @@ test.describe('Photo count indicator on entry card (Scenario 3)', () => {
         await route.continue();
       }
     });
+    await stubUnfinishedEmpty(page);
 
     try {
       await diaryPage.goto();
       await diaryPage.waitForLoaded();
 
       await expect(diaryPage.entryCard(mockId)).toBeVisible();
-
-      // Badge must NOT be rendered when photoCount === 0
-      await expect(diaryPage.photoCountBadge(mockId)).not.toBeVisible();
+      await expect(diaryPage.thumbs(mockId)).toHaveCount(0);
     } finally {
       await page.unroute('**/api/diary-entries*');
     }
@@ -239,10 +254,11 @@ test.describe('"Add photos" link navigation (Scenario 4)', () => {
       });
 
       await detailPage.goto(createdId);
-      await expect(detailPage.backButton).toBeVisible();
+      await expect(detailPage.loaded).toBeVisible();
 
-      // The "Add photos" link should be visible in the photo empty state
-      const addPhotosLink = page.getByRole('link', { name: /Add photos/i });
+      // The actions bar and the empty photo placeholder both offer "Add photos" (same target)
+      await expect(detailPage.photoEmptyState).toBeVisible();
+      const addPhotosLink = detailPage.addPhotosButton;
       await expect(addPhotosLink).toBeVisible();
 
       // Clicking navigates to the edit page
@@ -256,10 +272,10 @@ test.describe('"Add photos" link navigation (Scenario 4)', () => {
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Scenario 5: Photo section is visible on the edit page
+// Scenario 5: The photo controls are on the capture screen (edit URL)
 // ─────────────────────────────────────────────────────────────────────────────
 test.describe('Photo section on edit page (Scenario 5)', { tag: '@responsive' }, () => {
-  test('Edit page renders the photo upload section for an existing entry', async ({
+  test('Edit page renders the photo controls for an existing entry', async ({
     page,
     testPrefix,
   }) => {
@@ -272,16 +288,12 @@ test.describe('Photo section on edit page (Scenario 5)', { tag: '@responsive' },
         body: `${testPrefix} photo section on edit test`,
       });
 
-      await page.goto(`/diary/${createdId}/edit`);
+      const capture = new DiaryCapturePage(page);
+      await capture.gotoEdit(createdId);
 
-      // Wait for the edit page to load
-      await page.getByRole('heading', { level: 1, name: 'Edit Diary Entry' }).waitFor({
-        state: 'visible',
-      });
-
-      // The "Photos" section heading should be rendered
-      const photosHeading = page.getByRole('heading', { name: /Photos/i, level: 2 });
-      await expect(photosHeading).toBeVisible();
+      // The photo controls (Choose from library) are on screen
+      await expect(capture.heading).toContainText('Edit entry');
+      await expect(capture.chooseButton).toBeVisible();
     } finally {
       if (createdId) await deleteDiaryEntryViaApi(page, createdId);
     }
@@ -307,7 +319,7 @@ test.describe('Responsive — photo section (Scenario 6)', { tag: '@responsive' 
       });
 
       await detailPage.goto(createdId);
-      await expect(detailPage.backButton).toBeVisible();
+      await expect(detailPage.loaded).toBeVisible();
       await expect(detailPage.photoSection).toBeVisible();
 
       const hasHorizontalScroll = await page.evaluate(() => {
@@ -339,7 +351,7 @@ test.describe('No signature section without signatures (Scenario 7)', () => {
       });
 
       await detailPage.goto(createdId);
-      await expect(detailPage.backButton).toBeVisible();
+      await expect(detailPage.loaded).toBeVisible();
 
       // signatureSection is conditionally rendered only when signatures[] is non-empty
       await expect(detailPage.signatureSection).not.toBeVisible();
@@ -407,7 +419,7 @@ test.describe('Signature rendered in detail view (Scenario 8)', () => {
 
     try {
       await detailPage.goto(mockId);
-      await expect(detailPage.backButton).toBeVisible();
+      await expect(detailPage.loaded).toBeVisible();
 
       // Signature section should be rendered
       await expect(detailPage.signatureSection).toBeVisible();
@@ -459,13 +471,16 @@ test.describe('Edit hidden for signed entries (Scenario 9)', () => {
 
     try {
       await detailPage.goto(mockId);
-      await expect(detailPage.backButton).toBeVisible();
+      await expect(detailPage.loaded).toBeVisible();
 
       // Edit must NOT be rendered for signed entries (cannot edit a signed entry)
       await expect(detailPage.editButton).not.toBeVisible();
 
-      // Delete IS still rendered for signed entries (UAT fix #837 — signed entries can be deleted)
-      await expect(detailPage.deleteButton).toBeVisible();
+      // Delete IS still offered for signed entries (UAT fix #837), now inside the "..." menu
+      await expect(detailPage.addPhotosButton).not.toBeVisible();
+      await expect(detailPage.moreMenu).toBeVisible();
+      await detailPage.moreMenu.click();
+      await expect(detailPage.deleteItem).toBeVisible();
     } finally {
       await page.unroute(`${API.diaryEntries}/${mockId}`);
       await page.unroute('**/api/photos*');
@@ -512,7 +527,7 @@ test.describe('Photo section visibility (Scenario 10)', () => {
 
     try {
       await detailPage.goto(mockId);
-      await expect(detailPage.backButton).toBeVisible();
+      await expect(detailPage.loaded).toBeVisible();
 
       // Photo section should be entirely hidden for signed entries with no photos
       await expect(page.getByRole('link', { name: /Add photos/i })).not.toBeVisible();
@@ -561,7 +576,7 @@ test.describe('Photo section visibility (Scenario 10)', () => {
 
     try {
       await detailPage.goto(mockId);
-      await expect(detailPage.backButton).toBeVisible();
+      await expect(detailPage.loaded).toBeVisible();
 
       // UAT R3 fix #875: entire photo section is hidden for automatic entries
       await expect(page.getByRole('link', { name: /Add photos/i })).not.toBeVisible();
@@ -580,7 +595,7 @@ test.describe('Unfinished signature blocks promote (#2088)', () => {
   test('promote is blocked client-side until the pending signature is removed', async ({
     page,
   }) => {
-    const editPage = new DiaryEntryEditPage(page);
+    const capture = new DiaryCapturePage(page);
     const id = await createDraftDiaryEntryViaApi(page, { entryType: 'daily_log' });
 
     // Promote is sent as PATCH /api/diary-entries/:id/promote
@@ -592,21 +607,22 @@ test.describe('Unfinished signature blocks promote (#2088)', () => {
     });
 
     try {
-      await editPage.goto(id);
-      await editPage.bodyTextarea.fill('Daily log with an unfinished signature');
+      await capture.gotoEdit(id);
+      await capture.typeText('Daily log with an unfinished signature');
 
-      await editPage.addSignatureButton.click();
-      await editPage.vendorSignerRadio.check();
+      await capture.openMoreDetails();
+      await capture.tap(capture.addSignatureButton);
+      await capture.vendorSignerRadio.check();
 
-      await editPage.submitButton.click();
+      await capture.tap(capture.saveButton);
 
-      await expect(editPage.signatureValidationError).toHaveText(/unfinished signature/i);
+      await expect(capture.signatureError).toBeVisible();
       await expect(page).toHaveURL(new RegExp(`/diary/${id}/edit$`));
       expect(promoteRequests).toHaveLength(0);
 
       // Removing the pending signature unblocks promote
-      await editPage.removePendingSignatureButton.click();
-      await editPage.submitButton.click();
+      await capture.tap(capture.removeSignatureButton);
+      await capture.saveEntry();
 
       await expect(page).toHaveURL(new RegExp(`/diary/${id}$`));
       expect(promoteRequests.length).toBeGreaterThan(0);
@@ -628,7 +644,7 @@ test.describe('Signed draft survives leave-and-return (#2124)', { tag: '@respons
     page,
     testPrefix,
   }) => {
-    const editPage = new DiaryEntryEditPage(page);
+    const capture = new DiaryCapturePage(page);
     const detailPage = new DiaryEntryDetailPage(page);
     const diaryPage = new DiaryPage(page);
     const id = await createDraftDiaryEntryViaApi(page, {
@@ -652,30 +668,33 @@ test.describe('Signed draft survives leave-and-return (#2124)', { tag: '@respons
     });
 
     try {
-      await editPage.goto(id);
+      await capture.gotoEdit(id);
       await expect(page).toHaveURL(new RegExp(`/diary/${id}/edit$`));
-      await expect(editPage.draftBadge).toBeVisible();
+      // A draft shows the capture form (not the signed EmptyState) and warns about the lock
+      await expect(capture.saveButton).toHaveText('Save entry');
+      await expect(capture.signedNote).toBeVisible();
 
-      // Autosave PATCH on blur must succeed (no 403 on a signed draft)
+      // Autosave PATCH must succeed (no 403 on a signed draft)
       const autosave = page.waitForResponse(
         (resp) =>
           resp.url().includes(`/api/diary-entries/${id}`) &&
           !resp.url().includes('/promote') &&
           resp.request().method() === 'PATCH',
       );
-      await editPage.bodyTextarea.fill(`${testPrefix} signed draft body`);
-      await editPage.bodyTextarea.blur();
+      await capture.typeText(`${testPrefix} signed draft body`);
+      await capture.textArea.blur();
       expect((await autosave).status()).toBe(200);
 
       // Leave and return via the draft card on the list
       await diaryPage.filterDraftsOnly();
-      await diaryPage.entryCard(id).click();
+      await diaryPage.entryLink(id).click();
       await expect(page).toHaveURL(new RegExp(`/diary/${id}/edit$`));
-      await expect(editPage.heading).toBeVisible();
+      await capture.waitForForm();
+      await expect(capture.textArea).toHaveValue(`${testPrefix} signed draft body`);
       await expect(page.getByText('Signed entries cannot be edited')).not.toBeVisible();
 
       // Promote
-      await editPage.submitButton.click();
+      await capture.saveEntry();
       await expect(page).toHaveURL(new RegExp(`/diary/${id}$`));
       await expect(detailPage.signatureSection).toBeVisible();
       await expect(detailPage.editButton).not.toBeVisible();
@@ -704,18 +723,19 @@ test.describe('Issue entry signatures (#2125)', () => {
     page,
     testPrefix,
   }) => {
-    const editPage = new DiaryEntryEditPage(page);
+    const capture = new DiaryCapturePage(page);
     const detailPage = new DiaryEntryDetailPage(page);
     const id = await createDraftDiaryEntryViaApi(page, { entryType: 'issue' });
 
     try {
-      await editPage.goto(id);
-      await editPage.bodyTextarea.fill(`${testPrefix} issue with signature`);
-      await editPage.severitySelect.selectOption('medium');
-      await editPage.resolutionStatusSelect.selectOption('open');
+      await capture.gotoEdit(id);
+      await capture.typeText(`${testPrefix} issue with signature`);
+      await capture.tap(capture.severityChip('medium'));
+      await capture.tap(capture.statusChip('open'));
 
-      await editPage.addSignatureButton.click();
-      await expect(editPage.signatureCanvas.first()).toBeVisible();
+      await capture.openMoreDetails();
+      await capture.tap(capture.addSignatureButton);
+      await expect(capture.signatureCanvas.first()).toBeVisible();
 
       const autosave = page.waitForResponse(
         (resp) =>
@@ -725,11 +745,11 @@ test.describe('Issue entry signatures (#2125)', () => {
           ((resp.request().postDataJSON() as { metadata?: { signatures?: unknown[] } })?.metadata
             ?.signatures?.length ?? 0) === 1,
       );
-      await editPage.drawSignature(0);
+      await capture.drawSignature();
       const resp = await autosave;
       expect(resp.status()).toBe(200);
 
-      await editPage.submitButton.click();
+      await capture.saveEntry();
       await expect(page).toHaveURL(new RegExp(`/diary/${id}$`));
       await expect(detailPage.signatureSection).toBeVisible();
       await expect(detailPage.editButton).not.toBeVisible();
@@ -742,7 +762,7 @@ test.describe('Issue entry signatures (#2125)', () => {
     page,
     testPrefix,
   }) => {
-    const editPage = new DiaryEntryEditPage(page);
+    const capture = new DiaryCapturePage(page);
     const id = await createDraftDiaryEntryViaApi(page, { entryType: 'issue' });
 
     const promoteRequests: string[] = [];
@@ -753,21 +773,22 @@ test.describe('Issue entry signatures (#2125)', () => {
     });
 
     try {
-      await editPage.goto(id);
-      await editPage.bodyTextarea.fill(`${testPrefix} issue with unfinished signature`);
-      await editPage.severitySelect.selectOption('low');
-      await editPage.resolutionStatusSelect.selectOption('open');
+      await capture.gotoEdit(id);
+      await capture.typeText(`${testPrefix} issue with unfinished signature`);
+      await capture.tap(capture.severityChip('low'));
+      await capture.tap(capture.statusChip('open'));
 
-      await editPage.addSignatureButton.click();
-      await expect(editPage.signatureCanvas.first()).toBeVisible();
-      await editPage.drawSignature(0);
+      await capture.openMoreDetails();
+      await capture.tap(capture.addSignatureButton);
+      await expect(capture.signatureCanvas.first()).toBeVisible();
+      await capture.drawSignature();
 
-      await editPage.addSignatureButton.click();
-      await expect(editPage.signatureCanvas.first()).toBeVisible();
+      await capture.tap(capture.addSignatureButton);
+      await expect(capture.signatureCanvas.first()).toBeVisible();
 
-      await editPage.submitButton.click();
+      await capture.tap(capture.saveButton);
 
-      await expect(editPage.issueSignatureValidationError).toHaveText(/unfinished signature/i);
+      await expect(capture.signatureError).toBeVisible();
       await expect(page).toHaveURL(new RegExp(`/diary/${id}/edit$`));
       expect(promoteRequests).toHaveLength(0);
     } finally {

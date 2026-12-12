@@ -68,6 +68,15 @@ describe('Database Plugin', () => {
     expect(existsSync(dbPath)).toBe(true);
   });
 
+  it('registers the search SQL functions fold() and digits() on the connection', async () => {
+    app = await buildApp();
+
+    const row = app.db.$client
+      .prepare("SELECT fold('Müller') AS f, digits('+1 (2)') AS d, fold(NULL) AS n")
+      .get() as { f: string; d: string; n: null };
+    expect(row).toEqual({ f: 'muller', d: '12', n: null });
+  });
+
   it('Scenario 2: Server starts with custom DATABASE_URL', async () => {
     // Given: DATABASE_URL is set to custom path
     const customDir = join(tempDir, 'custom-data');
@@ -114,6 +123,12 @@ describe('Database Plugin', () => {
 
     // Then: WAL mode is enabled
     expect(result).toBe('wal');
+  });
+
+  it('turns trusted_schema off, so triggers and views of a database file cannot call unsafe functions (#2405)', async () => {
+    app = await buildApp();
+
+    expect(app.db.$client.pragma('trusted_schema', { simple: true })).toBe(0);
   });
 
   it('Scenario 5: Pending migrations run on startup (fresh database)', () => {

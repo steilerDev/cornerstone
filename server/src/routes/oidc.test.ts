@@ -23,7 +23,6 @@ import type { FastifyInstance } from 'fastify';
 import { OIDC_LOGIN_ERROR_CODES } from '@cornerstone/shared';
 import type * as AppModule from '../app.js';
 import type * as UserServiceModule from '../services/userService.js';
-import type * as OidcRoutesModule from './oidc.js';
 
 // ─── Mock oidcService BEFORE importing app ─────────────────────────────────
 
@@ -50,7 +49,6 @@ jest.unstable_mockModule('../services/oidcService.js', () => ({
 
 let buildApp: typeof AppModule.buildApp;
 let userService: typeof UserServiceModule;
-let oidcRoutes: typeof OidcRoutesModule;
 
 describe('OIDC Routes', () => {
   let app: FastifyInstance;
@@ -76,7 +74,6 @@ describe('OIDC Routes', () => {
     if (!buildApp) {
       buildApp = (await import('../app.js')).buildApp;
       userService = await import('../services/userService.js');
-      oidcRoutes = await import('./oidc.js');
     }
 
     // Reset mocks before each test
@@ -132,6 +129,62 @@ describe('OIDC Routes', () => {
 
       // Then: Returns 404 (OIDC not configured)
       expect(response.statusCode).toBe(404);
+    });
+  });
+
+  describe('GET /api/auth/oidc/login — post-login redirect default', () => {
+    beforeEach(async () => {
+      process.env.OIDC_ISSUER = 'https://oidc.example.com';
+      process.env.OIDC_CLIENT_ID = 'client-123';
+      process.env.OIDC_CLIENT_SECRET = 'secret-456';
+      app = await buildApp();
+      mockDiscoverOidcConfig.mockResolvedValue({});
+      mockBuildAuthorizationUrl.mockReturnValue({
+        authorizationUrl: 'https://oidc.example.com/authorize?state=s',
+        state: 's',
+      });
+    });
+
+    it.each([
+      ['no redirect parameter', '/api/auth/oidc/login'],
+      ['an absolute-URL redirect', '/api/auth/oidc/login?redirect=https%3A%2F%2Fevil.test%2F'],
+      ['a protocol-relative redirect', '/api/auth/oidc/login?redirect=%2F%2Fevil.test'],
+      // Mutation: reverting isSafeRedirect to the old startsWith/includes rule lets these through.
+      ['a backslash redirect', '/api/auth/oidc/login?redirect=%2F%5Cevil.example'],
+      ['a tab-led redirect', '/api/auth/oidc/login?redirect=%2F%09%2Fevil.example'],
+      ['an over-long redirect', `/api/auth/oidc/login?redirect=%2F${'a'.repeat(2048)}`],
+    ])('falls back to the home route "/" for %s', async (_name, url) => {
+      const response = await app.inject({ method: 'GET', url });
+
+      expect(response.statusCode).toBe(302);
+      expect(mockBuildAuthorizationUrl).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.any(String),
+        '/',
+      );
+    });
+
+    it('passes a deep link with query and hash through unchanged', async () => {
+      await app.inject({ method: 'GET', url: '/api/auth/oidc/login?redirect=%2Fdiary%3Fq%3D1' });
+
+      expect(mockBuildAuthorizationUrl).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.any(String),
+        '/diary?q=1',
+      );
+    });
+
+    it('passes a safe in-app redirect through unchanged', async () => {
+      await app.inject({
+        method: 'GET',
+        url: '/api/auth/oidc/login?redirect=%2Fproject%2Fwork-items',
+      });
+
+      expect(mockBuildAuthorizationUrl).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.any(String),
+        '/project/work-items',
+      );
     });
   });
 
@@ -595,46 +648,24 @@ describe('OIDC Routes', () => {
       expect(leg1).toBe('http://app.local:3000/api/auth/oidc/callback');
       expect(stripped(leg2)).toBe(leg1);
     });
-  });
 
-  describe('buildOidcRedirectUri', () => {
-    it('exposes the callback path constant', () => {
-      expect(oidcRoutes.OIDC_CALLBACK_PATH).toBe('/api/auth/oidc/callback');
-    });
+    it('keeps the redirectUri value unchanged by the shared origin helper (Story #2217)', async () => {
+      delete process.env.EXTERNAL_URL;
+      process.env.TRUST_PROXY = 'true';
+      app = await buildApp();
 
-    it('preserves a path prefix in EXTERNAL_URL', () => {
-      const uri = oidcRoutes.buildOidcRedirectUri(
-        'https://example.com/cornerstone',
-        'http://internal:3000',
-      );
-      expect(uri.href).toBe('https://example.com/cornerstone/api/auth/oidc/callback');
-    });
+      await app.inject({
+        method: 'GET',
+        url: '/api/auth/oidc/login',
+        headers: {
+          host: 'internal.local:3000',
+          'x-forwarded-proto': 'https',
+          'x-forwarded-host': 'public.example.test',
+        },
+      });
 
-    it('uses the request origin when no external URL is configured', () => {
-      const uri = oidcRoutes.buildOidcRedirectUri(undefined, 'http://app.local:3000');
-      expect(uri.href).toBe('http://app.local:3000/api/auth/oidc/callback');
-    });
-
-    it('treats an empty external URL as unset', () => {
-      const uri = oidcRoutes.buildOidcRedirectUri('', 'http://app.local:3000');
-      expect(uri.href).toBe('http://app.local:3000/api/auth/oidc/callback');
-    });
-
-    it('normalises an uppercase host identically on both legs', () => {
-      const a = oidcRoutes.buildOidcRedirectUri(undefined, 'https://APP.Example.COM');
-      const b = oidcRoutes.buildOidcRedirectUri('https://APP.Example.COM', 'http://x');
-      expect(a.href).toBe('https://app.example.com/api/auth/oidc/callback');
-      expect(b.href).toBe(a.href);
-    });
-
-    it('keeps a percent-encoded query intact when set via the URL setter', () => {
-      const uri = oidcRoutes.buildOidcRedirectUri(undefined, 'http://app.local:3000');
-      uri.search = new URL(
-        '/api/auth/oidc/callback?iss=https%3A%2F%2Fidp.example.com&code=a%20b',
-        'http://x',
-      ).search;
-      expect(uri.search).toBe('?iss=https%3A%2F%2Fidp.example.com&code=a%20b');
-      expect(uri.searchParams.get('iss')).toBe('https://idp.example.com');
+      const leg1 = (mockBuildAuthorizationUrl.mock.calls[0] as unknown[])[1] as string;
+      expect(leg1).toBe('https://public.example.test/api/auth/oidc/callback');
     });
   });
 
@@ -870,12 +901,157 @@ describe('OIDC Routes', () => {
     });
   });
 
+  describe('GET /api/auth/oidc/callback — error redirects keep the deep link (#2204)', () => {
+    beforeEach(async () => {
+      process.env.OIDC_ISSUER = 'https://oidc.example.com';
+      process.env.OIDC_CLIENT_ID = 'client-123';
+      process.env.OIDC_CLIENT_SECRET = 'secret-456';
+      app = await buildApp();
+      mockDiscoverOidcConfig.mockResolvedValue({});
+      mockConsumeState.mockReturnValue('/diary?q=1');
+    });
+
+    async function callback(query: string) {
+      return app.inject({ method: 'GET', url: `/api/auth/oidc/callback${query}` });
+    }
+
+    it('appends next after error for no matching account', async () => {
+      mockHandleCallback.mockResolvedValue({
+        sub: 'sub-nm',
+        email: 'nomatch@example.com',
+        emailVerified: true,
+      });
+
+      const response = await callback('?code=abc&state=xyz');
+
+      expect(response.headers.location).toBe(
+        '/login?error=oidc_no_matching_account&next=%2Fdiary%3Fq%3D1',
+      );
+    });
+
+    it('appends next for a deactivated account', async () => {
+      const user = await userService.createLocalUser(
+        app.db,
+        'deact2204@example.com',
+        'Deactivated',
+        'password123456',
+      );
+      userService.deactivateUser(app.db, user.id);
+      mockHandleCallback.mockResolvedValue({ sub: 's', email: user.email, emailVerified: true });
+
+      const response = await callback('?code=abc&state=xyz');
+
+      expect(response.headers.location).toBe(
+        '/login?error=account_deactivated&next=%2Fdiary%3Fq%3D1',
+      );
+    });
+
+    it('appends next for an unverified email', async () => {
+      const user = await userService.createLocalUser(
+        app.db,
+        'unver2204@example.com',
+        'Unverified',
+        'password123456',
+      );
+      mockHandleCallback.mockResolvedValue({ sub: 's', email: user.email, emailVerified: false });
+
+      const response = await callback('?code=abc&state=xyz');
+
+      expect(response.headers.location).toBe(
+        '/login?error=oidc_email_unverified&next=%2Fdiary%3Fq%3D1',
+      );
+    });
+
+    it('appends next for a missing email claim', async () => {
+      mockHandleCallback.mockResolvedValue({ sub: 'sub-x', email: '', emailVerified: true });
+
+      const response = await callback('?code=abc&state=xyz');
+
+      expect(response.headers.location).toBe('/login?error=missing_email&next=%2Fdiary%3Fq%3D1');
+    });
+
+    it('appends next when the token exchange fails', async () => {
+      mockHandleCallback.mockRejectedValue(new Error('boom'));
+
+      const response = await callback('?code=abc&state=xyz');
+
+      expect(response.headers.location).toBe('/login?error=oidc_error&next=%2Fdiary%3Fq%3D1');
+    });
+
+    it('consumes the state of a provider error and appends its next', async () => {
+      mockConsumeState.mockReturnValue('/diary');
+
+      const response = await callback('?error=access_denied&state=s1');
+
+      expect(mockConsumeState).toHaveBeenCalledWith('s1');
+      expect(response.headers.location).toBe('/login?error=oidc_error&next=%2Fdiary');
+    });
+
+    it('does not consume any state for a provider error without state', async () => {
+      const response = await callback('?error=access_denied');
+
+      expect(mockConsumeState).not.toHaveBeenCalled();
+      expect(response.headers.location).toBe('/login?error=oidc_error');
+    });
+
+    it('adds no next for a provider error whose state is unknown or expired', async () => {
+      mockConsumeState.mockReturnValue(undefined);
+
+      const response = await callback('?error=access_denied&state=gone');
+
+      expect(response.headers.location).toBe('/login?error=oidc_error');
+    });
+
+    it('adds no next for a missing state', async () => {
+      const response = await callback('?code=abc');
+
+      expect(mockConsumeState).not.toHaveBeenCalled();
+      expect(response.headers.location).toBe('/login?error=invalid_state');
+    });
+
+    it('adds no next for an invalid state', async () => {
+      mockConsumeState.mockReturnValue(undefined);
+
+      const response = await callback('?code=abc&state=bad');
+
+      expect(response.headers.location).toBe('/login?error=invalid_state');
+    });
+
+    it('adds no next when the stored redirect is the home path', async () => {
+      mockConsumeState.mockReturnValue('/');
+      mockHandleCallback.mockRejectedValue(new Error('boom'));
+
+      const response = await callback('?code=abc&state=xyz');
+
+      expect(response.headers.location).toBe('/login?error=oidc_error');
+    });
+
+    it('drops a stored redirect that fails the safe-path rule instead of echoing it', async () => {
+      mockConsumeState.mockReturnValue('/\\evil.example');
+      mockHandleCallback.mockRejectedValue(new Error('boom'));
+
+      const response = await callback('?code=abc&state=xyz');
+
+      expect(response.headers.location).toBe('/login?error=oidc_error');
+    });
+
+    it('adds no next when OIDC is not configured', async () => {
+      delete process.env.OIDC_ISSUER;
+      await app.close();
+      app = await buildApp();
+
+      const response = await callback('?error=access_denied&state=s1');
+
+      expect(response.headers.location).toBe('/login?error=oidc_not_configured');
+    });
+  });
+
   describe('login error redirect codes (typed via loginErrorPath)', () => {
     const routeSource = readFileSync(new URL('./oidc.ts', import.meta.url), 'utf8');
     const testSource = readFileSync(new URL('./oidc.test.ts', import.meta.url), 'utf8');
 
     it('only redirects to /login with codes in OIDC_LOGIN_ERROR_CODES', () => {
-      const used = [...routeSource.matchAll(/loginErrorPath\('(\w+)'\)/g)].map((m) => m[1]);
+      const used = [...routeSource.matchAll(/loginErrorPath\('(\w+)'[,)]/g)].map((m) => m[1]);
       expect(used.length).toBeGreaterThan(0);
       for (const code of used) {
         expect(OIDC_LOGIN_ERROR_CODES).toContain(code);

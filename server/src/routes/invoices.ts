@@ -1,9 +1,10 @@
 import type { FastifyInstance } from 'fastify';
 import { UnauthorizedError } from '../errors/AppError.js';
 import * as invoiceService from '../services/invoiceService.js';
+import { runUndoable, undoStore } from '../services/undoService.js';
 import * as vendorService from '../services/vendorService.js';
 import { onInvoiceCreated } from '../services/diaryAutoEventService.js';
-import type { CreateInvoiceRequest, UpdateInvoiceRequest } from '@cornerstone/shared';
+import type { CreateVendorInvoiceRequest, UpdateInvoiceRequest } from '@cornerstone/shared';
 
 // JSON schema for GET /api/vendors/:vendorId/invoices (list invoices)
 const listInvoicesSchema = {
@@ -28,6 +29,16 @@ const createInvoiceSchema = {
       dueDate: { type: ['string', 'null'], pattern: '^\\d{4}-\\d{2}-\\d{2}$' },
       status: { type: 'string', enum: ['pending', 'paid', 'claimed', 'quotation'] },
       notes: { type: ['string', 'null'], maxLength: 10000 },
+      costLine: {
+        type: 'object',
+        required: ['targetType', 'targetId'],
+        properties: {
+          targetType: { type: 'string', enum: ['work_item', 'household_item'] },
+          targetId: { type: 'string', minLength: 1 },
+        },
+        additionalProperties: false,
+      },
+      paperlessDocumentId: { type: 'integer', minimum: 1 },
     },
     additionalProperties: false,
   },
@@ -102,7 +113,7 @@ export default async function invoiceRoutes(fastify: FastifyInstance) {
    * Create a new invoice for a vendor.
    * Auth required: Yes (both admin and member)
    */
-  fastify.post<{ Params: { vendorId: string }; Body: CreateInvoiceRequest }>(
+  fastify.post<{ Params: { vendorId: string }; Body: CreateVendorInvoiceRequest }>(
     '/',
     { schema: createInvoiceSchema },
     async (request, reply) => {
@@ -121,10 +132,14 @@ export default async function invoiceRoutes(fastify: FastifyInstance) {
       const vendor = vendorService.getVendorById(fastify.db, request.params.vendorId);
       onInvoiceCreated(
         fastify.db,
-        fastify.config.diaryAutoEvents,
-        invoice.id,
-        invoice.invoiceNumber || 'N/A',
-        vendor.name,
+        {
+          id: invoice.id,
+          invoiceNumber: invoice.invoiceNumber,
+          amount: invoice.amount,
+          status: invoice.status,
+        },
+        { id: vendor.id, name: vendor.name },
+        { userId: request.user.id },
       );
 
       return reply.status(201).send({ invoice });
@@ -144,14 +159,21 @@ export default async function invoiceRoutes(fastify: FastifyInstance) {
         throw new UnauthorizedError();
       }
 
-      const invoice = invoiceService.updateInvoice(
+      const userId = request.user.id;
+      const { result: invoice, undo } = runUndoable(
         fastify.db,
-        request.params.vendorId,
-        request.params.invoiceId,
-        request.body,
-        fastify.config.diaryAutoEvents,
+        undoStore,
+        { userId, subject: { type: 'invoice', id: request.params.invoiceId }, reschedules: false },
+        () =>
+          invoiceService.updateInvoice(
+            fastify.db,
+            request.params.vendorId,
+            request.params.invoiceId,
+            request.body,
+            { userId, undoable: true },
+          ),
       );
-      return reply.status(200).send({ invoice });
+      return reply.status(200).send(undo ? { invoice, undo } : { invoice });
     },
   );
 

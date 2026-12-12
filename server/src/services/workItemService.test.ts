@@ -376,8 +376,14 @@ describe('Work Item Service', () => {
         assignedVendorId: vendorId,
       };
 
-      // When/Then: The DB trigger fires and raises an error
-      expect(() => workItemService.createWorkItem(db, userId, data)).toThrow();
+      // When/Then: The service rejects with a ValidationError (not a raw DB trigger error)
+      expect(() => workItemService.createWorkItem(db, userId, data)).toThrow(ValidationError);
+      expect(() => workItemService.createWorkItem(db, userId, data)).toThrow(
+        'A work item can be assigned to a user or a vendor, not both',
+      );
+
+      // And: no row was inserted
+      expect(db.select().from(schema.workItems).all()).toHaveLength(0);
     });
 
     it('throws ValidationError for non-existent assignedVendorId', () => {
@@ -724,7 +730,7 @@ describe('Work Item Service', () => {
       expect(updated.area!.color).toBe('#3498DB');
     });
 
-    it('mutual exclusivity check: setting vendor on item that has a user throws', () => {
+    it('mutual exclusivity check: setting vendor on item that has a user throws ValidationError', () => {
       // Given: A work item assigned to a user
       const userId = createTestUser('user@example.com', 'Test User');
       const vendorId = insertTestVendor('Fix-It Inc');
@@ -733,12 +739,64 @@ describe('Work Item Service', () => {
         assignedUserId: userId,
       });
 
-      // When/Then: Trying to also set a vendor triggers the DB trigger
+      // When/Then: Trying to also set a vendor is rejected by the service
       expect(() =>
         workItemService.updateWorkItem(db, workItem.id, {
           assignedVendorId: vendorId,
         }),
-      ).toThrow();
+      ).toThrow(ValidationError);
+
+      // And: the row is unchanged
+      const after = workItemService.getWorkItemDetail(db, workItem.id);
+      expect(after.assignedUser?.id).toBe(userId);
+      expect(after.assignedVendor).toBeNull();
+    });
+
+    it('swapping user for vendor in one update ({ assignedUserId: null, assignedVendorId }) succeeds', () => {
+      const userId = createTestUser('user@example.com', 'Test User');
+      const vendorId = insertTestVendor('Fix-It Inc');
+      const workItem = workItemService.createWorkItem(db, userId, {
+        title: 'Test',
+        assignedUserId: userId,
+      });
+
+      const result = workItemService.updateWorkItem(db, workItem.id, {
+        assignedUserId: null,
+        assignedVendorId: vendorId,
+      });
+
+      expect(result.assignedUser).toBeNull();
+      expect(result.assignedVendor?.id).toBe(vendorId);
+    });
+
+    it('swapping vendor for user in one update ({ assignedUserId, assignedVendorId: null }) succeeds', () => {
+      const userId = createTestUser('user@example.com', 'Test User');
+      const vendorId = insertTestVendor('Fix-It Inc');
+      const workItem = workItemService.createWorkItem(db, userId, {
+        title: 'Test',
+        assignedVendorId: vendorId,
+      });
+
+      const result = workItemService.updateWorkItem(db, workItem.id, {
+        assignedUserId: userId,
+        assignedVendorId: null,
+      });
+
+      expect(result.assignedUser?.id).toBe(userId);
+      expect(result.assignedVendor).toBeNull();
+    });
+
+    it('updating only the title on an item with one assignee succeeds', () => {
+      const userId = createTestUser('user@example.com', 'Test User');
+      const workItem = workItemService.createWorkItem(db, userId, {
+        title: 'Test',
+        assignedUserId: userId,
+      });
+
+      const result = workItemService.updateWorkItem(db, workItem.id, { title: 'Renamed' });
+
+      expect(result.title).toBe('Renamed');
+      expect(result.assignedUser?.id).toBe(userId);
     });
 
     it('throws NotFoundError when work item does not exist', () => {
@@ -1233,6 +1291,20 @@ describe('Work Item Service', () => {
       expect(result3.items[0]!.title).toBe('Foundation work');
     });
 
+    it('treats % and backslash in q as literal characters (#2197)', () => {
+      const userId = createTestUser('user@example.com', 'Test User');
+      workItemService.createWorkItem(db, userId, { title: 'Plain task' });
+      workItemService.createWorkItem(db, userId, { title: '50% done' });
+      workItemService.createWorkItem(db, userId, { title: 'Folder a\\b' });
+
+      expect(workItemService.listWorkItems(db, { q: '%' }).items.map((i) => i.title)).toEqual([
+        '50% done',
+      ]);
+      expect(workItemService.listWorkItems(db, { q: '\\' }).items.map((i) => i.title)).toEqual([
+        'Folder a\\b',
+      ]);
+    });
+
     it('supports custom sorting by title ascending', () => {
       // Given: Work items with various titles
       const userId = createTestUser('user@example.com', 'Test User');
@@ -1250,11 +1322,11 @@ describe('Work Item Service', () => {
     });
 
     it('supports sorting by start_date descending', () => {
-      // Given: Work items with various start dates
+      // Given: Work items with various start dates (far future: shown date = planned date)
       const userId = createTestUser('user@example.com', 'Test User');
-      workItemService.createWorkItem(db, userId, { title: 'A', startDate: '2026-03-01' });
-      workItemService.createWorkItem(db, userId, { title: 'B', startDate: '2026-03-15' });
-      workItemService.createWorkItem(db, userId, { title: 'C', startDate: '2026-03-10' });
+      workItemService.createWorkItem(db, userId, { title: 'A', startDate: '2099-03-01' });
+      workItemService.createWorkItem(db, userId, { title: 'B', startDate: '2099-03-15' });
+      workItemService.createWorkItem(db, userId, { title: 'C', startDate: '2099-03-10' });
       workItemService.createWorkItem(db, userId, { title: 'D' }); // null start date
 
       // When: Sorting by start_date descending
@@ -1264,9 +1336,9 @@ describe('Work Item Service', () => {
       });
 
       // Then: Items sorted by date (null last)
-      expect(result.items[0]!.startDate).toBe('2026-03-15');
-      expect(result.items[1]!.startDate).toBe('2026-03-10');
-      expect(result.items[2]!.startDate).toBe('2026-03-01');
+      expect(result.items[0]!.startDate).toBe('2099-03-15');
+      expect(result.items[1]!.startDate).toBe('2099-03-10');
+      expect(result.items[2]!.startDate).toBe('2099-03-01');
       expect(result.items[3]!.startDate).toBeNull();
     });
 
@@ -1629,6 +1701,68 @@ describe('Work Item Service', () => {
       expect(updated.actualEndDate).toBe(today);
     });
 
+    it('#2209 D7: not_started → completed with an explicit past actualEndDate defaults actualStartDate to that end date', () => {
+      const userId = createTestUser('user@example.com', 'Test User');
+      const workItem = workItemService.createWorkItem(db, userId, {
+        title: 'Foundation Work',
+        status: 'not_started',
+      });
+
+      const updated = workItemService.updateWorkItem(db, workItem.id, {
+        status: 'completed',
+        actualEndDate: '2026-08-07',
+      });
+
+      expect(updated.actualEndDate).toBe('2026-08-07');
+      expect(updated.actualStartDate).toBe('2026-08-07');
+    });
+
+    it('#2209 D7: a stored actualEndDate is the default for the missing actual start', () => {
+      const userId = createTestUser('user@example.com', 'Test User');
+      const workItem = workItemService.createWorkItem(db, userId, {
+        title: 'Foundation Work',
+        status: 'not_started',
+        actualEndDate: '2026-03-08',
+      });
+
+      const updated = workItemService.updateWorkItem(db, workItem.id, { status: 'completed' });
+
+      expect(updated.actualEndDate).toBe('2026-03-08');
+      expect(updated.actualStartDate).toBe('2026-03-08');
+    });
+
+    it('#2209 D7: an explicit actualStartDate wins over the end-date default', () => {
+      const userId = createTestUser('user@example.com', 'Test User');
+      const workItem = workItemService.createWorkItem(db, userId, {
+        title: 'Foundation Work',
+        status: 'not_started',
+      });
+
+      const updated = workItemService.updateWorkItem(db, workItem.id, {
+        status: 'completed',
+        actualStartDate: '2026-08-01',
+        actualEndDate: '2026-08-07',
+      });
+
+      expect(updated.actualStartDate).toBe('2026-08-01');
+      expect(updated.actualEndDate).toBe('2026-08-07');
+    });
+
+    it('#2209 D7: the actual start never ends up after the actual end', () => {
+      const userId = createTestUser('user@example.com', 'Test User');
+      const workItem = workItemService.createWorkItem(db, userId, {
+        title: 'Foundation Work',
+        status: 'not_started',
+      });
+
+      const updated = workItemService.updateWorkItem(db, workItem.id, {
+        status: 'completed',
+        actualEndDate: '2020-01-02',
+      });
+
+      expect(updated.actualStartDate! <= updated.actualEndDate!).toBe(true);
+    });
+
     it('does NOT overwrite existing actualStartDate on not_started → in_progress transition', () => {
       // Given: A not_started work item with an existing actualStartDate
       const userId = createTestUser('user@example.com', 'Test User');
@@ -1782,6 +1916,353 @@ describe('Work Item Service', () => {
 
       // Then: actualStartDate is null
       expect(updated.actualStartDate).toBeNull();
+    });
+  });
+
+  describe('schedule projection fields (contract 4, #2199)', () => {
+    function insertScheduled(id: string, o: Partial<typeof schema.workItems.$inferInsert> = {}) {
+      const now = '2026-03-01T00:00:00.000Z';
+      db.insert(schema.workItems)
+        .values({
+          id,
+          title: `Item ${id}`,
+          status: 'not_started',
+          createdAt: now,
+          updatedAt: now,
+          ...o,
+        })
+        .run();
+    }
+
+    beforeEach(() => {
+      jest.useFakeTimers({ now: new Date('2026-03-10T12:00:00.000Z') });
+    });
+
+    afterEach(() => {
+      jest.useRealTimers();
+    });
+
+    it('reports a late task consistently in the list and the detail', () => {
+      insertScheduled('late', { startDate: '2026-03-05', endDate: '2026-03-08', durationDays: 3 });
+
+      const summary = workItemService.listWorkItems(db, {}).items.find((i) => i.id === 'late')!;
+      const detail = workItemService.getWorkItemDetail(db, 'late');
+
+      for (const view of [summary, detail]) {
+        expect(view.startDate).toBe('2026-03-05');
+        expect(view.endDate).toBe('2026-03-08');
+        expect(view.projectedStartDate).toBe('2026-03-10');
+        expect(view.projectedEndDate).toBe('2026-03-13');
+        expect(view.isLate).toBe(true);
+        expect(view.lateDays).toBe(5);
+        expect(view.isHeldUp).toBe(false);
+      }
+    });
+
+    it('reports an on-time task with projected dates equal to the planned dates', () => {
+      insertScheduled('ontime', {
+        startDate: '2026-03-20',
+        endDate: '2026-03-23',
+        durationDays: 3,
+      });
+      const detail = workItemService.getWorkItemDetail(db, 'ontime');
+      expect(detail.projectedStartDate).toBe(detail.startDate);
+      expect(detail.projectedEndDate).toBe(detail.endDate);
+      expect(detail.isLate).toBe(false);
+      expect(detail.lateDays).toBeNull();
+      expect(detail.isHeldUp).toBe(false);
+    });
+
+    it('reports an undated task with null planned dates, a forecast, and no flags', () => {
+      insertScheduled('undated', { durationDays: 2 });
+      const detail = workItemService.getWorkItemDetail(db, 'undated');
+      expect(detail.startDate).toBeNull();
+      expect(detail.endDate).toBeNull();
+      expect(detail.projectedStartDate).toBe('2026-03-10');
+      expect(detail.projectedEndDate).toBe('2026-03-12');
+      expect(detail.isLate).toBe(false);
+      expect(detail.isHeldUp).toBe(false);
+    });
+
+    it('carries the projection on predecessor and successor summaries inside the detail', () => {
+      insertScheduled('a', { startDate: '2026-03-05', endDate: '2026-03-08', durationDays: 3 });
+      insertScheduled('b', { startDate: '2026-03-08', endDate: '2026-03-12', durationDays: 4 });
+      db.insert(schema.workItemDependencies)
+        .values({
+          predecessorId: 'a',
+          successorId: 'b',
+          dependencyType: 'finish_to_start',
+          leadLagDays: 0,
+        })
+        .run();
+
+      const detailOfB = workItemService.getWorkItemDetail(db, 'b');
+      expect(detailOfB.isHeldUp).toBe(true);
+      expect(detailOfB.isLate).toBe(false);
+      const pred = detailOfB.dependencies.predecessors[0]!.workItem;
+      expect(pred.id).toBe('a');
+      expect(pred.isLate).toBe(true);
+      expect(pred.lateDays).toBe(5);
+
+      const succ = workItemService.getWorkItemDetail(db, 'a').dependencies.successors[0]!.workItem;
+      expect(succ.id).toBe('b');
+      expect(succ.isHeldUp).toBe(true);
+      expect(succ.projectedStartDate).toBe('2026-03-13');
+    });
+
+    it('returns the detail computed after the reschedule when the duration changes', () => {
+      insertScheduled('late', { startDate: '2026-03-05', endDate: '2026-03-08', durationDays: 3 });
+
+      const updated = workItemService.updateWorkItem(db, 'late', { durationDays: 6 });
+
+      expect(updated.startDate).toBe('2026-03-05');
+      expect(updated.endDate).toBe('2026-03-11');
+      expect(updated.projectedStartDate).toBe('2026-03-10');
+      expect(updated.projectedEndDate).toBe('2026-03-16');
+      expect(updated.isLate).toBe(true);
+    });
+
+    it('returns the projection on a freshly created work item', () => {
+      const userId = createTestUser('proj@example.com', 'Proj');
+      const created = workItemService.createWorkItem(db, userId, {
+        title: 'Created late',
+        startDate: '2026-03-07',
+        durationDays: 2,
+      });
+      expect(created.isLate).toBe(true);
+      expect(created.lateDays).toBe(3);
+      expect(created.projectedStartDate).toBe('2026-03-10');
+    });
+  });
+
+  describe('listWorkItems() — shown-date sort and filter (contract 4, #2199)', () => {
+    // today = 2026-03-10. Shown dates (actual ?? forecast):
+    //   onTime   in progress, actual start 03-07 -> 03-07 .. 03-12
+    //   late     not started, planned 03-05 .. 03-08 -> forecast 03-10 .. 03-13
+    //   undated  no dates -> forecast starts today, 03-10 .. 03-10
+    //   done     completed without dates -> no shown date (null)
+    function insertListed(
+      id: string,
+      createdAt: string,
+      o: Partial<typeof schema.workItems.$inferInsert>,
+    ) {
+      db.insert(schema.workItems)
+        .values({
+          id,
+          title: `Item ${id}`,
+          status: 'not_started',
+          createdAt,
+          updatedAt: createdAt,
+          ...o,
+        })
+        .run();
+    }
+
+    beforeEach(() => {
+      jest.useFakeTimers({ now: new Date('2026-03-10T12:00:00.000Z') });
+      insertListed('onTime', '2026-03-01T00:00:00.000Z', {
+        title: 'Charlie',
+        status: 'in_progress',
+        startDate: '2026-03-07',
+        endDate: '2026-03-12',
+        actualStartDate: '2026-03-07',
+        durationDays: 5,
+      });
+      insertListed('late', '2026-03-02T00:00:00.000Z', {
+        title: 'Alpha',
+        startDate: '2026-03-05',
+        endDate: '2026-03-08',
+        durationDays: 3,
+      });
+      insertListed('undated', '2026-03-03T00:00:00.000Z', { title: 'Bravo' });
+      insertListed('done', '2026-03-04T00:00:00.000Z', { title: 'Delta', status: 'completed' });
+    });
+
+    afterEach(() => {
+      jest.useRealTimers();
+    });
+
+    const ids = (r: { items: Array<{ id: string }> }) => r.items.map((i) => i.id);
+
+    it('sorts ascending by the shown start, not the planned start, with null dates last', () => {
+      const result = workItemService.listWorkItems(db, { sortBy: 'start_date', sortOrder: 'asc' });
+      // Planned order would put "late" (03-05) first.
+      expect(ids(result)).toEqual(['onTime', 'late', 'undated', 'done']);
+    });
+
+    it('keeps rows without a shown date last when sorting descending', () => {
+      const result = workItemService.listWorkItems(db, { sortBy: 'start_date', sortOrder: 'desc' });
+      // late and undated tie on 03-10: createdAt ascending decides, in both directions.
+      expect(ids(result)).toEqual(['late', 'undated', 'onTime', 'done']);
+    });
+
+    it('sorts by the shown end', () => {
+      const asc = workItemService.listWorkItems(db, { sortBy: 'end_date', sortOrder: 'asc' });
+      expect(ids(asc)).toEqual(['undated', 'onTime', 'late', 'done']);
+      const desc = workItemService.listWorkItems(db, { sortBy: 'end_date', sortOrder: 'desc' });
+      expect(ids(desc)).toEqual(['late', 'onTime', 'undated', 'done']);
+    });
+
+    it('breaks a createdAt tie by id, so the order is total', () => {
+      insertListed('tie-b', '2026-03-03T00:00:00.000Z', { title: 'Zulu' });
+      insertListed('tie-a', '2026-03-03T00:00:00.000Z', { title: 'Zulu 2' });
+      const result = workItemService.listWorkItems(db, { sortBy: 'start_date', sortOrder: 'asc' });
+      const order = ids(result);
+      // undated, tie-a, tie-b all start today (03-10) and share createdAt: id decides
+      expect(order.slice(2, 5)).toEqual(['tie-a', 'tie-b', 'undated']);
+    });
+
+    it('pages through a date sort without repeating or skipping a row', () => {
+      const seen: string[] = [];
+      for (let page = 1; page <= 4; page++) {
+        const r = workItemService.listWorkItems(db, {
+          sortBy: 'start_date',
+          sortOrder: 'asc',
+          page,
+          pageSize: 1,
+        });
+        expect(r.pagination.totalItems).toBe(4);
+        expect(r.pagination.totalPages).toBe(4);
+        seen.push(...ids(r));
+      }
+      expect(seen).toEqual(['onTime', 'late', 'undated', 'done']);
+      expect(
+        workItemService.listWorkItems(db, { sortBy: 'start_date', page: 5, pageSize: 1 }).items,
+      ).toEqual([]);
+    });
+
+    it('filters startDateFrom on the shown start: includes the late task, excludes the earlier one', () => {
+      const result = workItemService.listWorkItems(db, { startDateFrom: '2026-03-09' });
+      expect(ids(result).sort()).toEqual(['late', 'undated']);
+      expect(result.pagination.totalItems).toBe(2);
+      expect(result.pagination.totalPages).toBe(1);
+    });
+
+    it('filters startDateTo on the shown start and excludes rows without one', () => {
+      const result = workItemService.listWorkItems(db, { startDateTo: '2026-03-08' });
+      expect(ids(result)).toEqual(['onTime']);
+    });
+
+    it('filters endDateFrom/endDateTo on the shown end', () => {
+      expect(ids(workItemService.listWorkItems(db, { endDateTo: '2026-03-12' })).sort()).toEqual([
+        'onTime',
+        'undated',
+      ]);
+      expect(ids(workItemService.listWorkItems(db, { endDateFrom: '2026-03-13' }))).toEqual([
+        'late',
+      ]);
+    });
+
+    it('combines the date filters with the other filters and reports the filtered total', () => {
+      const result = workItemService.listWorkItems(db, {
+        startDateFrom: '2026-03-09',
+        status: 'not_started',
+        q: 'Alpha',
+      });
+      expect(ids(result)).toEqual(['late']);
+      expect(result.pagination.totalItems).toBe(1);
+    });
+
+    it('applies both bounds of a range inclusively', () => {
+      const result = workItemService.listWorkItems(db, {
+        startDateFrom: '2026-03-07',
+        startDateTo: '2026-03-10',
+      });
+      expect(ids(result).sort()).toEqual(['late', 'onTime', 'undated']);
+    });
+
+    it('uses the in-memory path for a non-date sort when a date filter is active', () => {
+      const asc = workItemService.listWorkItems(db, {
+        startDateFrom: '2026-03-01',
+        sortBy: 'title',
+        sortOrder: 'asc',
+      });
+      expect(ids(asc)).toEqual(['late', 'undated', 'onTime']);
+      expect(
+        ids(
+          workItemService.listWorkItems(db, {
+            startDateFrom: '2026-03-01',
+            sortBy: 'status',
+            sortOrder: 'asc',
+          }),
+        ),
+      ).toEqual(['onTime', 'late', 'undated']);
+      expect(
+        ids(
+          workItemService.listWorkItems(db, {
+            startDateFrom: '2026-03-01',
+            sortBy: 'updated_at',
+            sortOrder: 'desc',
+          }),
+        ),
+      ).toEqual(['undated', 'late', 'onTime']);
+      expect(
+        ids(
+          workItemService.listWorkItems(db, {
+            startDateFrom: '2026-03-01',
+            sortBy: 'created_at',
+            sortOrder: 'asc',
+          }),
+        ),
+      ).toEqual(['onTime', 'late', 'undated']);
+    });
+
+    it('leaves the SQL path untouched for sortBy=title without a date filter', () => {
+      const result = workItemService.listWorkItems(db, { sortBy: 'title', sortOrder: 'asc' });
+      expect(ids(result)).toEqual(['late', 'undated', 'onTime', 'done']);
+      expect(result.pagination.totalItems).toBe(4);
+    });
+
+    it('returns the filter meta and projection fields on the in-memory path', () => {
+      const result = workItemService.listWorkItems(db, { sortBy: 'start_date' });
+      expect(result.filterMeta.budgetLines).toEqual({ min: 0, max: 0 });
+      const late = result.items.find((i) => i.id === 'late')!;
+      expect(late.isLate).toBe(true);
+      expect(late.projectedStartDate).toBe('2026-03-10');
+    });
+  });
+
+  describe('updateWorkItem() system event (#2223)', () => {
+    function events() {
+      return db.select().from(schema.diaryEntries).all();
+    }
+
+    it('writes a v1 event with the title and the acting user for a status change', () => {
+      const userId = createTestUser('actor@example.com', 'Actor');
+      const workItem = workItemService.createWorkItem(db, userId, { title: 'Task A' });
+
+      workItemService.updateWorkItem(
+        db,
+        workItem.id,
+        { status: 'in_progress' },
+        { userId, undoable: true },
+      );
+
+      const [event] = events();
+      expect(events()).toHaveLength(1);
+      expect(event!.entryType).toBe('work_item_status');
+      expect(event!.createdBy).toBe(userId);
+      expect(event!.title).toBeNull();
+      expect(event!.body).toBe('');
+      expect(JSON.parse(event!.metadata!)).toEqual({
+        v: 1,
+        event: 'status_changed',
+        from: 'not_started',
+        to: 'in_progress',
+        subjectLabel: 'Task A',
+      });
+    });
+
+    it('writes no creator without a context, and nothing when the status is unchanged', () => {
+      const userId = createTestUser('actor2@example.com', 'Actor');
+      const workItem = workItemService.createWorkItem(db, userId, { title: 'Task A' });
+
+      workItemService.updateWorkItem(db, workItem.id, { title: 'Task A2' });
+      expect(events()).toHaveLength(0);
+
+      workItemService.updateWorkItem(db, workItem.id, { status: 'completed' });
+      expect(events()).toHaveLength(1);
+      expect(events()[0]!.createdBy).toBeNull();
     });
   });
 });

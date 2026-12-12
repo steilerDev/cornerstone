@@ -14,27 +14,27 @@ const sidebars = {
         'getting-started/configuration',
       ],
     },
+    'guides/keyboard-shortcuts',
     {
       type: 'category',
-      label: 'Work Items',
+      label: 'Tasks',
       link: { type: 'doc', id: 'guides/work-items/index' },
       items: [
         'guides/work-items/creating-work-items',
         'guides/work-items/areas-and-trades',
         'guides/work-items/notes-and-subtasks',
         'guides/work-items/dependencies',
-        'guides/work-items/keyboard-shortcuts',
       ],
     },
     {
       type: 'category',
       label: 'Users & Authentication',
       link: { type: 'doc', id: 'guides/users/index' },
-      items: ['guides/users/oidc-setup', 'guides/users/admin-panel'],
+      items: ['guides/users/oidc-setup', 'guides/users/admin-panel', 'guides/users/api-tokens'],
     },
     {
       type: 'category',
-      label: 'Budget',
+      label: 'Money',
       link: { type: 'doc', id: 'guides/budget/index' },
       items: [
         'guides/budget/categories',
@@ -50,7 +50,7 @@ const sidebars = {
     },
     {
       type: 'category',
-      label: 'Timeline',
+      label: 'Schedule',
       link: { type: 'doc', id: 'guides/timeline/index' },
       items: [
         'guides/timeline/gantt-chart',
@@ -70,7 +70,7 @@ const sidebars = {
     },
     {
       type: 'category',
-      label: 'Household Items',
+      label: 'Purchases',
       link: { type: 'doc', id: 'guides/household-items/index' },
       items: [
         'guides/household-items/creating-editing-items',
@@ -81,7 +81,7 @@ const sidebars = {
     },
     {
       type: 'category',
-      label: 'Diary',
+      label: 'Site diary',
       link: { type: 'doc', id: 'guides/diary/index' },
       items: [
         'guides/diary/manual-entries',
@@ -103,7 +103,13 @@ const sidebars = {
       link: { type: 'doc', id: 'guides/feeds/index' },
       items: ['guides/feeds/subscribing'],
     },
-    'guides/dashboard/index',
+    {
+      type: 'category',
+      label: 'Home',
+      link: { type: 'doc', id: 'guides/home/index' },
+      items: ['guides/home/what-moved-where'],
+    },
+    'guides/glossary',
     'guides/backup/index',
     'guides/appearance/dark-mode',
   ],

@@ -7,7 +7,7 @@ import { fileURLToPath } from 'url';
 import enCommon from './en/common.json';
 import enErrors from './en/errors.json';
 import enAuth from './en/auth.json';
-import enDashboard from './en/dashboard.json';
+import enHome from './en/home.json';
 import enWorkItems from './en/workItems.json';
 import enHouseholdItems from './en/householdItems.json';
 import enBudget from './en/budget.json';
@@ -16,6 +16,7 @@ import enDiary from './en/diary.json';
 import enDocuments from './en/documents.json';
 import enSettings from './en/settings.json';
 import enAreas from './en/areas.json';
+import enHistory from './en/history.json';
 import enPhotoViewer from './en/photoViewer.json';
 import enPhotoAnnotator from './en/photoAnnotator.json';
 import enPhotos from './en/photos.json';
@@ -24,7 +25,7 @@ import enPhotos from './en/photos.json';
 import deCommon from './de/common.json';
 import deErrors from './de/errors.json';
 import deAuth from './de/auth.json';
-import deDashboard from './de/dashboard.json';
+import deHome from './de/home.json';
 import deWorkItems from './de/workItems.json';
 import deHouseholdItems from './de/householdItems.json';
 import deBudget from './de/budget.json';
@@ -33,9 +34,12 @@ import deDiary from './de/diary.json';
 import deDocuments from './de/documents.json';
 import deSettings from './de/settings.json';
 import deAreas from './de/areas.json';
+import deHistory from './de/history.json';
 import dePhotoViewer from './de/photoViewer.json';
 import dePhotoAnnotator from './de/photoAnnotator.json';
 import dePhotos from './de/photos.json';
+import enCostLines from './en/costLines.json';
+import deCostLines from './de/costLines.json';
 
 // ─── Namespace registry ─────────────────────────────────────────────────────
 //
@@ -48,7 +52,7 @@ const NAMESPACES: { name: string; en: Record<string, unknown>; de: Record<string
   { name: 'common', en: enCommon, de: deCommon },
   { name: 'errors', en: enErrors, de: deErrors },
   { name: 'auth', en: enAuth, de: deAuth },
-  { name: 'dashboard', en: enDashboard, de: deDashboard },
+  { name: 'home', en: enHome, de: deHome },
   { name: 'workItems', en: enWorkItems, de: deWorkItems },
   { name: 'householdItems', en: enHouseholdItems, de: deHouseholdItems },
   { name: 'budget', en: enBudget, de: deBudget },
@@ -57,9 +61,11 @@ const NAMESPACES: { name: string; en: Record<string, unknown>; de: Record<string
   { name: 'documents', en: enDocuments, de: deDocuments },
   { name: 'settings', en: enSettings, de: deSettings },
   { name: 'areas', en: enAreas, de: deAreas },
+  { name: 'history', en: enHistory, de: deHistory },
   { name: 'photoViewer', en: enPhotoViewer, de: dePhotoViewer },
   { name: 'photoAnnotator', en: enPhotoAnnotator, de: dePhotoAnnotator },
   { name: 'photos', en: enPhotos, de: dePhotos },
+  { name: 'costLines', en: enCostLines, de: deCostLines },
 ];
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
@@ -314,21 +320,231 @@ describe('#1959 inline PDF label typography', () => {
   }
 });
 
-describe('#2127 refund net-rule error keys', () => {
-  const keys = ['refundReductionExceedsTotal', 'refundDeleteExceedsTotal'] as const;
-  const bundles = { en: enBudget, de: deBudget } as Record<string, unknown>;
+describe('#2188 deposits-exceed-invoice copy', () => {
+  type DepositsBundle = {
+    invoiceDetail: {
+      deposits: { errors: Record<string, string>; form: Record<string, string> };
+      messages: Record<string, string>;
+    };
+    convertPage: Record<string, unknown>;
+  };
+  const bundles = { en: enBudget, de: deBudget } as unknown as Record<string, DepositsBundle>;
 
   for (const [locale, bundle] of Object.entries(bundles)) {
-    for (const key of keys) {
-      it(`${locale}: budget invoiceDetail.deposits.errors.${key} exists and keeps {{minimumRefundAmount}}`, () => {
-        const errors = (
-          bundle as {
-            invoiceDetail: { deposits: { errors: Record<string, string> } };
-          }
-        ).invoiceDetail.deposits.errors;
-        expect(typeof errors[key]).toBe('string');
-        expect(errors[key]).toContain('{{minimumRefundAmount}}');
-      });
-    }
+    it(`${locale}: removed net-deposit error keys are gone`, () => {
+      const { deposits, messages } = bundle.invoiceDetail;
+      expect(deposits.errors).not.toHaveProperty('exceedsTotal');
+      expect(deposits.errors).not.toHaveProperty('refundReductionExceedsTotal');
+      expect(deposits.errors).not.toHaveProperty('refundDeleteExceedsTotal');
+      expect(bundle.invoiceDetail).not.toHaveProperty('convertModal');
+      expect(messages).not.toHaveProperty('amountBelowNetDeposits');
+    });
+
+    it(`${locale}: deposits.form.exceedsInvoiceWarning exists and keeps {{amount}}`, () => {
+      const value = bundle.invoiceDetail.deposits.form.exceedsInvoiceWarning;
+      expect(typeof value).toBe('string');
+      expect(value).toContain('{{amount}}');
+    });
+
+    it(`${locale}: refundExceedsTotal keeps {{availableHeadroom}}`, () => {
+      expect(bundle.invoiceDetail.deposits.errors.refundExceedsTotal).toContain(
+        '{{availableHeadroom}}',
+      );
+    });
+
+    it(`${locale}: the Convert page keeps its placeholders (refund copy, remainder, mismatch, history)`, () => {
+      const page = bundle.convertPage as {
+        refund: Record<string, string>;
+        lines: { remainder: Record<string, string>; keepAria: string; proposedAria: string };
+        document: Record<string, string>;
+        details: Record<string, string>;
+        actions: Record<string, string>;
+        history: Record<string, string>;
+      };
+      expect(page.refund.heading).toContain('{{amount}}');
+      expect(page.refund.message).toContain('{{amount}}');
+      expect(page.refund.recorded).toContain('{{amount}}');
+      expect(page.lines.remainder.notYetSplit).toContain('{{amount}}');
+      expect(page.lines.remainder.over).toContain('{{amount}}');
+      expect(page.lines.keepAria).toContain('{{name}}');
+      expect(page.lines.proposedAria).toContain('{{name}}');
+      expect(page.document.mismatch).toContain('{{extracted}}');
+      expect(page.document.mismatch).toContain('{{offered}}');
+      expect(page.details.more).toContain('{{amount}}');
+      expect(page.details.more).toContain('{{percent}}');
+      expect(page.details.less).toContain('{{amount}}');
+      expect(page.details.less).toContain('{{percent}}');
+      expect(page.actions.status).toContain('{{final}}');
+      expect(page.actions.status).toContain('{{payment}}');
+      expect(page.history.converted).toContain('{{amount}}');
+      expect(page.history.converted).toContain('{{date}}');
+    });
   }
+});
+
+describe('#2196 visual-defects keys', () => {
+  const bundles = {
+    en: {
+      diary: enDiary,
+      budget: enBudget,
+      workItems: enWorkItems,
+      home: enHome,
+      costLines: enCostLines,
+    },
+    de: {
+      diary: deDiary,
+      budget: deBudget,
+      workItems: deWorkItems,
+      home: deHome,
+      costLines: deCostLines,
+    },
+  } as unknown as Record<
+    string,
+    {
+      diary: { metadata: Record<string, string> };
+      budget: { invoiceGroup: Record<string, string> };
+      workItems: { detail: { householdItems: Record<string, unknown> } };
+      home: { attention: Record<string, string> };
+      costLines: { table: Record<string, string> };
+    }
+  >;
+
+  for (const [locale, b] of Object.entries(bundles)) {
+    it(`${locale}: diary metadata has both worker-count plural forms`, () => {
+      expect(b.diary.metadata.workerCount_one).toContain('{{count}}');
+      expect(b.diary.metadata.workerCount_other).toContain('{{count}}');
+    });
+
+    it(`${locale}: the retired outcome/severity aria-label templates are gone (#2225)`, () => {
+      expect(b.diary.metadata).not.toHaveProperty('outcomeAriaLabel');
+      expect(b.diary.metadata).not.toHaveProperty('severityAriaLabel');
+    });
+
+    it(`${locale}: the retired diary metadata.workers key is gone`, () => {
+      expect(b.diary.metadata).not.toHaveProperty('workers');
+    });
+
+    // The cost-line table's earlier-estimate text had a hard-coded English label (formerly budget
+    // invoiceGroup.planned). CostLineTable shows it as table.estimateWas.
+    it(`${locale}: the cost-line table's earlier-estimate text is translated (costLines table.estimateWas)`, () => {
+      expect(b.costLines.table.estimateWas).toMatch(/\S/);
+      expect(b.costLines.table.estimateWas).toContain('{{amount}}');
+      expect(b.budget).not.toHaveProperty('invoiceGroup');
+    });
+
+    it(`${locale}: home attention.empty exists`, () => {
+      expect(b.home.attention.empty).toMatch(/\S/);
+    });
+
+    it(`${locale}: the retired workItems detail.* block is gone (replaced by taskPage.*, #2248)`, () => {
+      expect(b.workItems).not.toHaveProperty('detail');
+      expect(b.workItems).toHaveProperty('taskPage');
+    });
+  }
+});
+
+describe('#2206 top bar and user menu keys', () => {
+  type Bundle = {
+    topBar: Record<string, string>;
+    userMenu: Record<string, string>;
+    keyboardShortcuts: Record<string, string>;
+    button: Record<string, string>;
+    aria: Record<string, string>;
+    navigation: Record<string, string>;
+    theme: Record<string, string>;
+  };
+  const bundles = { en: enCommon, de: deCommon } as unknown as Record<string, Bundle>;
+
+  const TOP_BAR_KEYS = [
+    'search',
+    'searchShortcutApple',
+    'searchShortcutOther',
+    'new',
+    'attention',
+    // #2231: the live bell
+    'attentionCount_one',
+    'attentionCount_other',
+    'attentionOpenHome',
+    'attentionLoadFailed',
+    'attentionRetry',
+    'accountMenu',
+  ];
+  const USER_MENU_KEYS = [
+    'account',
+    'theme',
+    'language',
+    'shortcuts',
+    'help',
+    'about',
+    'version',
+    'github',
+    'logOut',
+    'loggingOut',
+    'opensInNewTab',
+  ];
+
+  for (const [locale, b] of Object.entries(bundles)) {
+    it(`${locale}: topBar has exactly the specified keys, all non-empty`, () => {
+      expect(Object.keys(b.topBar).sort()).toEqual([...TOP_BAR_KEYS].sort());
+      for (const key of TOP_BAR_KEYS) expect(b.topBar[key]).toMatch(/\S/);
+    });
+
+    it(`${locale}: userMenu has exactly the specified keys, all non-empty`, () => {
+      expect(Object.keys(b.userMenu).sort()).toEqual([...USER_MENU_KEYS].sort());
+      for (const key of USER_MENU_KEYS) expect(b.userMenu[key]).toMatch(/\S/);
+    });
+
+    it(`${locale}: placeholders survive translation`, () => {
+      expect(b.topBar.accountMenu).toContain('{{name}}');
+      expect(b.userMenu.version).toContain('{{version}}');
+    });
+
+    it(`${locale}: keyboardShortcuts.noPageShortcuts exists`, () => {
+      expect(b.keyboardShortcuts.noPageShortcuts).toMatch(/\S/);
+    });
+
+    it(`${locale}: the retired button.logout key is gone, userMenu.logOut replaces it`, () => {
+      expect(b.button).not.toHaveProperty('logout');
+      expect(b.userMenu.logOut).toMatch(/\S/);
+    });
+
+    it(`${locale}: the theme keys the user menu and the More sheet share stay`, () => {
+      for (const key of ['light', 'dark', 'system']) {
+        expect(b.theme[key]).toMatch(/\S/);
+      }
+    });
+
+    it(`${locale}: the retired sidebar toggle and drawer keys are gone (#2207)`, () => {
+      expect(b.theme).not.toHaveProperty('switchTo');
+      expect(b.theme).not.toHaveProperty('current');
+      expect(b.aria).not.toHaveProperty('openMenu');
+      expect(b.aria).not.toHaveProperty('closeMenu');
+    });
+
+    it(`${locale}: the More sheet and Home attention keys exist, with the count placeholder`, () => {
+      expect(b.navigation.more).toMatch(/\S/);
+      expect(b.navigation.homeAttention_one).toContain('{{count}}');
+      expect(b.navigation.homeAttention_other).toContain('{{count}}');
+      expect(b.navigation.homeAttention_one).not.toBe(b.navigation.homeAttention_other);
+    });
+  }
+
+  it('renders the German keyboard hint as Strg K and keeps the Apple hint', () => {
+    expect(bundles.de?.topBar.searchShortcutOther).toBe('Strg K');
+    expect(bundles.de?.topBar.searchShortcutApple).toBe('⌘K');
+    expect(bundles.en?.topBar.searchShortcutOther).toBe('Ctrl K');
+    expect(bundles.en?.topBar.searchShortcutApple).toBe('⌘K');
+  });
+
+  it('uses the same word for the one log-out action in both menus per locale', () => {
+    expect(bundles.en?.userMenu.logOut).toBe('Log out');
+    expect(bundles.de?.userMenu.logOut).toBe('Abmelden');
+  });
+
+  it('uses the glossary words for Account, New and Needs attention in German', () => {
+    expect(bundles.de?.userMenu.account).toBe('Konto');
+    expect(bundles.de?.topBar.new).toBe('Neu');
+    expect(bundles.de?.topBar.attention).toBe('Braucht dich');
+    expect(bundles.de?.userMenu.about).toBe('Info');
+  });
 });

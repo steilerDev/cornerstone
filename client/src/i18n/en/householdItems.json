@@ -1,359 +1,212 @@
 {
-  "page": {
-    "title": "Project"
-  },
-  "newButton": "New Household Item",
-  "search": {
-    "placeholder": "Search household items...",
-    "ariaLabel": "Search household items"
-  },
-  "filters": {
-    "ariaLabel": "Household item filters",
-    "category": "Category:",
-    "area": "Area:",
-    "status": "Status:",
-    "room": "Room:",
-    "vendor": "Vendor:",
-    "sortBy": "Sort by:",
-    "allCategories": "All Categories",
-    "allAreas": "All Areas",
-    "allStatuses": "All Statuses",
-    "allVendors": "All Vendors",
-    "roomPlaceholder": "Filter by room...",
-    "roomAriaLabel": "Filter by room",
-    "toggleSort": "Toggle sort order"
-  },
-  "sort": {
-    "options": {
-      "name": "Name",
-      "category": "Category",
-      "status": "Status",
-      "room": "Room",
-      "order_date": "Order Date",
-      "target_delivery_date": "Target Delivery",
-      "created_at": "Created",
-      "updated_at": "Updated"
-    },
-    "asc": "↑ Asc",
-    "desc": "↓ Desc"
-  },
-  "status": {
-    "planned": "Planned",
-    "purchased": "Purchased",
-    "scheduled": "Scheduled",
-    "arrived": "Arrived"
-  },
-  "table": {
-    "sectionTitle": "Household Items",
-    "headers": {
-      "name": "Name",
-      "category": "Category",
+  "list": {
+    "newPurchase": "New purchase",
+    "titleHeader": "Purchase",
+    "statusHeader": "Status",
+    "search": "Search purchases",
+    "resultCount_one": "{{count}} purchase",
+    "resultCount_other": "{{count}} purchases",
+    "empty": "No purchases yet",
+    "emptyDescription": "Get started by adding your first purchase.",
+    "noMatch": "No purchases match.",
+    "loadFailed": "The purchases could not be loaded.",
+    "groupBy": {
       "status": "Status",
       "area": "Area",
-      "vendor": "Vendor",
-      "plannedCost": "Planned Cost",
-      "targetDelivery": "Target Delivery",
-      "actualDelivery": "Actual Delivery",
-      "actualCost": "Actual Cost",
-      "subsidyReduction": "Subsidy Reduction",
-      "netCost": "Net Cost",
-      "orderDate": "Order Date",
-      "budgetLines": "Budget Lines",
-      "actions": "Actions"
+      "company": "Company"
+    },
+    "group": {
+      "noArea": "No area",
+      "noCompany": "No company"
+    },
+    "sort": {
+      "name": "Name",
+      "status": "Status",
+      "category": "Category",
+      "delivery": "Delivery",
+      "targetDelivery": "Target delivery",
+      "deliveredOn": "Delivered on",
+      "orderDate": "Order date",
+      "expectedCost": "Expected cost",
+      "invoiced": "Invoiced"
+    },
+    "columns": {
+      "area": "Area",
+      "company": "Company",
+      "delivery": "Delivery",
+      "expectedCost": "Expected cost",
+      "invoiced": "Invoiced",
+      "category": "Category",
+      "orderDate": "Order date",
+      "grants": "Grants",
+      "afterGrants": "After grants",
+      "costLines": "Cost lines"
+    },
+    "row": {
+      "notSet": "Not set",
+      "target": "Target",
+      "delivered": "Delivered",
+      "open": "Open"
+    },
+    "filters": {
+      "category": "Category",
+      "anyCategory": "Any category",
+      "area": "Area",
+      "company": "Company",
+      "targetDelivery": "Target delivery",
+      "deliveredOn": "Delivered on",
+      "expectedCost": "Expected cost",
+      "invoiced": "Invoiced",
+      "grants": "Grants",
+      "afterGrants": "After grants",
+      "costLines": "Cost lines",
+      "from": "From",
+      "to": "To",
+      "min": "Min",
+      "max": "Max",
+      "optionsFailed": "The categories could not be loaded."
+    },
+    "footer": {
+      "label": "Totals",
+      "labelFiltered": "Totals (filtered)",
+      "expectedCost": "Expected cost",
+      "invoiced": "Invoiced",
+      "paid": "Paid"
     }
-  },
-  "results": {
-    "itemFound": "household item found",
-    "itemsFound": "household items found"
-  },
-  "card": {
-    "category": "Category:",
-    "status": "Status:",
-    "room": "Room:",
-    "vendor": "Vendor:",
-    "plannedCost": "Planned Cost:",
-    "targetDelivery": "Target Delivery:"
-  },
-  "empty": {
-    "noItems": "No household items yet",
-    "noItemsMessage": "Get started by creating your first household item to track.",
-    "noResults": "No household items match your filters",
-    "noResultsMessage": "Try adjusting your search or filter criteria.",
-    "createFirstItem": "Create First Item",
-    "clearAllFilters": "Clear All Filters"
-  },
-  "menu": {
-    "actions": "Actions for {{name}}",
-    "edit": "Edit",
-    "delete": "Delete"
-  },
-  "pagination": {
-    "showing": "Showing",
-    "to": "to",
-    "of": "of",
-    "items": "items",
-    "previous": "← Previous",
-    "next": "Next →"
-  },
-  "delete": {
-    "confirm": "Delete Household Item",
-    "message": "Are you sure you want to delete",
-    "warning": "This action cannot be undone.",
-    "cancel": "Cancel",
-    "delete": "Delete Item",
-    "deleting": "Deleting..."
-  },
-  "loading": "Loading household items...",
-  "error": "Failed to load household items. Please try again.",
-  "deleteError": "Failed to delete household item. Please try again.",
-  "keyboard": {
-    "newItem": "New household item",
-    "focusSearch": "Focus search",
-    "selectNext": "Select next item",
-    "selectPrevious": "Select previous item",
-    "openSelected": "Open selected item",
-    "showShortcuts": "Show keyboard shortcuts",
-    "closeDialog": "Close dialog or cancel"
   },
   "create": {
     "errors": {
       "loadFailed": "Failed to load form data. Please try again."
     },
-    "title": "New Household Item",
-    "backButton": "← Back to Household Items",
-    "loading": "Loading...",
-    "errorBanner": "Failed to load form data. Please try again.",
     "form": {
       "name": {
         "label": "Name",
-        "required": "*",
-        "placeholder": "Enter item name",
-        "error": "Name is required"
+        "placeholder": "Name of the purchase",
+        "error": "Enter a name."
       },
       "description": {
         "label": "Description",
-        "placeholder": "Describe the item"
+        "placeholder": "Describe the purchase"
       },
       "category": {
         "label": "Category",
-        "required": "*",
-        "placeholder": "— Select Category —",
-        "error": "Category is required"
+        "placeholder": "Choose a category",
+        "error": "Choose a category."
       },
       "status": {
-        "label": "Purchase Status"
+        "label": "Status"
       },
       "quantity": {
         "label": "Quantity",
-        "error": "Quantity must be at least 1"
+        "error": "Enter a whole number, 1 or more."
       },
       "vendor": {
-        "label": "Vendor",
-        "placeholder": "No vendor"
+        "label": "Company",
+        "placeholder": "No company"
+      },
+      "waitsFor": {
+        "label": "Waits for",
+        "hint": "Optional. Tasks or milestones that must finish first."
       },
       "url": {
-        "label": "URL",
+        "label": "Product link",
         "placeholder": "https://example.com"
       },
       "area": {
         "label": "Area"
-      },
-      "room": {
-        "label": "Room",
-        "placeholder": "e.g., Kitchen, Bedroom"
       },
       "orderDate": {
-        "label": "Order Date"
+        "label": "Ordered on"
       },
       "earliestDelivery": {
-        "label": "Earliest Delivery"
+        "label": "Earliest delivery"
       },
       "latestDelivery": {
-        "label": "Latest Delivery"
+        "label": "Latest delivery"
       },
       "actualDelivery": {
-        "label": "Actual Delivery"
+        "label": "Delivered on"
       },
       "deliveryWindow": {
-        "error": "Earliest delivery date must be before or equal to latest delivery date"
+        "error": "Latest delivery can't be before earliest delivery."
       },
       "deliveryDates": {
-        "error": "Actual delivery date must be after or equal to order date"
-      },
-      "tags": {
-        "label": "Tags"
+        "error": "The delivery date can't be before the order date."
       }
-    },
-    "cancel": "Cancel",
-    "submit": "Create Item",
-    "submitting": "Creating...",
-    "success": "Household item created successfully"
+    }
   },
-  "edit": {
-    "errors": {
-      "loadFailed": "Failed to load form data. Please try again."
+  "purchasePage": {
+    "typeLabel": "Purchase",
+    "loading": "Loading the purchase…",
+    "deleted": "Purchase deleted.",
+    "deleteError": "Couldn't delete the purchase.",
+    "strip": {
+      "delivery": "Delivery",
+      "where": "Where",
+      "company": "Company",
+      "cost": "Expected cost",
+      "invoiced": "Invoiced",
+      "waitsFor": "Waits for",
+      "delivered": "Delivered {{date}}",
+      "target": "Target {{date}}",
+      "window": "Window {{start}} – {{end}}",
+      "noneYet": "None yet",
+      "nothing": "Nothing",
+      "more": "+{{count}}",
+      "grantsMore_one": "{{name}} and {{count}} more",
+      "grantsMore_other": "{{name}} and {{count}} more"
     },
-    "title": "Edit Household Item",
-    "backButton": "← Back to Item",
-    "loading": "Loading...",
-    "errorBanner": "Failed to load form data. Please try again.",
-    "notFound": "Household Item Not Found",
-    "notFoundMessage": "The household item you are looking for does not exist.",
-    "form": {
-      "name": {
-        "label": "Name",
-        "required": "*",
-        "placeholder": "Enter item name",
-        "error": "Name is required"
-      },
-      "description": {
-        "label": "Description",
-        "placeholder": "Describe the item"
-      },
-      "category": {
-        "label": "Category",
-        "required": "*",
-        "placeholder": "— Select Category —",
-        "error": "Category is required"
-      },
-      "quantity": {
-        "label": "Quantity",
-        "error": "Quantity must be at least 1"
-      },
-      "vendor": {
-        "label": "Vendor",
-        "placeholder": "No vendor"
-      },
-      "url": {
-        "label": "URL",
-        "placeholder": "https://example.com"
-      },
-      "area": {
-        "label": "Area"
-      },
-      "room": {
-        "label": "Room",
-        "placeholder": "e.g., Kitchen, Bedroom"
-      },
-      "tags": {
-        "label": "Tags"
-      }
+    "overview": {
+      "details": "Details",
+      "nothingYet": "Nothing added yet",
+      "opensInNewTab": "(opens in a new tab)",
+      "saveError": "Couldn't save the purchase."
     },
-    "cancel": "Cancel",
-    "submit": "Save Changes",
-    "submitting": "Saving...",
-    "success": "Household item updated successfully"
-  },
-  "picker": {
-    "placeholder": "Search household items...",
-    "emptyHint": "Type to search household items",
-    "noResults": "No matching household items found",
-    "loadError": "Failed to load household items",
-    "searchError": "Failed to search household items"
-  },
-  "detail": {
-    "loading": "Loading household item...",
-    "error": "Error",
-    "notFound": "Item Not Found",
-    "notFoundMessage": "The household item you're looking for doesn't exist or has been removed.",
-    "backToHouseholdItems": "Back to Household Items",
-    "retry": "Retry",
-    "backToSchedule": "← Back to Schedule",
-    "toHouseholdItems": "To Household Items",
-    "backButton": "← Back to Household Items",
-    "toSchedule": "To Schedule",
-    "edit": "Edit",
-    "details": {
-      "title": "Details",
-      "description": "Description",
-      "vendor": "Vendor",
-      "productUrl": "Product URL",
-      "room": "Room",
-      "quantity": "Quantity",
-      "tags": "Tags",
-      "noTags": "No tags"
+    "timing": {
+      "delivery": "Delivery",
+      "targetDelivery": "Target delivery",
+      "saveError": "Couldn't save the dates.",
+      "lateLatest": "The latest delivery date ({{date}}) has passed and nothing has arrived.",
+      "lateTarget": "The target delivery date ({{date}}) has passed and nothing has arrived.",
+      "lateGeneric": "Late: the delivery is now expected after its planned window.",
+      "waitsFor": "Waits for",
+      "depError": "Couldn't add these dependencies: {{titles}}",
+      "waitsForEmpty": "This purchase doesn't wait for a task or milestone.",
+      "add": "Add",
+      "addError": "Couldn't add it. Try again.",
+      "kindTask": "Task",
+      "kindMilestone": "Milestone",
+      "rowFacts": "{{kind}} · {{date}}"
     },
-    "area": {
-      "title": "Area",
-      "label": "Area",
-      "updated": "Area updated successfully",
-      "updateFailed": "Failed to update area. Please try again."
+    "cost": {
+      "grants": "Grants",
+      "grantsEmpty": "No grant covers this purchase.",
+      "add": "Add",
+      "loadError": "Couldn't load the list.",
+      "linkError": "Couldn't add it. Try again."
     },
-    "datesDelivery": {
-      "title": "Dates & Delivery",
-      "purchaseStatus": "Purchase Status",
-      "actualDate": "Actual Date",
-      "targetDate": "Target Date",
-      "orderDate": "Order Date",
-      "actualDelivery": "Actual Delivery",
-      "earliestDelivery": "Earliest Delivery",
-      "latestDelivery": "Latest Delivery",
-      "clearOrderDate": "Clear order date",
-      "clearActualDelivery": "Clear actual delivery date",
-      "clearEarliestDelivery": "Clear earliest delivery date",
-      "clearLatestDelivery": "Clear latest delivery date",
-      "failedUpdateOrderDate": "Failed to update order date",
-      "failedUpdateActualDelivery": "Failed to update actual delivery date",
-      "failedUpdateEarliestDelivery": "Failed to update earliest delivery date",
-      "failedUpdateLatestDelivery": "Failed to update latest delivery date"
+    "diary": {
+      "title": "Site diary",
+      "log": "Log for this purchase",
+      "forCompany": "Entries for {{company}}",
+      "forPurchase": "Entries for this purchase",
+      "otherEntries": "Other entries",
+      "fromPhotoTags": "from photo tags and dates",
+      "empty": "No entries for this purchase yet.",
+      "loadError": "Couldn't load the entries.",
+      "showAll": "Show all in the Site diary",
+      "srCount_one": "{{count}} entry",
+      "srCount_other": "{{count}} entries"
     },
-    "dependencies": {
-      "title": "Dependencies",
-      "noDependencies": "No dependencies yet. Add a dependency to schedule this item.",
-      "workItem": "Work Item",
-      "milestone": "Milestone",
-      "removeDependency": "Remove dependency on",
-      "confirm": "Confirm",
-      "cancel": "Cancel",
-      "search": "Search work items or milestones to add...",
-      "noMatches": "No items match your search",
-      "failedAdd": "Failed to add dependency",
-      "failedRemove": "Failed to remove dependency",
-      "addedSuccess": "Dependency added successfully",
-      "removedSuccess": "Dependency removed"
+    "history": {
+      "title": "History",
+      "created": "Created by {{name}} on {{date}}",
+      "createdUnknown": "Created on {{date}}",
+      "updated": "Last updated {{date}}"
     },
-    "metadata": {
-      "createdBy": "Created by",
-      "createdAt": "Created at",
-      "updatedAt": "Updated at"
-    },
-    "delete": {
-      "confirm": "Delete Household Item",
-      "message": "Are you sure you want to delete",
-      "warning": "This action cannot be undone.",
-      "cancel": "Cancel",
-      "delete": "Delete Item",
-      "deleting": "Deleting...",
-      "deleted": "Household item deleted successfully"
-    },
-    "status": {
-      "planned": "Planned",
-      "purchased": "Purchased",
-      "scheduled": "Scheduled",
-      "arrived": "Arrived",
-      "late": "Late",
-      "updated": "Status updated",
-      "updateFailed": "Failed to update status. Please try again."
-    },
-    "budget": {
-      "title": "Budget",
-      "emptyState": "No budget lines yet. Add the first line to start tracking costs.",
-      "addLineButton": "+ Add Line",
-      "linkInvoiceButton": "Link to Invoice",
-      "confidenceLabel": "Confidence:",
-      "plannedAmountLabel": "Planned Amount",
-      "actualCostLabel": "Actual Cost",
-      "paybackLabel": "Payback"
-    },
-    "errors": {
-      "itemNotFound": "Item not found",
-      "loadFailed": "Failed to load household item. Please try again.",
-      "deleteFailed": "Failed to delete household item. Please try again.",
-      "alreadyLinkedSubsidy": "This subsidy program is already linked",
-      "linkSubsidy": "Failed to link subsidy program",
-      "unlinkSubsidy": "Failed to unlink subsidy program",
-      "unlinkInvoice": "Failed to unlink budget line from invoice"
-    },
-    "closeErrorMessage": "Close error message"
+    "shortcuts": {
+      "edit": "Edit the purchase details",
+      "delete": "Delete the purchase"
+    }
   }
 }

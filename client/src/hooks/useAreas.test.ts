@@ -2,7 +2,7 @@ import { renderHook, act, waitFor } from '@testing-library/react';
 import { jest } from '@jest/globals';
 import enErrors from '../i18n/en/errors.json';
 import enCommon from '../i18n/en/common.json';
-import enSettings from '../i18n/en/settings.json';
+import enAreas from '../i18n/en/areas.json';
 
 const mockFetchAreas = jest.fn<() => Promise<unknown>>();
 const mockCreateArea = jest.fn<() => Promise<unknown>>();
@@ -75,6 +75,35 @@ afterEach(() => {
 });
 
 describe('useAreas', () => {
+  it('makes no request and is not loading when enabled is false', async () => {
+    const { result } = renderHook(() => useAreas({ enabled: false }));
+
+    await act(async () => {});
+    expect(mockFetchAreas).not.toHaveBeenCalled();
+    expect(result.current.isLoading).toBe(false);
+    expect(result.current.areas).toEqual([]);
+  });
+
+  it('fetches once it is enabled after having been disabled', async () => {
+    mockFetchAreas.mockResolvedValueOnce({ areas: [makeArea('a1')] });
+    const { result, rerender } = renderHook(({ enabled }) => useAreas({ enabled }), {
+      initialProps: { enabled: false },
+    });
+    expect(mockFetchAreas).not.toHaveBeenCalled();
+
+    rerender({ enabled: true });
+
+    await waitFor(() => expect(result.current.areas).toHaveLength(1));
+    expect(mockFetchAreas).toHaveBeenCalledTimes(1);
+  });
+
+  it('still fetches by default and when enabled is true', async () => {
+    renderHook(() => useAreas());
+    renderHook(() => useAreas({ enabled: true }));
+
+    await waitFor(() => expect(mockFetchAreas).toHaveBeenCalledTimes(2));
+  });
+
   it('starts with isLoading=true before fetch completes', () => {
     mockFetchAreas.mockImplementationOnce(() => new Promise(() => {}));
 
@@ -141,8 +170,75 @@ describe('useAreas', () => {
 
     const { result } = renderHook(() => useAreas());
 
-    await waitFor(() => expect(result.current.error).toBe(enSettings.manage.areas.loadError));
+    await waitFor(() => expect(result.current.error).toBe(enAreas.index.loadFailed));
     expect(result.current.isLoading).toBe(false);
+  });
+
+  describe('superseded requests', () => {
+    function deferred<T>() {
+      let resolve!: (v: T) => void;
+      let reject!: (e: unknown) => void;
+      const promise = new Promise<T>((res, rej) => {
+        resolve = res;
+        reject = rej;
+      });
+      return { promise, resolve, reject };
+    }
+
+    it('ignores a stale response and keeps loading until the newest request settles', async () => {
+      const first = deferred<unknown>();
+      const second = deferred<unknown>();
+      mockFetchAreas.mockReset();
+      mockFetchAreas.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+
+      const { result } = renderHook(() => useAreas());
+      await waitFor(() => expect(mockFetchAreas).toHaveBeenCalledTimes(1));
+
+      act(() => {
+        result.current.refetch();
+      });
+      await waitFor(() => expect(mockFetchAreas).toHaveBeenCalledTimes(2));
+
+      await act(async () => {
+        first.resolve({ areas: [makeArea('stale', 'Stale')] });
+      });
+      expect(result.current.areas).toEqual([]);
+      expect(result.current.isLoading).toBe(true);
+
+      const fresh = [makeArea('fresh', 'Fresh')];
+      await act(async () => {
+        second.resolve({ areas: fresh });
+      });
+      expect(result.current.areas).toEqual(fresh);
+      expect(result.current.isLoading).toBe(false);
+    });
+
+    it('ignores a stale failure so it does not surface an error for the newest request', async () => {
+      const first = deferred<unknown>();
+      const second = deferred<unknown>();
+      mockFetchAreas.mockReset();
+      mockFetchAreas.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+
+      const { result } = renderHook(() => useAreas());
+      await waitFor(() => expect(mockFetchAreas).toHaveBeenCalledTimes(1));
+
+      act(() => {
+        result.current.refetch();
+      });
+      await waitFor(() => expect(mockFetchAreas).toHaveBeenCalledTimes(2));
+
+      await act(async () => {
+        first.reject(new Error('stale failure'));
+      });
+      expect(result.current.error).toBeNull();
+      expect(result.current.isLoading).toBe(true);
+
+      await act(async () => {
+        second.resolve({ areas: [makeArea('ok')] });
+      });
+      expect(result.current.error).toBeNull();
+      expect(result.current.areas).toHaveLength(1);
+    });
   });
 
   describe('refetch()', () => {
@@ -225,19 +321,25 @@ describe('useAreas', () => {
       await waitFor(() => expect(mockFetchAreas).toHaveBeenCalledTimes(2));
     });
 
-    it('returns null when createArea throws', async () => {
-      mockCreateArea.mockRejectedValueOnce(new Error('Failed to create'));
+    it('rejects with the original error and does not refetch when createArea throws', async () => {
+      const failure = new Error('Failed to create');
+      mockCreateArea.mockRejectedValueOnce(failure);
       mockFetchAreas.mockResolvedValue({ areas: [] });
 
       const { result } = renderHook(() => useAreas());
       await waitFor(() => expect(mockFetchAreas).toHaveBeenCalledTimes(1));
 
-      let returnedValue: unknown;
+      let thrown: unknown;
       await act(async () => {
-        returnedValue = await result.current.createArea({ name: 'Garage' });
+        try {
+          await result.current.createArea({ name: 'Garage' });
+        } catch (err) {
+          thrown = err;
+        }
       });
 
-      expect(returnedValue).toBeNull();
+      expect(thrown).toBe(failure);
+      expect(mockFetchAreas).toHaveBeenCalledTimes(1);
     });
   });
 
@@ -287,19 +389,25 @@ describe('useAreas', () => {
       await waitFor(() => expect(mockFetchAreas).toHaveBeenCalledTimes(2));
     });
 
-    it('returns null when updateArea throws', async () => {
-      mockUpdateArea.mockRejectedValueOnce(new Error('Not found'));
+    it('rejects with the original error and does not refetch when updateArea throws', async () => {
+      const failure = new Error('Not found');
+      mockUpdateArea.mockRejectedValueOnce(failure);
       mockFetchAreas.mockResolvedValue({ areas: [] });
 
       const { result } = renderHook(() => useAreas());
       await waitFor(() => expect(mockFetchAreas).toHaveBeenCalledTimes(1));
 
-      let returned: unknown;
+      let thrown: unknown;
       await act(async () => {
-        returned = await result.current.updateArea('nonexistent', { name: 'Updated' });
+        try {
+          await result.current.updateArea('nonexistent', { name: 'Updated' });
+        } catch (err) {
+          thrown = err;
+        }
       });
 
-      expect(returned).toBeNull();
+      expect(thrown).toBe(failure);
+      expect(mockFetchAreas).toHaveBeenCalledTimes(1);
     });
   });
 
@@ -318,8 +426,9 @@ describe('useAreas', () => {
       expect(mockDeleteArea).toHaveBeenCalledWith('a1');
     });
 
-    it('returns true on successful delete', async () => {
-      mockDeleteArea.mockResolvedValueOnce(undefined);
+    it('resolves to the delete response with the Undo token', async () => {
+      const response = { undo: { token: 'tok', expiresAt: '2026-01-01T00:00:30.000Z' } };
+      mockDeleteArea.mockResolvedValueOnce(response);
       mockFetchAreas.mockResolvedValue({ areas: [] });
 
       const { result } = renderHook(() => useAreas());
@@ -330,7 +439,7 @@ describe('useAreas', () => {
         returned = await result.current.deleteArea('a1');
       });
 
-      expect(returned).toBe(true);
+      expect(returned).toEqual(response);
     });
 
     it('triggers a refetch after successful delete', async () => {
@@ -347,19 +456,25 @@ describe('useAreas', () => {
       await waitFor(() => expect(mockFetchAreas).toHaveBeenCalledTimes(2));
     });
 
-    it('returns false when deleteArea throws', async () => {
-      mockDeleteArea.mockRejectedValueOnce(new Error('In use'));
+    it('rejects with the original error and does not refetch when deleteArea throws', async () => {
+      const failure = new Error('In use');
+      mockDeleteArea.mockRejectedValueOnce(failure);
       mockFetchAreas.mockResolvedValue({ areas: [] });
 
       const { result } = renderHook(() => useAreas());
       await waitFor(() => expect(mockFetchAreas).toHaveBeenCalledTimes(1));
 
-      let returned: unknown;
+      let thrown: unknown;
       await act(async () => {
-        returned = await result.current.deleteArea('a1');
+        try {
+          await result.current.deleteArea('a1');
+        } catch (err) {
+          thrown = err;
+        }
       });
 
-      expect(returned).toBe(false);
+      expect(thrown).toBe(failure);
+      expect(mockFetchAreas).toHaveBeenCalledTimes(1);
     });
   });
 });

@@ -30,22 +30,22 @@
  * QA re-verification round 2 (labels field + editable-preview follow-up): `content.labels` (a new
  * REQUIRED `ReportContentLabels` field, built with `reportT` — the user-selected REPORT language,
  * distinct from the app's own chrome `t`) now supplies every table header, mobile-card read-only
- * caption, mobile-card EditableField `label=` prop, and source-info-block label. The chrome `t`
+ * caption, mobile-card OverrideField `label=` prop, and source-info-block label. The chrome `t`
  * prop passed to this component (mocked below to ECHO its key, e.g.
  * `t('sourceReports.table.usage') === 'sourceReports.table.usage'`) is used ONLY for: headings
  * (Cover Letter/Report Table), field aria-labels/edited-suffix/reset-aria-label text. A previously
  * documented asymmetry — the two mobile-card editable rows (Usage/Attachments Note) rendering
  * their visible `<label>` from the chrome `t()` echo instead of `content.labels.*` — has since
  * been fixed: `ReportContentEditor.tsx` now passes `label={content.labels.usage}` /
- * `label={content.labels.attachmentsNote}` directly to `EditableField`, which renders a real
+ * `label={content.labels.attachmentsNote}` directly to `OverrideField`, which renders a real
  * `<label htmlFor>` association (resolvable via `getByLabelText`), and the old standalone
- * chrome-t `<label>` element that preceded the Usage `EditableField` has been removed entirely.
+ * chrome-t `<label>` element that preceded the Usage `OverrideField` has been removed entirely.
  *
  * #1959 RE-SHAPE. Three changes to this component invalidate the older assertions this file used to
  * carry, and the tests below now assert the NEW behaviour instead:
  *
  *  a. The dedicated **Attachments Note column is gone** (desktop header/cell and mobile card row
- *     alike). `row.attachmentsNote` is no longer an EditableField at all — it is now READ-ONLY
+ *     alike). `row.attachmentsNote` is no longer an OverrideField at all — it is now READ-ONLY
  *     text, joined with `row.areaText` by ' · ' into a single grey `.usageMetaText` element that
  *     sits inside the Usage cell (a `<div>` on desktop, a `<span>` in the mobile card). So there is
  *     no `row.<id>.attachmentsNote` onFieldChange/onFieldReset wiring left in this component, and
@@ -69,10 +69,12 @@
  * fixture's `REPORT_*_LABEL` value and fail loudly, rather than passing by coincidence.
  *
  * Status badge label: `row.statusText` (pre-translated by buildReportContent via reportT, e.g.
- * fixture value `REPORT_PAID_TEXT` below) supplies the Badge's rendered label — NOT the chrome `t`
- * mock's echo of `sources.lines.invoiceStatus.<status>` — while `row.status` (the raw enum value)
- * only supplies the status-specific className via the STATUS_BADGE_CLASSNAME map.
+ * fixture value `REPORT_PAID_TEXT` below) supplies the Badge's rendered label — NOT a chrome `t`
+ * echo of `statusVocabulary.invoice.<status>` — while `row.status` (the raw enum value) only
+ * supplies the colour class (and the Submitted check icon) from the shared invoice variant map
+ * (`useStatusBadgeVariants`).
  */
+import { MemoryRouter } from 'react-router-dom';
 import { render, screen, fireEvent, within } from '@testing-library/react';
 import { describe, it, expect, jest } from '@jest/globals';
 import type { TFunction } from 'i18next';
@@ -83,6 +85,11 @@ import type {
   ReportColumnKey,
 } from '../../lib/reportContent/index.js';
 import { reportColumnsForUseCase } from '../../lib/reportContent/index.js';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import enCommon from '../../i18n/en/common.json';
+import i18n from '../../i18n/index.js';
 import { ReportContentEditor } from './ReportContentEditor.js';
 import styles from './ReportContentEditor.module.css';
 import { usageChunkCharsForWidth, USAGE_WIDTH_7COL } from '../../lib/reportPdf/overviewPdf.js';
@@ -188,6 +195,7 @@ function renderEditor(overridesProp: Partial<Parameters<typeof ReportContentEdit
       t={t}
       {...overridesProp}
     />,
+    { wrapper: MemoryRouter },
   );
   return { ...utils, onFieldChange, onFieldReset, onToggleColumn };
 }
@@ -217,7 +225,7 @@ describe('ReportContentEditor — cover letter card', () => {
     expect(screen.queryByText('sourceReports.editable.coverLetterHeading')).not.toBeInTheDocument();
   });
 
-  it('renders sender/subject/body EditableFields and the read-only dateLine when coverLetter is present', () => {
+  it('renders sender/subject/body OverrideFields and the read-only dateLine when coverLetter is present', () => {
     const content = makeContent({
       coverLetter: {
         sender: 'The Smiths\n123 Main St',
@@ -269,8 +277,8 @@ describe('ReportContentEditor — cover letter card', () => {
     expect(screen.getByText('sourceReports.editable.closingLabel')).toBeInTheDocument();
     expect(screen.getByText('Sincerely yours,')).toBeInTheDocument();
 
-    // Position: a direct child of .letterFields, strictly between the body EditableField and the
-    // signature EditableField. Located by content rather than hardcoded index math, so this fails
+    // Position: a direct child of .letterFields, strictly between the body OverrideField and the
+    // signature OverrideField. Located by content rather than hardcoded index math, so this fails
     // for the right reason (the row is gone, or moved) rather than merely re-asserting a position
     // number nobody chose deliberately.
     const letterFields = container.querySelector('.letterFields');
@@ -395,7 +403,7 @@ describe('ReportContentEditor — cover letter card', () => {
     });
   });
 
-  it('renders the recipient EditableField only when recipient is non-null', () => {
+  it('renders the recipient OverrideField only when recipient is non-null', () => {
     const withRecipient = makeContent({
       coverLetter: {
         sender: '',
@@ -442,7 +450,7 @@ describe('ReportContentEditor — cover letter card', () => {
     ).not.toBeInTheDocument();
   });
 
-  it('renders the reference EditableField only when reference is non-null (distinct from sourceInfo.referenceText)', () => {
+  it('renders the reference OverrideField only when reference is non-null (distinct from sourceInfo.referenceText)', () => {
     const content = makeContent({
       sourceInfo: {
         sourceName: 'Home Loan',
@@ -512,9 +520,9 @@ describe('ReportContentEditor — cover letter card', () => {
     expect(onFieldReset).toHaveBeenCalledWith('coverLetter.sender');
   });
 
-  // ─── #1932 AC 2.1/2.3: signature is a first-class editable EditableField ────────────────────
+  // ─── #1932 AC 2.1/2.3: signature is a first-class editable OverrideField ────────────────────
 
-  it('renders the signature EditableField unconditionally — present even when signature is an empty string, matching sender', () => {
+  it('renders the signature OverrideField unconditionally — present even when signature is an empty string, matching sender', () => {
     const content = makeContent({
       coverLetter: {
         sender: '',
@@ -663,7 +671,7 @@ describe('ReportContentEditor — source info block (read-only, prefixed with co
 });
 
 describe('ReportContentEditor — full field-wiring matrix (onChange + onReset per field)', () => {
-  // Each EditableField's onChange/onReset prop is itself an inline arrow function whose BODY is a
+  // Each OverrideField's onChange/onReset prop is itself an inline arrow function whose BODY is a
   // distinct statement from the JSX attribute assignment that creates it — coverage only counts
   // the body as hit once the callback actually fires. This block exercises every editable field
   // (both cover-letter and per-row) via both onChange and onReset, closing that gap explicitly
@@ -875,7 +883,7 @@ describe('ReportContentEditor — table rows', () => {
     expect(table.querySelectorAll(`td.${styles.refundAmount}`)).toHaveLength(0);
   });
 
-  it('renders a Usage EditableField per row, wired to row.<invoiceId>.usageText', () => {
+  it('renders a Usage OverrideField per row, wired to row.<invoiceId>.usageText', () => {
     const rows = [makeRow({ invoiceId: 'inv-9', usageText: 'Kitchen work' })];
     const { container } = renderEditor({ content: makeContent({ rows }) });
     const table = getDesktopTable(container);
@@ -912,9 +920,70 @@ describe('ReportContentEditor — table rows', () => {
     const table = getDesktopTable(container);
     expect(within(table).getByText(LABELS.status)).toBeInTheDocument();
     expect(within(table).getByText('REPORT_PAID_TEXT')).toBeInTheDocument();
-    // The chrome-t echo for this same concept never appears — the Badge label is NOT re-derived
-    // via the chrome t() prop.
-    expect(within(table).queryByText('sources.lines.invoiceStatus.paid')).not.toBeInTheDocument();
+    // Neither the canonical label ("Paid") nor a key echo appears: the chip label is NOT
+    // re-derived from the shared map or the chrome t() prop, it is the report-language statusText.
+    expect(
+      within(table).queryByText(enCommon.statusVocabulary.invoice.paid),
+    ).not.toBeInTheDocument();
+    expect(within(table).queryByText('statusVocabulary.invoice.paid')).not.toBeInTheDocument();
+  });
+
+  it('shows the canonical statusVocabulary.invoice.paid label when statusText carries it', () => {
+    const rows = [makeRow({ status: 'paid', statusText: enCommon.statusVocabulary.invoice.paid })];
+    const { container } = renderEditor({ content: makeContent({ isOverview: true, rows }) });
+    const chip = within(getDesktopTable(container)).getByText(
+      enCommon.statusVocabulary.invoice.paid,
+    );
+    expect(chip.className).toContain('badge');
+    expect(chip.className).toContain('paid');
+  });
+
+  it.each([
+    ['pending', 'pending'],
+    ['paid', 'paid'],
+    ['claimed', 'claimed'],
+    ['quotation', 'offer'],
+  ] as const)(
+    'status %s uses the shared Badge class %s (never a local status class)',
+    (status, cls) => {
+      const rows = [makeRow({ status, statusText: `TEXT_${status}` })];
+      const { container } = renderEditor({ content: makeContent({ isOverview: true, rows }) });
+      const chip = within(getDesktopTable(container)).getByText(`TEXT_${status}`);
+      expect(chip.className).toContain(cls);
+      expect(chip.className).not.toMatch(/status[A-Z]/);
+    },
+  );
+
+  it('the Submitted chip carries the decorative check icon and tooltip; the others do not', () => {
+    const { container, unmount } = renderEditor({
+      content: makeContent({
+        isOverview: true,
+        rows: [makeRow({ status: 'claimed', statusText: 'TEXT_claimed' })],
+      }),
+    });
+    const chip = within(getDesktopTable(container)).getByText('TEXT_claimed');
+    expect(chip.querySelector('svg[aria-hidden="true"]')).not.toBeNull();
+    expect(chip).toHaveAttribute('title', enCommon.termHint.definition.submitted);
+    unmount();
+    const second = renderEditor({
+      content: makeContent({
+        isOverview: true,
+        rows: [makeRow({ status: 'paid', statusText: 'TEXT_paid' })],
+      }),
+    });
+    const paid = within(getDesktopTable(second.container)).getByText('TEXT_paid');
+    expect(paid.querySelector('svg')).toBeNull();
+    expect(paid).not.toHaveAttribute('title');
+  });
+
+  it('the four local status colour rules are deleted from the editor stylesheet', () => {
+    const css = fs.readFileSync(
+      path.join(path.dirname(fileURLToPath(import.meta.url)), 'ReportContentEditor.module.css'),
+      'utf8',
+    );
+    for (const name of ['statusPending', 'statusPaid', 'statusClaimed', 'statusQuotation']) {
+      expect(css).not.toContain(`.${name}`);
+    }
   });
 
   it('gives the status Badge the status-specific className via the raw row.status key', () => {
@@ -922,7 +991,8 @@ describe('ReportContentEditor — table rows', () => {
     const { container } = renderEditor({ content: makeContent({ isOverview: true, rows }) });
     const table = getDesktopTable(container);
     const badge = within(table).getByText('REPORT_PAID_TEXT');
-    expect(badge.className).toContain(styles.statusPaid);
+    expect(badge.className).toContain('paid');
+    expect(badge.className).not.toContain('statusPaid');
   });
 
   it('#1959: renders attachmentsNote as grey inline .usageMetaText INSIDE the usage cell — no Attachments Note column header, and only for rows that have a note', () => {
@@ -1044,7 +1114,7 @@ describe('ReportContentEditor — summary rows and footnotes', () => {
         {
           id: 'depositReduced',
           marker: 'less deposit',
-          text: 'This position reflects deposits claimed separately.',
+          text: 'This position reflects progress payments submitted separately.',
         },
       ],
     });
@@ -1405,7 +1475,7 @@ describe('ReportContentEditor — #1973 column visibility toggles (controlled: h
     },
   );
 
-  it('unchecking the Usage toggle (hiddenColumns={usage}) removes the usage EditableField (and its inline meta text) entirely', () => {
+  it('unchecking the Usage toggle (hiddenColumns={usage}) removes the usage OverrideField (and its inline meta text) entirely', () => {
     const rows = [
       makeRow({ invoiceId: 'inv-1', usageText: 'Kitchen work', areaText: 'Ground Floor' }),
     ];
@@ -1609,7 +1679,7 @@ describe(
       expect(card.getByText('€555.00')).toBeInTheDocument();
 
       // Editable field (Usage): no separate caption span — resolves via getByLabelText, a real
-      // <label htmlFor> association (EditableField's labelled mode). Its visible label text comes
+      // <label htmlFor> association (OverrideField's labelled mode). Its visible label text comes
       // from content.labels.usage (report language), matching the read-only captions above — the
       // chrome t() echo must never leak in as the visible label (see header comment).
       const usageField = card.getByLabelText(LABELS.usage);
@@ -1682,7 +1752,7 @@ describe(
       expect(allocated?.lastElementChild).toBe(note);
     });
 
-    it('wires the mobile card usage EditableField to the same onFieldChange key as the desktop table, and #1959 exposes no attachmentsNote control to wire', () => {
+    it('wires the mobile card usage OverrideField to the same onFieldChange key as the desktop table, and #1959 exposes no attachmentsNote control to wire', () => {
       const rows = [
         makeRow({
           invoiceId: 'inv-7',
@@ -1760,7 +1830,7 @@ describe('ReportContentEditor — lang prop (Story #1910, Option A: surgical sec
     expect(tableWrapper!.getAttribute('lang')).toBe('de');
   });
 
-  it('EditableField <label> elements inside the cover-letter card have NO lang attribute (UI chrome labels are untagged)', () => {
+  it('OverrideField <label> elements inside the cover-letter card have NO lang attribute (UI chrome labels are untagged)', () => {
     // Labels like "Sender", "Subject", "Body" are UI chrome — they must not be tagged with the
     // report language. Only the editable field VALUE sections carry the lang attribute.
     const { container } = renderEditor({ content: fullContent(), lang: 'de' });
@@ -1781,7 +1851,7 @@ describe('ReportContentEditor — lang prop (Story #1910, Option A: surgical sec
     expect(thead!.getAttribute('lang')).toBeNull();
   });
 
-  it('[integration] a usage EditableField <input> carries lang="de" when lang="de" is passed — wires the EditableField.lang prop', () => {
+  it('[integration] a usage OverrideField <input> carries lang="de" when lang="de" is passed — wires the OverrideField.lang prop', () => {
     const { container } = renderEditor({ lang: 'de' });
     // Scope to the desktop table body to avoid picking up column-toggle checkboxes, which appear
     // before the usage inputs in DOM order and carry no lang attribute.
@@ -1827,8 +1897,8 @@ describe('ReportContentEditor — lang prop (Story #1910, Option A: surgical sec
     }
   });
 
-  it('[integration] the reset button on an edited field carries uiLang="en" — wires the EditableField.uiLang prop', () => {
-    // When lang !== uiLang, uiLang must flow from ReportContentEditor through to EditableField's
+  it('[integration] the reset button on an edited field carries uiLang="en" — wires the OverrideField.uiLang prop', () => {
+    // When lang !== uiLang, uiLang must flow from ReportContentEditor through to OverrideField's
     // reset button and sr-only edited hint. Deleting all uiLang={uiLang} call-site props from
     // ReportContentEditor.tsx would be type-legal (optional prop) and leave existing suites green.
     // This test closes that coverage gap: render with an edited cover-letter sender field and assert
@@ -1840,7 +1910,7 @@ describe('ReportContentEditor — lang prop (Story #1910, Option A: surgical sec
       overrides: { 'coverLetter.sender': 'Edited sender value' },
     });
     // The sender field is edited (key in overrides), so its reset button renders.
-    // The button carries lang={uiLang} per EditableField.tsx — it is always UI chrome.
+    // The button carries lang={uiLang} per ReportContentEditor.tsx — it is always UI chrome.
     const resetButtons = Array.from(
       container.querySelectorAll('button[lang="en"]'),
     ) as HTMLElement[];
@@ -1880,7 +1950,7 @@ describe('ReportContentEditor — #1941 per-field maxLength wiring (usage field,
     ['desktop table', getDesktopTable],
     ['mobile card', getMobileList],
   ] as const)(
-    'sets the native maxLength attribute to 500 on the usage EditableField (%s)',
+    'sets the native maxLength attribute to 500 on the usage OverrideField (%s)',
     (_label, getTree) => {
       const { container } = renderEditor({ content: fullContent() });
       const tree = getTree(container);
@@ -1898,8 +1968,8 @@ describe('ReportContentEditor — #1941 per-field maxLength wiring (usage field,
 // dependency." `USAGE_TEXT_MAX_LENGTH` is module-private in ReportContentEditor.tsx and is NOT
 // exported (a one-line export would be a production change, outside qa-integration-tester's lane
 // — flagged rather than done here). Reaching it via a production export turned out unnecessary:
-// EditableField forwards `maxLength` straight onto the native `<textarea maxLength={...}>` (see
-// EditableField.tsx), so the ACTUAL runtime value is directly observable as the rendered
+// OverrideField forwards `maxLength` straight onto the native `<textarea maxLength={...}>` (see
+// ReportContentEditor.tsx), so the ACTUAL runtime value is directly observable as the rendered
 // `maxlength` DOM attribute — the same technique the #1941 test immediately above already uses to
 // pin it at 500. That is real behaviour, not a re-typed literal: if `USAGE_TEXT_MAX_LENGTH` in
 // production ever changed, this reads the new value straight off the DOM, no export needed.
@@ -1989,5 +2059,59 @@ describe('ReportContentEditor — #1941 conditional cover-letter fields render n
     expect(referenceField).toBeInTheDocument();
     expect(referenceField).not.toBeDisabled();
     unmount();
+  });
+});
+
+// #2243 AC6: the sender helper links to Project setup > House in a new tab (real en resources).
+describe('ReportContentEditor — sender helper (#2243, AC6)', () => {
+  const realT = i18n.getFixedT('en', 'budget') as unknown as TFunction;
+
+  function letter(sender: string): ReportContent['coverLetter'] {
+    return {
+      sender,
+      recipient: 'Recipient',
+      dateLine: '01/15/2026',
+      reference: 'Ref',
+      subject: 'Subject',
+      body: 'Body',
+      signature: sender,
+      opening: 'Dear Sir or Madam,',
+      closing: 'Sincerely,',
+    } as unknown as ReportContent['coverLetter'];
+  }
+
+  function renderReal(sender: string) {
+    return renderEditor({ content: makeContent({ coverLetter: letter(sender) }), t: realT });
+  }
+
+  it('shows the help text with a new-tab link to Project setup House', () => {
+    renderReal('Jane Doe');
+
+    const help = screen.getByTestId('report-sender-help');
+    expect(help).toHaveTextContent(
+      'Taken from Project setup › House (opens in a new tab). Changes here apply to this report only.',
+    );
+    const link = within(help).getByRole('link');
+    expect(link).toHaveAttribute('href', '/settings/manage#house');
+    expect(link).toHaveAttribute('target', '_blank');
+    expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+    expect(link).toHaveAccessibleName('Project setup › House (opens in a new tab)');
+    expect(help.className).not.toContain('senderHelpEmpty');
+  });
+
+  it('uses the empty variant, still with the link, when no sender is set', () => {
+    renderReal('   ');
+
+    const help = screen.getByTestId('report-sender-help');
+    expect(help).toHaveTextContent(
+      'No sender set. Add your name and address in Project setup › House (opens in a new tab).',
+    );
+    expect(help.className).toContain('senderHelpEmpty');
+    expect(within(help).getByRole('link')).toHaveAttribute('target', '_blank');
+  });
+
+  it('renders no sender helper when the report has no cover letter', () => {
+    renderEditor({ content: makeContent({ coverLetter: null }), t: realT });
+    expect(screen.queryByTestId('report-sender-help')).toBeNull();
   });
 });

@@ -4,20 +4,32 @@
  * EPIC-06 Story 6.3 — Timeline Data API (GET /api/timeline)
  */
 
-import type { WorkItemStatus, UserSummary, VendorSummary } from './workItem.js';
+import type {
+  WorkItemStatus,
+  UserSummary,
+  VendorSummary,
+  WorkItemScheduleFields,
+} from './workItem.js';
 import type { DependencyType } from './dependency.js';
 import type { AreaSummary } from './area.js';
+import type { AttentionHoldsUp } from './attention.js';
 import type {
   HouseholdItemCategory,
   HouseholdItemStatus,
   HouseholdItemDepRef,
 } from './householdItem.js';
 
+/** Vendor on a timeline task; carries the company phone for the Schedule panel's Call button. */
+export interface TimelineVendorSummary extends VendorSummary {
+  /** Always sent by the server (#2247); optional only so older mocks stay valid. */
+  phone?: string | null;
+}
+
 /**
  * A work item entry in the timeline response.
  * Contains only scheduling-relevant fields — no budget information.
  */
-export interface TimelineWorkItem {
+export interface TimelineWorkItem extends WorkItemScheduleFields {
   id: string;
   title: string;
   status: WorkItemStatus;
@@ -33,7 +45,7 @@ export interface TimelineWorkItem {
   /** Latest start constraint (scheduling). */
   startBefore: string | null;
   assignedUser: UserSummary | null;
-  assignedVendor: VendorSummary | null;
+  assignedVendor: TimelineVendorSummary | null;
   area: AreaSummary | null;
   /**
    * IDs of milestones this work item depends on (must complete before WI can start).
@@ -65,8 +77,16 @@ export interface TimelineMilestone {
   color: string | null;
   /** IDs of work items linked to this milestone. */
   workItemIds: string[];
-  /** Computed: latest end date among linked work items, or null if no linked items have dates. */
+  /** Forecast: latest projectedEndDate among contributing work items; null when none. */
   projectedDate: string | null;
+  /** Not completed and projectedDate > targetDate. */
+  isLate: boolean;
+  /** projectedDate - targetDate in days when isLate, else null. */
+  lateDays: number | null;
+  /** Not completed and projectedDate < targetDate. */
+  isEarly: boolean;
+  /** targetDate - projectedDate in days when isEarly, else null. */
+  earlyDays: number | null;
   /** True when this milestone is on the critical path. */
   isCritical: boolean;
 }
@@ -84,14 +104,16 @@ export interface TimelineHouseholdItem {
   earliestDeliveryDate: string | null;
   latestDeliveryDate: string | null;
   actualDeliveryDate: string | null;
-  /** True when the scheduler floored targetDeliveryDate to today. */
+  /** The purchase's area with its ancestor chain, or null when it has none. Always sent by the server (#2198). */
+  area?: AreaSummary | null;
+  /** Late: not arrived, no actual delivery date, and latest ?? earliest delivery date is before today (see isPurchaseLate). */
   isLate: boolean;
   /** References to work item/milestone predecessors. */
   dependencyIds: HouseholdItemDepRef[];
 }
 
 /**
- * The date range spanned by all returned work items.
+ * The date range spanned by all returned work items (min/max over planned and forecast dates).
  * Null when no work items have dates set.
  */
 export interface TimelineDateRange {
@@ -99,6 +121,14 @@ export interface TimelineDateRange {
   earliest: string;
   /** ISO 8601 date — maximum end date across all returned work items. */
   latest: string;
+}
+
+/** Holds-up counts from `computeHoldsUp` (the one definition, contract 1), per timeline subject. */
+export interface TimelineHoldsUp {
+  /** keyed by work item id; one entry for every item in `workItems` (zero counts included) */
+  workItems: Record<string, AttentionHoldsUp>;
+  /** keyed by milestone id as a string; one entry for every item in `milestones` */
+  milestones: Record<string, AttentionHoldsUp>;
 }
 
 /**
@@ -113,4 +143,6 @@ export interface TimelineResponse {
   criticalPath: string[];
   /** Date range computed from the returned work items. Null when no work items have dates. */
   dateRange: TimelineDateRange | null;
+  /** Always sent by the server (#2232). Optional only so older mocks stay valid. */
+  holdsUp?: TimelineHoldsUp;
 }

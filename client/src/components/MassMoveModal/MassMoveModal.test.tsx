@@ -185,10 +185,10 @@ describe('MassMoveModal', () => {
   // ─── Title & context line ────────────────────────────────────────────────
 
   describe('static content', () => {
-    it('renders modal title "Move lines to another source"', () => {
+    it('renders modal title "Move lines to another funding source"', () => {
       render(<MassMoveModal {...buildProps()} />);
 
-      expect(screen.getByText('Move lines to another source')).toBeInTheDocument();
+      expect(screen.getByText('Move lines to another funding source')).toBeInTheDocument();
     });
 
     it('renders context line showing count and sourceName for 2 lines', () => {
@@ -222,7 +222,7 @@ describe('MassMoveModal', () => {
 
       const picker = screen.getByTestId('mock-search-picker');
       expect(picker).toBeInTheDocument();
-      expect(picker).toHaveAttribute('placeholder', 'Search sources…');
+      expect(picker).toHaveAttribute('placeholder', 'Find a funding source by name…');
     });
   });
 
@@ -252,25 +252,25 @@ describe('MassMoveModal', () => {
       expect(screen.getByRole('alert')).toBeInTheDocument();
     });
 
-    it('renders warning heading containing "claimed invoice" when claimedCount=1', () => {
+    it('renders warning heading containing "submitted invoice" when claimedCount=1', () => {
       render(<MassMoveModal {...buildProps({ claimedCount: 1 })} />);
 
-      // claimedWarningHeading_one: "{{count}} line has a claimed invoice"
-      expect(screen.getByText(/1 line has a claimed invoice/i)).toBeInTheDocument();
+      // claimedWarningHeading_one: "{{count}} line has a submitted invoice"
+      expect(screen.getByText(/1 line has a submitted invoice/i)).toBeInTheDocument();
     });
 
     it('renders warning heading for multiple claimed lines when claimedCount=3', () => {
       render(<MassMoveModal {...buildProps({ claimedCount: 3 })} />);
 
-      // claimedWarningHeading_other: "{{count}} lines have a claimed invoice"
-      expect(screen.getByText(/3 lines have a claimed invoice/i)).toBeInTheDocument();
+      // claimedWarningHeading_other: "{{count}} lines have a submitted invoice"
+      expect(screen.getByText(/3 lines have a submitted invoice/i)).toBeInTheDocument();
     });
 
     it('renders "I understand" checkbox when claimedCount > 0', () => {
       render(<MassMoveModal {...buildProps({ claimedCount: 1 })} />);
 
       expect(
-        screen.getByLabelText(/I understand this will reassign lines with a claimed invoice/i),
+        screen.getByLabelText(/I understand this will reassign lines with a submitted invoice/i),
       ).toBeInTheDocument();
     });
   });
@@ -297,7 +297,7 @@ describe('MassMoveModal', () => {
 
       // Check "I understand" but don't pick a target
       const understoodCheckbox = screen.getByLabelText(
-        /I understand this will reassign lines with a claimed invoice/i,
+        /I understand this will reassign lines with a submitted invoice/i,
       );
       fireEvent.click(understoodCheckbox);
 
@@ -330,7 +330,7 @@ describe('MassMoveModal', () => {
 
       // Check "I understand"
       const understoodCheckbox = screen.getByLabelText(
-        /I understand this will reassign lines with a claimed invoice/i,
+        /I understand this will reassign lines with a submitted invoice/i,
       );
       fireEvent.click(understoodCheckbox);
 

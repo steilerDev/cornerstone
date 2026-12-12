@@ -1,1095 +1,1100 @@
 /**
  * @jest-environment jsdom
+ *
+ * The offer and invoice page (#2239). Module boundaries: the API client functions, the cost line section, the Documents host and the edit dialog (each has
+ * its own test). The header, summary strip, tabs, Payments and History panels are real.
+ *
+ * Mutations these tests catch (each assertion below fails when the named change is made):
+ *  - D-07: rendering the chip as a bare span instead of the shared Badge, or an Offer chip;
+ *  - an offer whose primary is not Add progress payment, or whose secondary is not a Convert link
+ *    to the Convert page carrying the offer as origin;
+ *  - bank report `sourceId` sent with zero or several sources;
+ *  - `?payment=` ignored without `?tab=`: the Payments tab would not be selected;
+ *  - the delete navigating with push instead of replace.
  */
-import { useEffect } from 'react';
 import { jest, describe, it, expect, beforeEach, afterEach } from '@jest/globals';
-import { render, screen, waitFor, act, fireEvent } from '@testing-library/react';
+import { render, screen, waitFor, act, fireEvent, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
-import type {
-  AppConfigResponse,
-  Invoice,
-  InvoiceDeposit,
-  PaperlessStatusResponse,
-  Vendor,
-} from '@cornerstone/shared';
-import { INVOICE_STATUSES } from '@cornerstone/shared';
-import enBudget from '../../i18n/en/budget.json';
-import type * as InvoicesApiTypes from '../../lib/invoicesApi.js';
-import type * as VendorsApiTypes from '../../lib/vendorsApi.js';
-import type * as PaperlessApiTypes from '../../lib/paperlessApi.js';
-import type * as ConfigApiTypes from '../../lib/configApi.js';
-import type * as InvoiceDetailPageTypes from './InvoiceDetailPage.js';
+import type { InvoiceDetail, UndoToken } from '@cornerstone/shared';
+import { RecordingRouter, createRouterLog } from '../../test/recordingRouter.js';
+import { OriginProbe, probedOrigin, probedPath } from '../../test/originProbe.js';
+import { LocaleProvider } from '../../contexts/LocaleContext.js';
+import { ApiClientError } from '../../lib/apiClient.js';
+import * as statusChangeActual from '../../lib/statusChangeApi.js';
+import * as houseNameActual from '../../contexts/HouseNameContext.js';
+import {
+  makeBudgetSource,
+  makeCostLine,
+  makeInvoiceDetail,
+  makePayment,
+} from '../../test/invoiceDetailFixtures.js';
+import type * as PageModule from './InvoiceDetailPage.js';
 
-// ─── Module-scope mock functions ──────────────────────────────────────────────
+// ─── Module boundaries ───────────────────────────────────────────────────────
 
-const mockFetchInvoiceById = jest.fn<typeof InvoicesApiTypes.fetchInvoiceById>();
-const mockUpdateInvoice = jest.fn<typeof InvoicesApiTypes.updateInvoice>();
-const mockDeleteInvoice = jest.fn<typeof InvoicesApiTypes.deleteInvoice>();
-const mockFetchVendors = jest.fn<typeof VendorsApiTypes.fetchVendors>();
-const mockConvertQuotation = jest.fn<typeof InvoicesApiTypes.convertQuotation>();
-const mockGetPaperlessStatus = jest.fn<typeof PaperlessApiTypes.getPaperlessStatus>();
-const mockFetchConfig = jest.fn<typeof ConfigApiTypes.fetchConfig>();
+const TOKEN: UndoToken = { token: `u_${'a'.repeat(32)}`, expiresAt: '2026-08-07T10:00:30.000Z' };
 
-/** Mount counters for the stubbed sections (Story #2107: remount after conversion). */
-let budgetLinesMounts = 0;
-let linkedDocumentsMounts = 0;
-
-/** Captures the SearchPicker onChange handler so tests can simulate vendor selection */
-let capturedSearchPickerOnChange: ((id: string) => void) | null = null;
-
-// ─── Mock: invoicesApi ─────────────────────────────────────────────────────────
-
+const mockFetchInvoiceById = jest.fn<(id: string) => Promise<InvoiceDetail>>();
+const mockDeleteInvoice = jest.fn<(vendorId: string, id: string) => Promise<void>>();
 jest.unstable_mockModule('../../lib/invoicesApi.js', () => ({
   fetchInvoiceById: mockFetchInvoiceById,
-  updateInvoice: mockUpdateInvoice,
   deleteInvoice: mockDeleteInvoice,
-  convertQuotation: mockConvertQuotation,
-  fetchInvoices: jest.fn(),
-  createInvoice: jest.fn(),
-  fetchAllInvoices: jest.fn(),
+  updateInvoice: jest.fn(),
 }));
 
-// ─── Mock: InvoiceBudgetLinesSection stub ─────────────────────────────────────
-// Stub out the section to avoid cascading dependencies in InvoiceDetailPage tests
+const mockChangeInvoiceStatus =
+  jest.fn<(vendorId: string, id: string, body: unknown) => Promise<unknown>>();
+jest.unstable_mockModule('../../lib/statusChangeApi.js', () => ({
+  ...statusChangeActual,
+  changeInvoiceStatus: mockChangeInvoiceStatus,
+  changeDepositStatus: jest.fn(),
+}));
+jest.unstable_mockModule('../../lib/undoApi.js', () => ({ undoChange: jest.fn() }));
+jest.unstable_mockModule('../../lib/invoiceDepositsApi.js', () => ({ deleteDeposit: jest.fn() }));
 
-jest.unstable_mockModule('./InvoiceBudgetLinesSection.js', () => ({
-  InvoiceBudgetLinesSection: (props: { invoiceId: string; invoiceTotal: number }) => {
-    useEffect(() => {
-      budgetLinesMounts += 1;
-    }, []);
+const mockFetchCostLines = jest.fn<(id: string) => Promise<unknown>>();
+jest.unstable_mockModule('../../lib/invoiceBudgetLinesApi.js', () => ({
+  fetchInvoiceBudgetLines: mockFetchCostLines,
+}));
+const mockFetchBudgetSources = jest.fn<() => Promise<unknown>>();
+jest.unstable_mockModule('../../lib/budgetSourcesApi.js', () => ({
+  fetchBudgetSources: mockFetchBudgetSources,
+}));
+const mockListHistory = jest.fn<(...a: unknown[]) => Promise<unknown>>();
+jest.unstable_mockModule('../../lib/historyApi.js', () => ({ listHistory: mockListHistory }));
+const mockFetchDeleteImpact = jest.fn<(...a: unknown[]) => Promise<unknown>>();
+jest.unstable_mockModule('../../lib/deleteImpactApi.js', () => ({
+  fetchDeleteImpact: mockFetchDeleteImpact,
+}));
+
+const mockShowToast = jest.fn();
+const mockShowUndoToast = jest.fn();
+jest.unstable_mockModule('../../components/Toast/ToastContext.js', () => ({
+  ToastProvider: ({ children }: { children: unknown }) => children,
+  useToast: () => ({
+    toasts: [],
+    showToast: mockShowToast,
+    showUndoToast: mockShowUndoToast,
+    dismissToast: jest.fn(),
+  }),
+}));
+jest.unstable_mockModule('../../contexts/HouseNameContext.js', () => ({
+  ...houseNameActual,
+  useEntriesLanguage: () => 'en',
+}));
+
+/** Mount counters and props the stubs expose. */
+let lastCostSectionProps: {
+  host: { id: string; status: string; amount: number; vendorId: string | null; label: string };
+  documentLines?: { lines: unknown[]; reload: () => Promise<void> };
+  onChanged: () => Promise<void> | void;
+  linkState?: unknown;
+} | null = null;
+jest.unstable_mockModule('../../components/CostLineTable/index.js', () => ({
+  CostLinesSection: (props: NonNullable<typeof lastCostSectionProps>) => {
+    lastCostSectionProps = props;
     return (
       <div
         data-testid="invoice-budget-lines-section"
-        data-invoice-id={props.invoiceId}
-        data-invoice-total={props.invoiceTotal}
-      />
-    );
-  },
-}));
-
-// ─── Mock: LinkedDocumentsSection stub ────────────────────────────────────────
-
-jest.unstable_mockModule('../../components/documents/LinkedDocumentsSection.js', () => ({
-  LinkedDocumentsSection: (props: { entityType: string; entityId: string }) => {
-    useEffect(() => {
-      linkedDocumentsMounts += 1;
-    }, []);
-    return (
-      <div
-        data-testid="linked-documents-section"
-        data-entity-type={props.entityType}
-        data-entity-id={props.entityId}
-      />
-    );
-  },
-}));
-
-// ─── Mocks: conversion flow integrations (Story #2107) ───────────────────────
-
-jest.unstable_mockModule('../../lib/paperlessApi.js', () => ({
-  getPaperlessStatus: mockGetPaperlessStatus,
-}));
-jest.unstable_mockModule('../../lib/configApi.js', () => ({ fetchConfig: mockFetchConfig }));
-
-/** Stub of the Paperless picker: lets tests select a document or close it. */
-jest.unstable_mockModule('../../components/invoices/InvoicePaperlessPickerModal.js', () => ({
-  InvoicePaperlessPickerModal: (props: {
-    onDocumentSelected: (doc: { id: number; title: string }) => void;
-    onManualEntry: () => void;
-    onClose: () => void;
-    paperlessUrl: string | null;
-  }) => (
-    <div role="dialog" aria-label="Stub picker" data-testid="stub-picker">
-      <span data-testid="stub-picker-url">{props.paperlessUrl}</span>
-      <button
-        type="button"
-        data-testid="stub-picker-select"
-        onClick={() => props.onDocumentSelected({ id: 7, title: 'Picked.pdf' })}
+        data-host-status={props.host.status}
+        data-host-label={props.host.label}
+        data-has-controller={String(props.documentLines !== undefined)}
+        data-link-state={JSON.stringify(props.linkState ?? null)}
       >
-        select
-      </button>
-      <button type="button" data-testid="stub-picker-manual" onClick={props.onManualEntry}>
-        manual
-      </button>
-      <button type="button" data-testid="stub-picker-close" onClick={props.onClose}>
-        close
-      </button>
-    </div>
-  ),
-}));
-
-/** Stub of the deposit form modal, used for the refund sub-flow. */
-jest.unstable_mockModule('./InvoiceDepositFormModal.js', () => ({
-  getEmptyForm: () => ({}),
-  InvoiceDepositFormModal: (props: {
-    mode: string;
-    lockEntryType?: boolean;
-    initialValues?: Record<string, unknown>;
-    onSaved: (deposit: unknown) => void;
-    onClose: () => void;
-  }) => (
-    <div role="dialog" aria-label="Stub refund" data-testid="stub-refund">
-      <span data-testid="stub-refund-props">
-        {JSON.stringify({
-          mode: props.mode,
-          lockEntryType: props.lockEntryType,
-          initialValues: props.initialValues,
-        })}
-      </span>
-      <button type="button" data-testid="stub-refund-save" onClick={() => props.onSaved({})}>
-        save
-      </button>
-      <button type="button" data-testid="stub-refund-close" onClick={props.onClose}>
-        close
-      </button>
-    </div>
-  ),
-}));
-
-// ─── Mock: apiClient (required by transitively imported modules) ───────────────
-
-class MockApiClientError extends Error {
-  statusCode: number;
-  error: { code: string; message?: string };
-  constructor(statusCode: number, error: { code: string; message?: string }) {
-    super(error.message ?? 'API Error');
-    this.statusCode = statusCode;
-    this.error = error;
-  }
-}
-
-jest.unstable_mockModule('../../lib/apiClient.js', () => ({
-  get: jest.fn(),
-  post: jest.fn(),
-  patch: jest.fn(),
-  del: jest.fn(),
-  put: jest.fn(),
-  setBaseUrl: jest.fn(),
-  getBaseUrl: jest.fn().mockReturnValue('/api'),
-  ApiClientError: MockApiClientError,
-  NetworkError: class MockNetworkError extends Error {},
-}));
-
-// ─── Mock: formatters (pure utility — avoids Intl issues in jsdom) ────────────
-
-jest.unstable_mockModule('../../lib/formatters.js', () => ({
-  formatDate: (d: string) => d ?? '—',
-  formatCurrency: (n: number) => `$${n.toFixed(2)}`,
-  formatTime: (d: string | null | undefined) => d ?? '—',
-  formatDateTime: (d: string | null | undefined) => d ?? '—',
-  formatRelativeTime: (d: string) => d,
-  formatPercent: (n: number) => `${n.toFixed(2)}%`,
-  computeActualDuration: () => null,
-  useFormatters: () => ({
-    formatCurrency: (n: number) => `$${n.toFixed(2)}`,
-    formatDate: (d: string | null | undefined) => d ?? '—',
-    formatTime: (d: string | null | undefined) => d ?? '—',
-    formatDateTime: (d: string | null | undefined) => d ?? '—',
-    formatPercent: (n: number) => `${n.toFixed(2)}%`,
-  }),
-}));
-
-// ─── Mock: vendorsApi (used transitively by SearchPicker in edit modal) ────────
-
-jest.unstable_mockModule('../../lib/vendorsApi.js', () => ({
-  fetchVendors: mockFetchVendors,
-  fetchVendorById: jest.fn(),
-  createVendor: jest.fn(),
-  updateVendor: jest.fn(),
-  deleteVendor: jest.fn(),
-}));
-
-// ─── Mock: SearchPicker (#1736) ───────────────────────────────────────────────
-// The real SearchPicker requires floating-ui portal and getBoundingClientRect
-// which are problematic in jsdom. Stub it with a simple element that captures
-// the onChange handler so tests can simulate vendor selection.
-
-jest.unstable_mockModule('../../components/SearchPicker/SearchPicker.js', () => ({
-  SearchPicker: ({
-    onChange,
-    initialTitle,
-    id,
-  }: {
-    value: string;
-    onChange: (id: string) => void;
-    initialTitle?: string;
-    id?: string;
-    [key: string]: unknown;
-  }) => {
-    capturedSearchPickerOnChange = onChange;
-    return (
-      <div data-testid={`search-picker-${id ?? 'default'}`} data-initial-title={initialTitle}>
-        <span data-testid="search-picker-title">{initialTitle ?? ''}</span>
-        <input
-          data-testid={`search-picker-input-${id ?? 'default'}`}
-          onChange={(e) => onChange(e.target.value)}
-        />
+        <button type="button" onClick={() => void props.onChanged()}>
+          stub-changed
+        </button>
       </div>
     );
   },
 }));
 
-// ─── Type import for deferred module load ─────────────────────────────────────
+let documentsFact: unknown = null;
+jest.unstable_mockModule('../../components/DocumentsPanel/index.js', () => ({
+  useDocumentsPanel: (entityType: string, entityId: string) => ({
+    fact: documentsFact,
+    panel: <div data-testid="documents-panel" data-type={entityType} data-id={entityId} />,
+  }),
+}));
 
-let InvoiceDetailPage: (typeof InvoiceDetailPageTypes)['InvoiceDetailPage'];
+jest.unstable_mockModule('./InvoiceEditDialog.js', () => ({
+  InvoiceEditDialog: (props: { onSaved: () => Promise<unknown>; onClose: () => void }) => (
+    <div role="dialog" aria-label="edit-probe">
+      <button type="button" onClick={() => void props.onSaved()}>
+        edit-saved
+      </button>
+      <button type="button" onClick={props.onClose}>
+        edit-close
+      </button>
+    </div>
+  ),
+}));
 
-// ─── Test fixtures ─────────────────────────────────────────────────────────────
+interface PaymentProbeProps {
+  mode: string;
+  initialValues?: { entryType?: string };
+  name?: string;
+  onClose: () => void;
+  onSaved: (d: unknown) => void;
+}
+jest.unstable_mockModule('./InvoiceDepositFormModal.js', () => ({
+  getEmptyForm: () => ({}),
+  InvoiceDepositFormModal: (props: PaymentProbeProps) => (
+    <div
+      role="dialog"
+      aria-label="payment-probe"
+      data-mode={props.mode}
+      data-entry={props.initialValues?.entryType ?? ''}
+      data-name={props.name ?? ''}
+    >
+      <button type="button" onClick={props.onClose}>
+        payment-close
+      </button>
+      <button type="button" onClick={() => props.onSaved({})}>
+        payment-saved
+      </button>
+    </div>
+  ),
+}));
 
-const MOCK_INVOICE_ID = 'inv-001';
+let InvoiceDetailPage: (typeof PageModule)['InvoiceDetailPage'];
 
-const mockInvoice: Invoice = {
-  id: MOCK_INVOICE_ID,
-  vendorId: 'vendor-1',
-  vendorName: 'Acme Construction',
-  budgetLines: [],
-  remainingAmount: 1500.0,
-  invoiceNumber: 'INV-2026-001',
-  amount: 1500.0,
-  date: '2026-01-15',
-  dueDate: '2026-02-15',
-  status: 'pending',
-  notes: null,
-  deposits: [],
-  finalPaymentAmount: 1500.0,
-  createdBy: {
-    id: 'user-1',
-    displayName: 'Jane Builder',
-    email: 'jane@example.com',
-  },
-  createdAt: '2026-01-15T10:00:00Z',
-  updatedAt: '2026-01-15T10:00:00Z',
-};
+// ─── Fixtures and harness ────────────────────────────────────────────────────
 
-const PAPERLESS_OFF: PaperlessStatusResponse = {
-  configured: false,
-  reachable: false,
-  error: null,
-  paperlessUrl: null,
-  filterTag: null,
-};
-const PAPERLESS_ON: PaperlessStatusResponse = {
-  configured: true,
-  reachable: true,
-  error: null,
-  paperlessUrl: 'https://paperless.example',
-  filterTag: null,
-};
-const CONFIG_OFF: AppConfigResponse = {
-  currency: 'EUR',
-  vatRate: 0.19,
-  autoItemizeEnabled: false,
-  llmEnabled: false,
-};
+const ID = 'inv-001';
 
-/** A quotation of 10,000 with a far-future due date (so the default invoice date never trips validation). */
-const mockQuotation: Invoice = {
-  ...mockInvoice,
-  status: 'quotation',
-  amount: 10000,
-  remainingAmount: 10000,
-  finalPaymentAmount: 10000,
-  dueDate: '2099-01-01',
-};
-
-function paidDeposit(amount: number): InvoiceDeposit {
-  return {
-    id: 'dep-1',
-    invoiceId: MOCK_INVOICE_ID,
-    amount,
-    dueDate: '2026-01-10',
-    paidDate: '2026-01-11',
-    claimedDate: null,
-    description: null,
-    status: 'paid',
-    entryType: 'deposit',
-    budgetSourceId: null,
-    createdBy: null,
-    createdAt: '2026-01-10T00:00:00Z',
-    updatedAt: '2026-01-10T00:00:00Z',
-  };
+function record(over: Partial<InvoiceDetail> = {}): InvoiceDetail {
+  return makeInvoiceDetail({
+    id: ID,
+    vendorId: 'vendor-1',
+    vendorName: 'Acme Construction',
+    invoiceNumber: 'INV-2026-001',
+    ...over,
+  });
 }
 
-// ─── Setup ────────────────────────────────────────────────────────────────────
+function costLinesResponse(
+  lines: ReturnType<typeof makeCostLine>[] = [],
+  remainingAmount = 0,
+): unknown {
+  return { budgetLines: lines, remainingAmount };
+}
+
+const HEADING = 'Acme Construction · INV-2026-001';
+
+function routes(extra?: React.ReactNode) {
+  return (
+    <LocaleProvider>
+      <Routes>
+        <Route path="/budget/invoices/:id" element={<InvoiceDetailPage />} />
+        <Route path="/budget/invoices" element={<div>Invoice List Page</div>} />
+        <Route path="*" element={<div>Elsewhere</div>} />
+      </Routes>
+      {extra}
+    </LocaleProvider>
+  );
+}
+
+function renderPage(entry = `/budget/invoices/${ID}`) {
+  return render(<MemoryRouter initialEntries={[entry]}>{routes(<OriginProbe />)}</MemoryRouter>);
+}
+
+function renderRouted(entry: string | { url: string; state?: unknown } = `/budget/invoices/${ID}`) {
+  const log = createRouterLog();
+  render(
+    <RecordingRouter entries={[entry]} log={log}>
+      {routes()}
+    </RecordingRouter>,
+  );
+  return log;
+}
+
+async function loaded(over: Partial<InvoiceDetail> = {}, entry?: string) {
+  mockFetchInvoiceById.mockResolvedValue(record(over));
+  renderPage(entry);
+  await screen.findByRole('heading', { level: 1, name: /Acme Construction/ });
+}
+
+async function enabledConfirm(prefix: string): Promise<HTMLElement> {
+  const btn = await screen.findByTestId(`${prefix}-confirm`);
+  await waitFor(() => expect(btn).not.toHaveAttribute('aria-disabled'));
+  return btn;
+}
+
+const openMenu = () => fireEvent.click(screen.getByRole('button', { name: 'Page actions' }));
 
 beforeEach(async () => {
-  mockFetchInvoiceById.mockReset();
-  mockUpdateInvoice.mockReset();
-  mockDeleteInvoice.mockReset();
-  mockFetchVendors.mockReset();
-  mockConvertQuotation.mockReset();
-  mockGetPaperlessStatus.mockReset();
-  mockFetchConfig.mockReset();
-  budgetLinesMounts = 0;
-  linkedDocumentsMounts = 0;
-
-  // Default: Paperless and the LLM unavailable for the conversion flow
-  mockGetPaperlessStatus.mockResolvedValue(PAPERLESS_OFF);
-  mockFetchConfig.mockResolvedValue(CONFIG_OFF);
-
-  // Default: successful load
-  mockFetchInvoiceById.mockResolvedValue(mockInvoice);
-  // Default: empty vendor list (vendor search not exercised by most tests)
-  mockFetchVendors.mockResolvedValue({
-    vendors: [] as Vendor[],
-    pagination: { page: 1, pageSize: 50, totalItems: 0, totalPages: 0 },
-  });
-
-  // Deferred import after mock registration
-  const module = (await import('./InvoiceDetailPage.js')) as typeof InvoiceDetailPageTypes;
-  InvoiceDetailPage = module.InvoiceDetailPage;
+  mockFetchInvoiceById.mockReset().mockResolvedValue(record());
+  mockDeleteInvoice.mockReset().mockResolvedValue(undefined);
+  mockChangeInvoiceStatus.mockReset();
+  mockFetchCostLines.mockReset().mockResolvedValue(costLinesResponse());
+  mockFetchBudgetSources.mockReset().mockResolvedValue({ budgetSources: [] });
+  mockListHistory
+    .mockReset()
+    .mockResolvedValue({ items: [], pagination: { page: 1, pageSize: 20, totalItems: 0 } });
+  mockFetchDeleteImpact
+    .mockReset()
+    .mockResolvedValue({ entityType: 'invoice', id: ID, effects: [] });
+  mockShowToast.mockReset();
+  mockShowUndoToast.mockReset();
+  documentsFact = null;
+  lastCostSectionProps = null;
+  document.title = 'initial';
+  ({ InvoiceDetailPage } = (await import('./InvoiceDetailPage.js')) as typeof PageModule);
 });
 
 afterEach(() => {
   jest.restoreAllMocks();
 });
 
-// ─── Helper ───────────────────────────────────────────────────────────────────
+// ─── States ──────────────────────────────────────────────────────────────────
 
-function renderPage(id = MOCK_INVOICE_ID) {
-  return render(
-    <MemoryRouter initialEntries={[`/budget/invoices/${id}`]}>
-      <Routes>
-        <Route path="/budget/invoices/:id" element={<InvoiceDetailPage />} />
-        <Route path="/budget/invoices" element={<div>Invoice List Page</div>} />
-      </Routes>
-    </MemoryRouter>,
-  );
-}
+describe('InvoiceDetailPage states (S11)', () => {
+  function trail(): string[] {
+    const nav = screen.getByRole('navigation', { name: 'You are here' });
+    return within(nav)
+      .getAllByRole('link')
+      .map((a) => (a.textContent ?? '').replace('‹', ''));
+  }
 
-// ─── Tests ────────────────────────────────────────────────────────────────────
-
-describe('InvoiceDetailPage', () => {
-  describe('loading state', () => {
-    it('renders "Loading invoice..." before fetchInvoiceById resolves', () => {
-      mockFetchInvoiceById.mockImplementation(() => new Promise(() => {}));
-      renderPage();
-      expect(screen.getByText('Loading invoice...')).toBeInTheDocument();
-    });
+  it('loading: one "Invoice" h1, the Money > Invoices trail, the tab title and a skeleton', () => {
+    mockFetchInvoiceById.mockImplementation(() => new Promise(() => {}));
+    renderPage();
+    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+    expect(screen.getByRole('heading', { level: 1, name: 'Invoice' })).toBeInTheDocument();
+    expect(trail()).toEqual(['Money', 'Invoices']);
+    expect(document.title).toBe('Invoice · Money · Cornerstone');
+    expect(screen.getByRole('status', { name: 'Loading invoice...' })).toBeInTheDocument();
   });
 
-  describe('error state', () => {
-    it('renders "Invoice not found" when fetchInvoiceById rejects with 404', async () => {
-      mockFetchInvoiceById.mockRejectedValue(
-        new MockApiClientError(404, { code: 'NOT_FOUND', message: 'Invoice not found.' }),
-      );
-      renderPage();
-
-      await waitFor(() => expect(screen.getByText(/Invoice not found/i)).toBeInTheDocument());
-    });
-
-    it('renders generic error message on non-404 API error', async () => {
-      mockFetchInvoiceById.mockRejectedValue(
-        new MockApiClientError(500, { code: 'INTERNAL_ERROR', message: 'Internal server error' }),
-      );
-      renderPage();
-
-      // #2113: API errors are shown via the errors namespace translation, never the raw message
-      await waitFor(() =>
-        expect(
-          screen.getByText('An unexpected error occurred. Please try again.'),
-        ).toBeInTheDocument(),
-      );
-      expect(screen.queryByText(/Internal server error/i)).not.toBeInTheDocument();
-    });
-
-    it('renders generic error message on network failure', async () => {
-      mockFetchInvoiceById.mockRejectedValue(new Error('Network error'));
-      renderPage();
-
-      await waitFor(() => expect(screen.getByText(/Invoice not found/i)).toBeInTheDocument());
-    });
-  });
-
-  describe('successful render', () => {
-    it('renders page heading with the invoice number', async () => {
-      renderPage();
-
-      await waitFor(() =>
-        expect(
-          screen.getByRole('heading', { name: /#INV-2026-001/i, level: 1 }),
-        ).toBeInTheDocument(),
-      );
-    });
-
-    it('renders the vendor name', async () => {
-      renderPage();
-
-      await waitFor(() => expect(screen.getByText('Acme Construction')).toBeInTheDocument());
-    });
-
-    it('renders the formatted amount', async () => {
-      renderPage();
-
-      // Amount 1500 formatted as currency (mock returns $1500.00)
-      await waitFor(() => expect(screen.getByText('$1500.00')).toBeInTheDocument());
-    });
-
-    it('renders the status badge', async () => {
-      renderPage();
-
-      // The page renders the status badge in two places: the page header and the info list
-      await waitFor(() => expect(screen.getAllByText('Pending').length).toBeGreaterThanOrEqual(1));
-    });
-
-    it('renders the invoice number in the details list', async () => {
-      renderPage();
-
-      await waitFor(() => expect(screen.getByText('Invoice #')).toBeInTheDocument());
-    });
-
-    it('renders "Invoice Details" section heading', async () => {
-      renderPage();
-
-      await waitFor(() =>
-        expect(
-          screen.getByRole('heading', { name: 'Invoice Details', level: 2 }),
-        ).toBeInTheDocument(),
-      );
-    });
-  });
-
-  describe('LinkedDocumentsSection integration', () => {
-    it('renders the LinkedDocumentsSection component after loading', async () => {
-      renderPage();
-
-      await waitFor(() =>
-        expect(screen.getByTestId('linked-documents-section')).toBeInTheDocument(),
-      );
-    });
-
-    it('passes entityType="invoice" to LinkedDocumentsSection', async () => {
-      renderPage();
-
-      await waitFor(() => {
-        const section = screen.getByTestId('linked-documents-section');
-        expect(section).toHaveAttribute('data-entity-type', 'invoice');
-      });
-    });
-
-    it('passes the invoice ID as entityId to LinkedDocumentsSection', async () => {
-      renderPage(MOCK_INVOICE_ID);
-
-      await waitFor(() => {
-        const section = screen.getByTestId('linked-documents-section');
-        expect(section).toHaveAttribute('data-entity-id', MOCK_INVOICE_ID);
-      });
-    });
-  });
-
-  describe('InvoiceBudgetLinesSection integration', () => {
-    it('renders InvoiceBudgetLinesSection after invoice loads', async () => {
-      renderPage();
-
-      await waitFor(() =>
-        expect(screen.getByTestId('invoice-budget-lines-section')).toBeInTheDocument(),
-      );
-    });
-
-    it('passes the invoice ID to InvoiceBudgetLinesSection', async () => {
-      renderPage(MOCK_INVOICE_ID);
-
-      await waitFor(() => {
-        const section = screen.getByTestId('invoice-budget-lines-section');
-        expect(section).toHaveAttribute('data-invoice-id', MOCK_INVOICE_ID);
-      });
-    });
-
-    it('passes the invoice amount as invoiceTotal to InvoiceBudgetLinesSection', async () => {
-      renderPage();
-
-      await waitFor(() => {
-        const section = screen.getByTestId('invoice-budget-lines-section');
-        expect(section).toHaveAttribute('data-invoice-total', '1500');
-      });
-    });
-  });
-
-  describe('edit modal no longer contains legacy budget pickers', () => {
-    it('edit modal status select lists INVOICE_STATUSES in order with translated labels', async () => {
-      renderPage();
-      await waitFor(() =>
-        expect(
-          screen.getByRole('heading', { name: /#INV-2026-001/i, level: 1 }),
-        ).toBeInTheDocument(),
-      );
-      screen.getByRole('button', { name: /^Edit$/i }).click();
-      await waitFor(() =>
-        expect(screen.getByRole('heading', { name: 'Edit Invoice', level: 2 })).toBeInTheDocument(),
-      );
-
-      const select = document.getElementById('edit-status') as HTMLSelectElement;
-
-      expect(Array.from(select.options).map((o) => [o.value, o.textContent])).toEqual(
-        INVOICE_STATUSES.map((status) => [status, enBudget.invoiceDetail.statusLabels[status]]),
-      );
-    });
-
-    it('edit modal does not render a work item picker', async () => {
-      renderPage();
-      await waitFor(() =>
-        expect(
-          screen.getByRole('heading', { name: /#INV-2026-001/i, level: 1 }),
-        ).toBeInTheDocument(),
-      );
-
-      // Open edit modal
-      const editButton = screen.getByRole('button', { name: /^Edit$/i });
-      editButton.click();
-
-      await waitFor(() =>
-        expect(screen.getByRole('heading', { name: 'Edit Invoice', level: 2 })).toBeInTheDocument(),
-      );
-
-      // No work item or household item pickers in the edit modal
-      expect(screen.queryByTestId('work-item-picker')).not.toBeInTheDocument();
-      expect(screen.queryByTestId('household-item-picker')).not.toBeInTheDocument();
-    });
-
-    it('edit modal does not render a "— or —" separator', async () => {
-      renderPage();
-      await waitFor(() =>
-        expect(
-          screen.getByRole('heading', { name: /#INV-2026-001/i, level: 1 }),
-        ).toBeInTheDocument(),
-      );
-
-      const editButton = screen.getByRole('button', { name: /^Edit$/i });
-      editButton.click();
-
-      await waitFor(() =>
-        expect(screen.getByRole('heading', { name: 'Edit Invoice', level: 2 })).toBeInTheDocument(),
-      );
-
-      expect(screen.queryByText('— or —')).not.toBeInTheDocument();
-    });
-  });
-
-  describe('vendor SearchPicker in edit modal (#1736)', () => {
-    beforeEach(() => {
-      capturedSearchPickerOnChange = null;
-    });
-
-    it('edit modal renders vendor SearchPicker pre-populated with current vendor name', async () => {
-      renderPage();
-      await waitFor(() =>
-        expect(
-          screen.getByRole('heading', { name: /#INV-2026-001/i, level: 1 }),
-        ).toBeInTheDocument(),
-      );
-
-      screen.getByRole('button', { name: /^Edit$/i }).click();
-
-      await waitFor(() =>
-        expect(screen.getByRole('heading', { name: 'Edit Invoice', level: 2 })).toBeInTheDocument(),
-      );
-
-      const picker = screen.getByTestId('search-picker-edit-vendor');
-      expect(picker).toHaveAttribute('data-initial-title', 'Acme Construction');
-    });
-
-    it('selecting a different vendor and submitting sends PATCH with new vendorId while path uses original', async () => {
-      mockUpdateInvoice.mockResolvedValue({
-        ...mockInvoice,
-        vendorId: 'vendor-2',
-        vendorName: 'Builder Co',
-      });
-
-      renderPage();
-      await waitFor(() =>
-        expect(
-          screen.getByRole('heading', { name: /#INV-2026-001/i, level: 1 }),
-        ).toBeInTheDocument(),
-      );
-
-      screen.getByRole('button', { name: /^Edit$/i }).click();
-
-      await waitFor(() =>
-        expect(screen.getByRole('heading', { name: 'Edit Invoice', level: 2 })).toBeInTheDocument(),
-      );
-
-      // Simulate selecting a different vendor
-      await act(async () => {
-        capturedSearchPickerOnChange?.('vendor-2');
-      });
-
-      // Submit the form
-      const saveButton = screen.getByRole('button', { name: /^Save Changes$/i });
-      await act(async () => {
-        fireEvent.click(saveButton);
-      });
-
-      await waitFor(() => expect(mockUpdateInvoice).toHaveBeenCalledTimes(1));
-
-      const [pathVendorId, invoiceId, body] = mockUpdateInvoice.mock.calls[0] as [
-        string,
-        string,
-        Record<string, unknown>,
-      ];
-      expect(pathVendorId).toBe('vendor-1');
-      expect(invoiceId).toBe(MOCK_INVOICE_ID);
-      expect(body.vendorId).toBe('vendor-2');
-    });
-
-    it('submitting with vendor cleared shows vendorRequired error and does not call updateInvoice', async () => {
-      renderPage();
-      await waitFor(() =>
-        expect(
-          screen.getByRole('heading', { name: /#INV-2026-001/i, level: 1 }),
-        ).toBeInTheDocument(),
-      );
-
-      screen.getByRole('button', { name: /^Edit$/i }).click();
-
-      await waitFor(() =>
-        expect(screen.getByRole('heading', { name: 'Edit Invoice', level: 2 })).toBeInTheDocument(),
-      );
-
-      // Clear the vendor selection
-      await act(async () => {
-        capturedSearchPickerOnChange?.('');
-      });
-
-      // Submit the form
-      const saveButton = screen.getByRole('button', { name: /^Save Changes$/i });
-      await act(async () => {
-        fireEvent.click(saveButton);
-      });
-
-      await waitFor(() => expect(screen.getByText('Please select a vendor')).toBeInTheDocument());
-
-      expect(mockUpdateInvoice).not.toHaveBeenCalled();
-    });
-
-    it('404 response from updateInvoice surfaces vendorNotFound error without navigating away', async () => {
-      mockUpdateInvoice.mockRejectedValue(
-        new MockApiClientError(404, { code: 'NOT_FOUND', message: 'Vendor not found' }),
-      );
-
-      renderPage();
-      await waitFor(() =>
-        expect(
-          screen.getByRole('heading', { name: /#INV-2026-001/i, level: 1 }),
-        ).toBeInTheDocument(),
-      );
-
-      screen.getByRole('button', { name: /^Edit$/i }).click();
-
-      await waitFor(() =>
-        expect(screen.getByRole('heading', { name: 'Edit Invoice', level: 2 })).toBeInTheDocument(),
-      );
-
-      // Submit with default pre-populated vendor (vendor-1 is valid)
-      const saveButton = screen.getByRole('button', { name: /^Save Changes$/i });
-      await act(async () => {
-        fireEvent.click(saveButton);
-      });
-
-      await waitFor(() =>
-        expect(screen.getByText('The selected vendor could not be found')).toBeInTheDocument(),
-      );
-
-      // Modal should still be open
-      expect(screen.getByRole('heading', { name: 'Edit Invoice', level: 2 })).toBeInTheDocument();
-    });
-  });
-  // ─── Story #2107: quotation-to-final-invoice conversion ─────────────────────
-
-  describe('quotation conversion (#2107)', () => {
-    async function renderQuotation(invoice: Invoice = mockQuotation) {
-      mockFetchInvoiceById.mockResolvedValue(invoice);
-      renderPage();
-      await screen.findByTestId('invoice-budget-lines-section');
-    }
-
-    async function openConvertModal() {
-      fireEvent.click(await screen.findByTestId('convert-quotation-button'));
-      return screen.findByTestId('convert-quotation-form');
-    }
-
-    it('scenario 45: shows the Convert button for a quotation', async () => {
-      await renderQuotation();
-
-      const button = screen.getByTestId('convert-quotation-button');
-      expect(button).toHaveTextContent('Convert to final invoice');
-      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    });
-
-    it('scenario 45: does not show the Convert button for a pending invoice', async () => {
-      await renderQuotation(mockInvoice);
-
-      expect(screen.queryByTestId('convert-quotation-button')).not.toBeInTheDocument();
-    });
-
-    it.each(['paid', 'claimed'] as const)(
-      'does not show the Convert button for a %s invoice',
-      async (status) => {
-        await renderQuotation({ ...mockInvoice, status });
-
-        expect(screen.queryByTestId('convert-quotation-button')).not.toBeInTheDocument();
-      },
+  it('not found: "Invoice not found" is the only h1, with the trail, the tab title and no error h2', async () => {
+    mockFetchInvoiceById.mockRejectedValue(
+      new ApiClientError(404, { code: 'NOT_FOUND', message: 'x' }),
     );
+    renderPage();
+    await screen.findByRole('heading', { level: 1, name: 'Invoice not found' });
+    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+    expect(screen.queryByRole('heading', { level: 2 })).toBeNull();
+    expect(trail()).toEqual(['Money', 'Invoices']);
+    await waitFor(() => expect(document.title).toBe('Invoice not found · Money · Cornerstone'));
+    expect(screen.getByRole('alert')).toHaveTextContent('Invoice not found.');
+  });
 
-    it('scenario 45: clicking the button opens the conversion modal with the invoice values', async () => {
-      await renderQuotation();
+  it('server error: "Invoice" h1 plus the card h2 "Error", the trail and a translated message', async () => {
+    mockFetchInvoiceById.mockRejectedValue(
+      new ApiClientError(500, { code: 'INTERNAL_ERROR', message: 'raw prose' }),
+    );
+    renderPage();
+    await screen.findByRole('heading', { level: 2, name: 'Error' });
+    expect(screen.getByRole('heading', { level: 1, name: 'Invoice' })).toBeInTheDocument();
+    expect(trail()).toEqual(['Money', 'Invoices']);
+    expect(screen.getByRole('alert')).not.toHaveTextContent('raw prose');
+  });
 
-      await openConvertModal();
+  it('a network failure shows the not-found text under an "Invoice" h1', async () => {
+    mockFetchInvoiceById.mockRejectedValue(new Error('offline'));
+    renderPage();
+    await screen.findByRole('heading', { level: 2, name: 'Error' });
+    expect(screen.getByRole('alert')).toHaveTextContent('Invoice not found.');
+  });
 
-      const dialogs = screen.getAllByRole('dialog');
-      expect(dialogs).toHaveLength(1);
-      expect(screen.getByText('Convert quotation to final invoice')).toBeInTheDocument();
-      expect(screen.getByTestId('convert-final-amount')).toHaveValue(10000);
-      expect(screen.getByTestId('convert-invoice-number')).toHaveValue('INV-2026-001');
+  it('Retry on the error card loads the invoice again', async () => {
+    mockFetchInvoiceById.mockRejectedValue(
+      new ApiClientError(500, { code: 'INTERNAL_ERROR', message: 'x' }),
+    );
+    renderPage();
+    const retry = await screen.findByRole('button', { name: 'Retry' });
+    mockFetchInvoiceById.mockResolvedValue(record());
+    await userEvent.click(retry);
+    await screen.findByRole('heading', { level: 1, name: HEADING });
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('"Back to Invoices" on the error card navigates to the Invoices list (push)', async () => {
+    mockFetchInvoiceById.mockRejectedValue(
+      new ApiClientError(404, { code: 'NOT_FOUND', message: 'x' }),
+    );
+    const log = renderRouted();
+    await userEvent.click(await screen.findByRole('button', { name: 'Back to Invoices' }));
+    expect(log.actions).toEqual(['PUSH /budget/invoices']);
+    expect(await screen.findByText('Invoice List Page')).toBeInTheDocument();
+  });
+
+  it('error actions are secondary buttons, not primary', async () => {
+    mockFetchInvoiceById.mockRejectedValue(
+      new ApiClientError(404, { code: 'NOT_FOUND', message: 'x' }),
+    );
+    renderPage();
+    for (const name of ['Back to Invoices', 'Retry']) {
+      const button = await screen.findByRole('button', { name });
+      expect(button.className).toContain('btnSecondary');
+      expect(button.className).not.toContain('btnPrimary');
+    }
+  });
+
+  it('redirects to the Invoices list when the route has no id', async () => {
+    render(
+      <MemoryRouter initialEntries={['/no-id']}>
+        <Routes>
+          <Route path="/no-id" element={<InvoiceDetailPage />} />
+          <Route path="/budget/invoices" element={<div>Invoice List Page</div>} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    expect(await screen.findByText('Invoice List Page')).toBeInTheDocument();
+    expect(mockFetchInvoiceById).not.toHaveBeenCalled();
+  });
+
+  it('does not navigate on mount and replaces nothing', async () => {
+    const log = renderRouted();
+    await screen.findByRole('heading', { level: 1, name: HEADING });
+    expect(log.actions).toEqual([]);
+  });
+});
+
+// ─── Header ──────────────────────────────────────────────────────────────────
+
+describe('InvoiceDetailPage header (S11)', () => {
+  it('shows company and number as the one h1 and tab title, with the trail and no Back link', async () => {
+    await loaded();
+    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+    expect(screen.getByRole('heading', { level: 1, name: HEADING })).toBeInTheDocument();
+    await waitFor(() => expect(document.title).toBe(`${HEADING} · Money · Cornerstone`));
+    expect(screen.queryByTestId('breadcrumbs-back')).toBeNull();
+  });
+
+  it('marks the h1 as user text when the company or the number has content, and not otherwise', async () => {
+    await loaded();
+    expect(screen.getByRole('heading', { level: 1 })).toHaveAttribute('lang', 'en');
+  });
+
+  it('a blank company and number make the h1 a translated fallback with no language', async () => {
+    mockFetchInvoiceById.mockResolvedValue(record({ vendorName: '  ', invoiceNumber: null }));
+    renderPage();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Invoice' })).not.toHaveAttribute(
+      'lang',
+    );
+    await screen.findByTestId('invoice-header');
+  });
+
+  it('a blank company with a number still makes the h1 user text', async () => {
+    mockFetchInvoiceById.mockResolvedValue(record({ vendorName: '', invoiceNumber: 'INV-7' }));
+    renderPage();
+    await screen.findByTestId('invoice-header');
+    expect(screen.getByRole('heading', { level: 1 })).toHaveAttribute('lang', 'en');
+  });
+
+  it('an offer without a number: company and "Offer"', async () => {
+    await loaded({ status: 'quotation', invoiceNumber: null });
+    expect(
+      screen.getByRole('heading', { level: 1, name: 'Acme Construction · Offer' }),
+    ).toBeInTheDocument();
+  });
+
+  it('offers Back to the company the invoice was opened from', async () => {
+    mockFetchInvoiceById.mockResolvedValue(record());
+    const log = renderRouted({
+      url: `/budget/invoices/${ID}`,
+      state: { origin: { to: '/companies/vendor-1', name: 'Acme Construction' } },
+    });
+    const back = await screen.findByTestId('breadcrumbs-back');
+    expect(back).toHaveAttribute('href', '/companies/vendor-1');
+    expect(log.actions).toEqual([]);
+  });
+
+  it('puts the company link and the notes in the description, the link carrying this page as origin', async () => {
+    await loaded({ notes: 'Roof tiles for the garage' });
+    const description = screen.getByTestId('invoice-header-description');
+    expect(description).toHaveTextContent('Acme Construction · Roof tiles for the garage');
+    const link = within(description).getByTestId('invoice-company-link');
+    expect(link).toHaveAttribute('href', '/companies/vendor-1');
+    expect(link).toHaveAttribute('lang', 'en');
+    expect(link.className).toContain('companyLink');
+    await userEvent.click(link);
+    await screen.findByText('Elsewhere');
+    expect(probedOrigin()).toEqual({ to: `/budget/invoices/${ID}`, name: HEADING });
+  });
+
+  it('shows only the company link without notes', async () => {
+    await loaded({ notes: null });
+    expect(screen.getByTestId('invoice-header-description')).toHaveTextContent(
+      /^Acme Construction$/,
+    );
+  });
+
+  it('hands the cost lines section the invoice as host, the page controller and the origin', async () => {
+    await loaded({ amount: 1500, vendorId: 'vendor-9' });
+    const section = screen.getByTestId('invoice-budget-lines-section');
+    expect(section).toHaveAttribute('data-has-controller', 'true');
+    expect(lastCostSectionProps?.host).toMatchObject({
+      id: ID,
+      status: 'pending',
+      amount: 1500,
+      vendorId: 'vendor-9',
+      label: HEADING,
+    });
+    expect(JSON.parse(section.getAttribute('data-link-state') ?? 'null')).toEqual({
+      origin: { to: `/budget/invoices/${ID}`, name: HEADING },
+    });
+  });
+
+  describe('D-07 status chip through the shared Badge', () => {
+    it('D-07: an invoice header chip renders through the shared Badge with the To pay class', async () => {
+      await loaded({ status: 'pending' });
+      const chip = screen.getByTestId('invoice-status-badge');
+      expect(chip.tagName).toBe('BUTTON');
+      expect(chip).toHaveTextContent('To pay');
+      expect(chip.className).toContain('chip');
+      expect(chip.className).toContain('pending');
     });
 
-    it('Cancel closes the modal without calling the API', async () => {
-      await renderQuotation();
-      await openConvertModal();
+    it('D-07: an offer shows no chip, and its final-payment row Badge reads "Offer" with the offer class', async () => {
+      await loaded(
+        {
+          status: 'quotation',
+          deposits: [makePayment({ id: 'p1', invoiceId: ID })],
+        },
+        `/budget/invoices/${ID}?tab=payments`,
+      );
+      expect(screen.queryByTestId('invoice-status-badge')).toBeNull();
+      const row = await screen.findByTestId('invoice-progress-payments-row-final-payment');
+      const badge = within(row).getByText('Offer');
+      expect(badge.className).toContain('badge');
+      expect(badge.className).toContain('offer');
+      expect(badge.className).not.toContain('quotation');
+    });
+  });
 
-      fireEvent.click(screen.getByTestId('convert-cancel'));
-
-      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-      expect(mockConvertQuotation).not.toHaveBeenCalled();
-      expect(screen.getByTestId('convert-quotation-button')).toBeInTheDocument();
+  describe('invoice vs offer', () => {
+    it('an offer: Add progress payment is the one primary, Convert is the secondary, and there is no chip', async () => {
+      await loaded({ status: 'quotation' });
+      const primary = screen.getByTestId('invoice-primary-add-payment');
+      expect(primary).toHaveTextContent('Add progress payment');
+      expect(primary.className).toContain('primary');
+      const secondary = screen.getByTestId('convert-quotation-button');
+      expect(secondary).toHaveTextContent('Convert to final invoice');
+      expect(secondary.tagName).toBe('A');
+      expect(secondary.className).toContain('convertLink');
+      expect(secondary.className).not.toContain('primary');
+      expect(screen.queryByTestId('invoice-secondary-add-payment')).toBeNull();
+      expect(screen.queryByTestId('invoice-status-badge')).toBeNull();
+      expect(screen.getByTestId('invoice-header').querySelectorAll('.primary')).toHaveLength(1);
     });
 
-    it('scenario 45: switching to the document picker shows exactly one dialog and returns to the form', async () => {
-      mockGetPaperlessStatus.mockResolvedValue(PAPERLESS_ON);
-      await renderQuotation();
-      await openConvertModal();
-      fireEvent.click(await screen.findByTestId('convert-select-document'));
-
-      expect(screen.getAllByRole('dialog')).toHaveLength(1);
-      expect(screen.getByTestId('stub-picker')).toBeInTheDocument();
-      expect(screen.queryByTestId('convert-quotation-form')).not.toBeInTheDocument();
-      expect(screen.getByTestId('stub-picker-url')).toHaveTextContent('https://paperless.example');
-
-      fireEvent.click(screen.getByTestId('stub-picker-select'));
-
-      expect(screen.getAllByRole('dialog')).toHaveLength(1);
-      expect(screen.queryByTestId('stub-picker')).not.toBeInTheDocument();
-      expect(screen.getByTestId('convert-selected-document')).toHaveTextContent('Picked.pdf');
-      // form values survive the round trip
-      expect(screen.getByTestId('convert-final-amount')).toHaveValue(10000);
+    it('Convert is a link to the Convert page, and no conversion dialog renders', async () => {
+      await loaded({ status: 'quotation' });
+      const link = screen.getByTestId('convert-quotation-button');
+      expect(link.tagName).toBe('A');
+      expect(link).toHaveAttribute('href', `/budget/invoices/${ID}/convert`);
+      expect(screen.queryByRole('dialog')).toBeNull();
     });
 
-    it.each(['stub-picker-close', 'stub-picker-manual'])(
-      'closing the picker via %s returns to the form without a document',
-      async (testId) => {
-        mockGetPaperlessStatus.mockResolvedValue(PAPERLESS_ON);
-        await renderQuotation();
-        await openConvertModal();
-        fireEvent.click(await screen.findByTestId('convert-select-document'));
+    it('Convert carries this offer as the origin so the Convert page can step back', async () => {
+      await loaded({ status: 'quotation' });
+      await userEvent.click(screen.getByTestId('convert-quotation-button'));
+      expect(probedPath()).toBe(`/budget/invoices/${ID}/convert`);
+      expect(probedOrigin()).toEqual({ to: `/budget/invoices/${ID}`, name: HEADING });
+    });
 
-        fireEvent.click(screen.getByTestId(testId));
+    it('an invoice has no Convert button', async () => {
+      await loaded({ status: 'pending' });
+      expect(screen.queryByTestId('convert-quotation-button')).toBeNull();
+    });
 
-        expect(screen.getAllByRole('dialog')).toHaveLength(1);
-        expect(screen.getByTestId('convert-quotation-form')).toBeInTheDocument();
-        expect(screen.getByTestId('convert-selected-document')).toHaveTextContent(
-          'No document selected',
+    it('names the strip and the tabs after the type: "Offer summary" and "Invoice summary"', async () => {
+      await loaded({ status: 'quotation' });
+      expect(screen.getByRole('region', { name: 'Offer summary' })).toBeInTheDocument();
+    });
+
+    it('an invoice strip is "Invoice summary"', async () => {
+      await loaded();
+      expect(screen.getByRole('region', { name: 'Invoice summary' })).toBeInTheDocument();
+    });
+
+    it.each([
+      ['pending', 'invoice-primary-mark-paid'],
+      ['paid', 'invoice-primary-bank-report'],
+      ['claimed', 'invoice-primary-add-payment'],
+    ] as const)('a %s invoice has the primary %s', async (status, testId) => {
+      await loaded({ status });
+      expect(screen.getByTestId(testId)).toBeInTheDocument();
+      for (const other of [
+        'invoice-primary-mark-paid',
+        'invoice-primary-bank-report',
+        'invoice-primary-add-payment',
+      ].filter((id) => id !== testId)) {
+        expect(screen.queryByTestId(other)).toBeNull();
+      }
+    });
+
+    it.each(['pending', 'paid'] as const)(
+      'a %s invoice has Add progress payment as its secondary; claimed has none',
+      async (status) => {
+        await loaded({ status });
+        expect(screen.getByTestId('invoice-secondary-add-payment')).toHaveTextContent(
+          'Add progress payment',
         );
       },
     );
 
-    it('scenario 45: switching to the refund modal shows exactly one dialog with a locked refund preset', async () => {
-      await renderQuotation({ ...mockQuotation, deposits: [paidDeposit(6000)] });
-      await openConvertModal();
-      fireEvent.change(screen.getByTestId('convert-final-amount'), { target: { value: '5000' } });
-
-      fireEvent.click(screen.getByTestId('convert-add-refund'));
-
-      expect(screen.getAllByRole('dialog')).toHaveLength(1);
-      expect(screen.queryByTestId('convert-quotation-form')).not.toBeInTheDocument();
-      const props = JSON.parse(screen.getByTestId('stub-refund-props').textContent!) as {
-        mode: string;
-        lockEntryType: boolean;
-        initialValues: Record<string, unknown>;
-      };
-      expect(props.mode).toBe('add');
-      expect(props.lockEntryType).toBe(true);
-      expect(props.initialValues).toMatchObject({
-        entryType: 'refund',
-        status: 'pending',
-        amount: '1000.00',
-      });
-    });
-
-    it('cancelling the refund modal returns to the form and keeps the entered amount', async () => {
-      await renderQuotation({ ...mockQuotation, deposits: [paidDeposit(6000)] });
-      await openConvertModal();
-      fireEvent.change(screen.getByTestId('convert-final-amount'), { target: { value: '5000' } });
-      fireEvent.click(screen.getByTestId('convert-add-refund'));
-
-      fireEvent.click(screen.getByTestId('stub-refund-close'));
-
-      expect(screen.getAllByRole('dialog')).toHaveLength(1);
-      expect(screen.getByTestId('convert-final-amount')).toHaveValue(5000);
-      expect(screen.getByTestId('convert-overpaid-banner')).toBeInTheDocument();
-    });
-
-    it('saving the refund silently refreshes the invoice (no page loader) and returns to the form', async () => {
-      const refunded: Invoice = {
-        ...mockQuotation,
-        deposits: [
-          paidDeposit(6000),
-          { ...paidDeposit(1000), id: 'ref-1', entryType: 'refund', status: 'pending' },
-        ],
-      };
-      mockFetchInvoiceById.mockResolvedValueOnce({
-        ...mockQuotation,
-        deposits: [paidDeposit(6000)],
-      });
-      mockFetchInvoiceById.mockResolvedValue(refunded);
-      renderPage();
-      await screen.findByTestId('invoice-budget-lines-section');
-      await openConvertModal();
-      fireEvent.change(screen.getByTestId('convert-final-amount'), { target: { value: '5000' } });
-      fireEvent.click(screen.getByTestId('convert-add-refund'));
-      expect(mockFetchInvoiceById).toHaveBeenCalledTimes(1);
-
-      fireEvent.click(screen.getByTestId('stub-refund-save'));
-
-      await waitFor(() =>
-        expect(screen.queryByTestId('convert-overpaid-banner')).not.toBeInTheDocument(),
-      );
-      expect(mockFetchInvoiceById).toHaveBeenCalledTimes(2);
-      expect(screen.queryByText('Loading invoice...')).not.toBeInTheDocument();
-      expect(screen.getAllByRole('dialog')).toHaveLength(1);
-      expect(screen.getByTestId('convert-final-amount')).toHaveValue(5000);
-      expect(screen.getByTestId('convert-confirm')).toBeEnabled();
-    });
-
-    it('scenario 45: after a successful conversion the status shows Pending, the button is gone and the amount is updated', async () => {
-      const converted: Invoice = {
-        ...mockQuotation,
-        status: 'pending',
-        amount: 10500,
-        finalPaymentAmount: 10500,
-        remainingAmount: 10500,
-        notes: 'Converted from quotation of $10000.00 on 2026-09-30.',
-      };
-      mockConvertQuotation.mockResolvedValue(converted);
-      await renderQuotation();
-      expect(screen.queryByText('Pending')).not.toBeInTheDocument();
-      await openConvertModal();
-      fireEvent.change(screen.getByTestId('convert-final-amount'), { target: { value: '10500' } });
-
-      await act(async () => {
-        fireEvent.click(screen.getByTestId('convert-confirm'));
-      });
-
-      await waitFor(() =>
-        expect(screen.queryByTestId('convert-quotation-button')).not.toBeInTheDocument(),
-      );
-      expect(mockConvertQuotation).toHaveBeenCalledTimes(1);
-      expect(mockConvertQuotation.mock.calls[0]![0]).toBe(MOCK_INVOICE_ID);
-      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-      expect(screen.getAllByText('Pending').length).toBeGreaterThanOrEqual(1);
-      expect(screen.getAllByText('$10500.00').length).toBeGreaterThanOrEqual(1);
-      expect(screen.getByText(/Converted from quotation of/)).toBeInTheDocument();
-    });
-
-    it('remounts the budget lines and linked documents sections after conversion', async () => {
-      mockConvertQuotation.mockResolvedValue({ ...mockQuotation, status: 'pending' });
-      await renderQuotation();
-      await waitFor(() => expect(budgetLinesMounts).toBe(1));
-      expect(linkedDocumentsMounts).toBe(1);
-      await openConvertModal();
-
-      await act(async () => {
-        fireEvent.click(screen.getByTestId('convert-confirm'));
-      });
-
-      await waitFor(() => expect(budgetLinesMounts).toBe(2));
-      expect(linkedDocumentsMounts).toBe(2);
-    });
-
-    it('moves focus to the page heading after conversion', async () => {
-      mockConvertQuotation.mockResolvedValue({ ...mockQuotation, status: 'pending' });
-      await renderQuotation();
-      await openConvertModal();
-
-      await act(async () => {
-        fireEvent.click(screen.getByTestId('convert-confirm'));
-      });
-
-      await waitFor(() =>
-        expect(screen.getByRole('heading', { level: 1, name: /#INV-2026-001/ })).toHaveFocus(),
-      );
-    });
-
-    it('a failed conversion keeps the modal open with the error and the quotation state', async () => {
-      mockConvertQuotation.mockRejectedValue(
-        new MockApiClientError(409, { code: 'INVOICE_NOT_QUOTATION', message: 'x' }),
-      );
-      mockFetchInvoiceById.mockResolvedValue(mockQuotation);
-      await renderQuotation();
-      await openConvertModal();
-
-      await act(async () => {
-        fireEvent.click(screen.getByTestId('convert-confirm'));
-      });
-
-      expect(
-        await screen.findByText(
-          'This invoice is no longer a quotation. The page has been refreshed.',
-        ),
-      ).toBeInTheDocument();
-      expect(screen.getByTestId('convert-quotation-form')).toBeInTheDocument();
-      expect(budgetLinesMounts).toBe(1);
+    it('a submitted invoice has no secondary and shows no chip menu', async () => {
+      await loaded({ status: 'claimed' });
+      expect(screen.queryByTestId('invoice-secondary-add-payment')).toBeNull();
+      expect(screen.getByTestId('invoice-status-badge').tagName).toBe('SPAN');
     });
   });
 
-  // ─── #2108 / #2109 / #2113: translated error surfaces ───────────────────────
-
-  describe('translated API errors (#2108, #2109, #2113)', () => {
-    async function openEditAndSave() {
-      renderPage();
-      await waitFor(() =>
-        expect(
-          screen.getByRole('heading', { name: /#INV-2026-001/i, level: 1 }),
-        ).toBeInTheDocument(),
-      );
-      await act(async () => {
-        fireEvent.click(screen.getByRole('button', { name: /^Edit$/i }));
+  describe('status change', () => {
+    it('Mark paid (primary) applies at once with no date step, and offers Undo', async () => {
+      mockChangeInvoiceStatus.mockResolvedValue({
+        record: record({ status: 'paid' }),
+        undo: TOKEN,
       });
+      await loaded({ status: 'pending' });
+      await userEvent.click(screen.getByTestId('invoice-primary-mark-paid'));
+      await waitFor(() => expect(mockChangeInvoiceStatus).toHaveBeenCalledTimes(1));
+      expect(mockChangeInvoiceStatus).toHaveBeenCalledWith('vendor-1', ID, { status: 'paid' });
+      expect(screen.queryByRole('dialog')).toBeNull();
+      await waitFor(() => expect(mockShowUndoToast).toHaveBeenCalledTimes(1));
+      expect(mockShowUndoToast.mock.calls[0]![0]).toMatchObject({
+        dedupeKey: `invoice:${ID}`,
+        message: expect.stringContaining(HEADING),
+      });
+    });
+
+    it('refreshes the record silently after a change, without a skeleton', async () => {
+      mockChangeInvoiceStatus.mockResolvedValue({ record: record({ status: 'paid' }), undo: null });
+      await loaded({ status: 'pending' });
+      mockFetchInvoiceById.mockResolvedValue(record({ status: 'paid', paid: 1000, openAmount: 0 }));
+      await userEvent.click(screen.getByTestId('invoice-primary-mark-paid'));
+      await waitFor(() => expect(screen.getByTestId('invoice-primary-bank-report')).toBeVisible());
+      expect(screen.queryByRole('status', { name: 'Loading invoice...' })).toBeNull();
+      expect(screen.getByTestId('invoice-status-badge')).toHaveTextContent('Paid');
+    });
+
+    it('the chip menu offers the way back from Paid', async () => {
+      mockChangeInvoiceStatus.mockResolvedValue({ record: record(), undo: null });
+      await loaded({ status: 'paid' });
+      fireEvent.click(screen.getByTestId('invoice-status-badge'));
+      expect(screen.getAllByRole('menuitem').map((r) => r.textContent)).toEqual([
+        'Back to “To pay”',
+      ]);
+      fireEvent.click(screen.getByTestId('invoice-status-badge-option-pending'));
       await waitFor(() =>
-        expect(screen.getByRole('heading', { name: 'Edit Invoice', level: 2 })).toBeInTheDocument(),
+        expect(mockChangeInvoiceStatus).toHaveBeenCalledWith('vendor-1', ID, { status: 'pending' }),
       );
+    });
+
+    it('a failed change toasts the generic copy and keeps the status', async () => {
+      mockChangeInvoiceStatus.mockRejectedValue(new Error('RAW'));
+      await loaded({ status: 'pending' });
+      await userEvent.click(screen.getByTestId('invoice-primary-mark-paid'));
+      await waitFor(() =>
+        expect(mockShowToast).toHaveBeenCalledWith('error', 'The status could not be changed.'),
+      );
+      expect(mockShowUndoToast).not.toHaveBeenCalled();
+      expect(screen.getByTestId('invoice-status-badge')).toHaveTextContent('To pay');
+    });
+
+    it('Undo refreshes the record', async () => {
+      mockChangeInvoiceStatus.mockResolvedValue({
+        record: record({ status: 'paid' }),
+        undo: TOKEN,
+      });
+      await loaded({ status: 'pending' });
+      await userEvent.click(screen.getByTestId('invoice-primary-mark-paid'));
+      await waitFor(() => expect(mockShowUndoToast).toHaveBeenCalled());
+      const before = mockFetchInvoiceById.mock.calls.length;
+      const options = mockShowUndoToast.mock.calls[0]![0] as { onUndo: () => Promise<void> };
       await act(async () => {
-        fireEvent.click(screen.getByRole('button', { name: /^Save Changes$/i }));
+        await options.onUndo();
+      });
+      expect(mockFetchInvoiceById.mock.calls.length).toBeGreaterThan(before);
+    });
+  });
+
+  describe('Prepare bank report', () => {
+    const SOURCES = [
+      makeBudgetSource({ id: 's1', name: 'Loan Alpha' }),
+      makeBudgetSource({ id: 's2', name: 'Savings Beta' }),
+    ];
+
+    async function paidWith(lines: ReturnType<typeof makeCostLine>[]) {
+      mockFetchBudgetSources.mockResolvedValue({ budgetSources: SOURCES });
+      mockFetchCostLines.mockResolvedValue(costLinesResponse(lines));
+      await loaded({ status: 'paid' });
+      // the cost lines and sources load after the page: wait for the funding source fact
+      await waitFor(() =>
+        expect(screen.getByTestId('summary-fact-fundingSource')).not.toHaveTextContent('–'),
+      ).catch(() => undefined);
+      return screen.getByTestId('invoice-primary-bank-report');
+    }
+
+    it('includes sourceId when exactly one source funds the cost lines, and carries the origin', async () => {
+      await paidWith([makeCostLine({ budgetSourceId: 's1' })]);
+      await waitFor(() =>
+        expect(screen.getByTestId('invoice-primary-bank-report').getAttribute('href')).toContain(
+          'sourceId=s1',
+        ),
+      );
+      expect(screen.getByTestId('invoice-primary-bank-report').getAttribute('href')).toBe(
+        '/budget/reports?type=claim&sourceId=s1',
+      );
+    });
+
+    it('sends no sourceId with several sources', async () => {
+      await paidWith([
+        makeCostLine({ id: 'a', budgetSourceId: 's1' }),
+        makeCostLine({ id: 'b', budgetSourceId: 's2' }),
+      ]);
+      await waitFor(() =>
+        expect(screen.getByTestId('summary-fact-fundingSource')).toHaveTextContent('+1'),
+      );
+      expect(screen.getByTestId('invoice-primary-bank-report').getAttribute('href')).toBe(
+        '/budget/reports?type=claim',
+      );
+    });
+
+    it('sends no sourceId with no source at all', async () => {
+      const link = await paidWith([makeCostLine({ budgetSourceId: null })]);
+      expect(link.getAttribute('href')).toBe('/budget/reports?type=claim');
+    });
+
+    it('follows the link with this page as origin', async () => {
+      const link = await paidWith([]);
+      await userEvent.click(link);
+      await screen.findByText('Elsewhere');
+      expect(probedOrigin()).toEqual({ to: `/budget/invoices/${ID}`, name: HEADING });
+    });
+  });
+
+  describe('Add progress payment', () => {
+    it('the secondary opens the Add progress payment dialog', async () => {
+      await loaded({ status: 'pending' });
+      await userEvent.click(screen.getByTestId('invoice-secondary-add-payment'));
+      const dialog = await screen.findByRole('dialog', { name: 'payment-probe' });
+      expect(dialog).toHaveAttribute('data-mode', 'add');
+      expect(dialog).toHaveAttribute('data-entry', 'deposit');
+    });
+
+    it('the primary of a submitted invoice opens it too, and closing returns focus to the button', async () => {
+      await loaded({ status: 'claimed' });
+      const primary = screen.getByTestId('invoice-primary-add-payment');
+      await userEvent.click(primary);
+      await userEvent.click(await screen.findByText('payment-close'));
+      await waitFor(() => expect(primary).toHaveFocus());
+    });
+
+    it('opens with no opener when focus sits on a non-HTML element', async () => {
+      await loaded({ status: 'claimed' });
+      const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      svg.setAttribute('tabindex', '0');
+      document.body.appendChild(svg);
+      svg.focus();
+      expect(document.activeElement).toBe(svg);
+      fireEvent.click(screen.getByTestId('invoice-primary-add-payment'));
+      expect(await screen.findByRole('dialog', { name: 'payment-probe' })).toBeInTheDocument();
+      svg.remove();
+    });
+
+    it('saving a payment refreshes the record', async () => {
+      await loaded({ status: 'pending' });
+      await userEvent.click(screen.getByTestId('invoice-secondary-add-payment'));
+      const before = mockFetchInvoiceById.mock.calls.length;
+      await userEvent.click(await screen.findByText('payment-saved'));
+      await waitFor(() => expect(mockFetchInvoiceById.mock.calls.length).toBeGreaterThan(before));
+    });
+  });
+
+  describe('⋯ menu', () => {
+    it('Edit details opens the edit dialog; saving refreshes the record; Close closes it', async () => {
+      await loaded();
+      openMenu();
+      fireEvent.click(screen.getByTestId('invoice-menu-edit'));
+      expect(await screen.findByRole('dialog', { name: 'edit-probe' })).toBeInTheDocument();
+      const before = mockFetchInvoiceById.mock.calls.length;
+      await userEvent.click(screen.getByText('edit-saved'));
+      await waitFor(() => expect(mockFetchInvoiceById.mock.calls.length).toBeGreaterThan(before));
+      await userEvent.click(screen.getByText('edit-close'));
+      expect(screen.queryByRole('dialog', { name: 'edit-probe' })).toBeNull();
+    });
+
+    it('offers Edit details and Delete', async () => {
+      await loaded();
+      openMenu();
+      expect(screen.getByTestId('invoice-menu-edit')).toHaveTextContent('Edit details');
+      expect(screen.getByTestId('object-header-delete')).toBeInTheDocument();
+    });
+  });
+
+  describe('delete', () => {
+    async function openDelete() {
+      await loaded();
+      openMenu();
+      await act(async () => {
+        fireEvent.click(screen.getByTestId('object-header-delete'));
       });
     }
 
-    it('scenario 19: ITEMIZED_SUM_EXCEEDS_INVOICE shows amountBelowItemized with formatted itemizedTotal and keeps the modal open', async () => {
-      mockUpdateInvoice.mockRejectedValue(
-        new MockApiClientError(400, {
-          code: 'ITEMIZED_SUM_EXCEEDS_INVOICE',
-          message: 'raw server text',
-          details: { invoiceTotal: 800, itemizedTotal: 900 },
-        } as never),
-      );
-
-      await openEditAndSave();
-
+    it('opens an alertdialog with Cancel focused and loads what the delete also removes', async () => {
+      mockFetchDeleteImpact.mockResolvedValue({
+        entityType: 'invoice',
+        id: ID,
+        effects: [
+          { kind: 'progressPayments', count: 2 },
+          { kind: 'documentLinks', count: 0 },
+        ],
+      });
+      await openDelete();
+      expect(await screen.findByRole('alertdialog')).toHaveAccessibleName(/^Delete /);
+      expect(screen.getByTestId('invoice-delete-cancel')).toHaveFocus();
       await waitFor(() =>
-        expect(
-          screen.getByText(
-            'The amount cannot be lower than the itemized total of $900.00. Reduce the itemized budget lines first.',
-          ),
-        ).toBeInTheDocument(),
+        expect(screen.getByTestId('invoice-delete-consequences')).toHaveTextContent(
+          'Progress payments deleted with it: 2',
+        ),
       );
-      expect(screen.queryByText(/raw server text/)).not.toBeInTheDocument();
-      expect(screen.getByRole('heading', { name: 'Edit Invoice', level: 2 })).toBeInTheDocument();
+      expect(screen.queryByText(/Linked documents/)).toBeNull();
+      expect(mockFetchDeleteImpact).toHaveBeenCalledWith('invoice', ID);
     });
 
-    it('scenario 20: DEPOSITS_EXCEED_INVOICE_TOTAL shows amountBelowNetDeposits with formatted netDeposits and keeps the modal open', async () => {
-      mockUpdateInvoice.mockRejectedValue(
-        new MockApiClientError(400, {
-          code: 'DEPOSITS_EXCEED_INVOICE_TOTAL',
-          message: 'raw server text',
-          details: { netDeposits: 500, shortfall: 0.01 },
-        } as never),
+    // AC1 (#2257): the same title and counts as the Company page Payments row
+    // (CompanyPaymentsPanel.test.tsx asserts the identical name for the same invoice).
+    it('titles the dialog "Delete <company> · <number>?" and lists the server counts', async () => {
+      mockFetchDeleteImpact.mockResolvedValue({
+        entityType: 'invoice',
+        id: ID,
+        effects: [
+          { kind: 'progressPayments', count: 2 },
+          { kind: 'documentLinks', count: 0 },
+        ],
+      });
+      mockFetchInvoiceById.mockResolvedValue(
+        record({ vendorName: 'Sample Roofing Ltd', invoiceNumber: 'SAMPLE-0042' }),
       );
+      renderPage();
+      await screen.findByRole('heading', { level: 1, name: /Sample Roofing Ltd/ });
+      openMenu();
+      await act(async () => {
+        fireEvent.click(screen.getByTestId('object-header-delete'));
+      });
 
-      await openEditAndSave();
-
-      await waitFor(() =>
-        expect(
-          screen.getByText(
-            'The amount cannot be lower than the deposits net of refunds ($500.00). Add a refund entry or reduce the deposits first.',
-          ),
-        ).toBeInTheDocument(),
+      expect(
+        await screen.findByRole('alertdialog', {
+          name: 'Delete Sample Roofing Ltd · SAMPLE-0042?',
+        }),
+      ).toBeInTheDocument();
+      expect(await screen.findByTestId('invoice-delete-consequences')).toHaveTextContent(
+        'Progress payments deleted with it: 2',
       );
-      expect(screen.getByRole('heading', { name: 'Edit Invoice', level: 2 })).toBeInTheDocument();
+      expect(screen.queryByText(/Linked documents/)).toBeNull();
     });
 
-    it('falls back to a formatted zero when the error details are missing', async () => {
-      mockUpdateInvoice.mockRejectedValueOnce(
-        new MockApiClientError(400, { code: 'ITEMIZED_SUM_EXCEEDS_INVOICE', message: 'raw' }),
-      );
-      await openEditAndSave();
-      await waitFor(() =>
-        expect(screen.getByText(/itemized total of \$0\.00/)).toBeInTheDocument(),
-      );
+    it('does not load the impact until the dialog is opened', async () => {
+      await loaded();
+      expect(mockFetchDeleteImpact).not.toHaveBeenCalled();
     });
 
-    it('falls back to a formatted zero net deposits when the error details are missing', async () => {
-      mockUpdateInvoice.mockRejectedValueOnce(
-        new MockApiClientError(400, { code: 'DEPOSITS_EXCEED_INVOICE_TOTAL', message: 'raw' }),
-      );
-      await openEditAndSave();
-      await waitFor(() => expect(screen.getByText(/refunds \(\$0\.00\)/)).toBeInTheDocument());
+    it('deleting replaces the history entry with the Invoices list', async () => {
+      const log = renderRouted();
+      await screen.findByRole('heading', { level: 1, name: HEADING });
+      openMenu();
+      await act(async () => {
+        fireEvent.click(screen.getByTestId('object-header-delete'));
+      });
+      await act(async () => {
+        fireEvent.click(await enabledConfirm('invoice-delete'));
+      });
+      await waitFor(() => expect(log.actions).toEqual(['REPLACE /budget/invoices']));
+      expect(log.entries).toEqual(['/budget/invoices']);
+      expect(mockDeleteInvoice).toHaveBeenCalledWith('vendor-1', ID);
     });
 
-    it('scenario 21: VALIDATION_ERROR shows the errors-namespace translation, not the raw server message', async () => {
-      mockUpdateInvoice.mockRejectedValue(
-        new MockApiClientError(400, { code: 'VALIDATION_ERROR', message: 'raw server text' }),
-      );
-
-      await openEditAndSave();
-
-      await waitFor(() =>
-        expect(
-          screen.getByText('The submitted data is invalid. Please check your input.'),
-        ).toBeInTheDocument(),
-      );
-      expect(screen.queryByText(/raw server text/)).not.toBeInTheDocument();
+    it('Cancel closes the dialog without deleting', async () => {
+      await openDelete();
+      await act(async () => {
+        fireEvent.click(await screen.findByTestId('invoice-delete-cancel'));
+      });
+      expect(screen.queryByRole('alertdialog')).toBeNull();
+      expect(mockDeleteInvoice).not.toHaveBeenCalled();
     });
 
-    it('a non-API update failure shows the generic updateError message', async () => {
-      mockUpdateInvoice.mockRejectedValue(new Error('boom'));
-
-      await openEditAndSave();
-
-      await waitFor(() =>
-        expect(screen.getByText('Failed to update invoice. Please try again.')).toBeInTheDocument(),
-      );
-    });
-
-    it('scenario 22: a delete failure shows the translated error, not the raw server message', async () => {
+    it('a 409 shows the translated error and hides the action', async () => {
       mockDeleteInvoice.mockRejectedValue(
-        new MockApiClientError(409, { code: 'CONFLICT', message: 'raw server text' }),
+        new ApiClientError(409, { code: 'CONFLICT', message: 'raw prose' }),
       );
-      renderPage();
-      await waitFor(() =>
-        expect(
-          screen.getByRole('heading', { name: /#INV-2026-001/i, level: 1 }),
-        ).toBeInTheDocument(),
-      );
+      await openDelete();
       await act(async () => {
-        fireEvent.click(screen.getByRole('button', { name: /^Delete$/i }));
+        fireEvent.click(await enabledConfirm('invoice-delete'));
       });
-      const confirm = await screen.findByRole('button', { name: 'Delete Invoice' });
-      await act(async () => {
-        fireEvent.click(confirm);
-      });
-
-      await waitFor(() =>
-        expect(
-          screen.getByText('A conflict occurred. The resource may already exist.'),
-        ).toBeInTheDocument(),
-      );
-      expect(screen.queryByText(/raw server text/)).not.toBeInTheDocument();
+      await waitFor(() => expect(screen.queryByTestId('invoice-delete-confirm')).toBeNull());
+      expect(screen.getByRole('alert')).not.toHaveTextContent('raw prose');
+      expect(screen.getByTestId('invoice-delete-cancel')).toBeInTheDocument();
     });
 
-    it('a non-API delete failure shows the generic deleteError message', async () => {
+    it('another API error keeps the action for a retry and shows the translated text', async () => {
+      mockDeleteInvoice.mockRejectedValue(
+        new ApiClientError(500, { code: 'INTERNAL_ERROR', message: 'raw prose' }),
+      );
+      await openDelete();
+      await act(async () => {
+        fireEvent.click(await enabledConfirm('invoice-delete'));
+      });
+      const alert = await screen.findByRole('alert');
+      expect(alert).not.toHaveTextContent('raw prose');
+      expect(screen.getByTestId('invoice-delete-confirm')).toBeInTheDocument();
+    });
+
+    it('a non-API failure shows the generic delete error and keeps the action', async () => {
       mockDeleteInvoice.mockRejectedValue(new Error('boom'));
-      renderPage();
-      await waitFor(() =>
-        expect(
-          screen.getByRole('heading', { name: /#INV-2026-001/i, level: 1 }),
-        ).toBeInTheDocument(),
-      );
+      await openDelete();
       await act(async () => {
-        fireEvent.click(screen.getByRole('button', { name: /^Delete$/i }));
+        fireEvent.click(await enabledConfirm('invoice-delete'));
       });
-      await act(async () => {
-        fireEvent.click(await screen.findByRole('button', { name: 'Delete Invoice' }));
-      });
-
-      await waitFor(() =>
-        expect(screen.getByText('Failed to delete invoice. Please try again.')).toBeInTheDocument(),
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        'Failed to delete invoice. Please try again.',
       );
+      expect(screen.getByTestId('invoice-delete-confirm')).toBeInTheDocument();
     });
+
+    it('ignores Cancel and Escape while the delete request is running', async () => {
+      mockDeleteInvoice.mockImplementation(() => new Promise(() => {}));
+      await openDelete();
+      await screen.findByRole('alertdialog');
+      await act(async () => {
+        fireEvent.click(await enabledConfirm('invoice-delete'));
+      });
+      await act(async () => {
+        fireEvent.click(screen.getByTestId('invoice-delete-cancel'));
+        fireEvent.keyDown(screen.getByRole('alertdialog'), { key: 'Escape' });
+      });
+      expect(screen.getByRole('alertdialog')).toBeInTheDocument();
+    });
+
+    it('re-opening after a failure starts without the old error', async () => {
+      mockDeleteInvoice.mockRejectedValueOnce(new Error('boom'));
+      await openDelete();
+      await act(async () => {
+        fireEvent.click(await enabledConfirm('invoice-delete'));
+      });
+      await screen.findByRole('alert');
+      await act(async () => {
+        fireEvent.click(screen.getByTestId('invoice-delete-cancel'));
+      });
+      openMenu();
+      await act(async () => {
+        fireEvent.click(screen.getByTestId('object-header-delete'));
+      });
+      await screen.findByRole('alertdialog');
+      expect(screen.queryByRole('alert')).toBeNull();
+    });
+  });
+});
+
+// ─── Summary strip, tabs and panels ──────────────────────────────────────────
+
+describe('InvoiceDetailPage body (S11)', () => {
+  it('shows the facts from the loaded record, with Paid and Still to pay from the money service', async () => {
+    await loaded({ amount: 1000, paid: 200, openAmount: 800 });
+    const strip = screen.getByTestId('invoice-summary');
+    expect(within(strip).getByTestId('summary-fact-amount')).toHaveTextContent('€1,000.00');
+    expect(within(strip).getByTestId('summary-fact-paid')).toHaveTextContent('€200.00');
+    expect(within(strip).getByTestId('summary-fact-stillToPay')).toHaveTextContent('€800.00');
+  });
+
+  it('an offer strip shows Remaining on offer instead of Still to pay', async () => {
+    await loaded({ status: 'quotation', remainingOnOffer: 650 });
+    expect(screen.getByTestId('summary-fact-remainingOnOffer')).toHaveTextContent('€650.00');
+    expect(screen.queryByTestId('summary-fact-stillToPay')).toBeNull();
+  });
+
+  it('appends the Documents fact from the Documents host and renders its panel', async () => {
+    documentsFact = { id: 'documents', kind: 'static', label: 'Documents', value: '3' };
+    await loaded();
+    expect(screen.getByTestId('summary-fact-documents')).toHaveTextContent('3');
+    expect(screen.getByTestId('documents-panel')).toHaveAttribute('data-type', 'invoice');
+    expect(screen.getByTestId('documents-panel')).toHaveAttribute('data-id', ID);
+  });
+
+  it('has no Documents fact while the host has none', async () => {
+    await loaded();
+    expect(screen.queryByTestId('summary-fact-documents')).toBeNull();
+  });
+
+  it('opens on the Cost tab with the counts of lines and payments', async () => {
+    mockFetchCostLines.mockResolvedValue(
+      costLinesResponse([makeCostLine({ id: 'a' }), makeCostLine({ id: 'b' })]),
+    );
+    await loaded({ deposits: [makePayment({ id: 'p1', invoiceId: ID })] });
+    expect(screen.getByRole('tab', { name: /Cost/ })).toHaveAttribute('aria-selected', 'true');
+    await waitFor(() => expect(screen.getByRole('tab', { name: /Cost.*2/ })).toBeInTheDocument());
+    expect(screen.getByRole('tab', { name: /Payments.*1/ })).toBeInTheDocument();
+    expect(screen.getByTestId('invoice-budget-lines-section')).toBeInTheDocument();
+  });
+
+  it('the Cost tab hides the count while its lines load', async () => {
+    mockFetchCostLines.mockImplementation(() => new Promise(() => {}));
+    await loaded();
+    expect(screen.getByRole('tab', { name: 'Cost' })).toBeInTheDocument();
+  });
+
+  it('the Paid fact opens the Payments tab and the panel shows both lists', async () => {
+    await loaded({ deposits: [makePayment({ id: 'p1', invoiceId: ID })] });
+    await userEvent.click(screen.getByTestId('summary-fact-paid'));
+    expect(await screen.findByTestId('invoice-progress-payments')).toBeInTheDocument();
+    expect(screen.getByTestId('invoice-refunds')).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: /Payments/ })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByTestId('invoice-budget-lines-section')).not.toBeVisible();
+  });
+
+  it('the History tab loads the invoice history', async () => {
+    await loaded({}, `/budget/invoices/${ID}?tab=history`);
+    expect(await screen.findByRole('heading', { name: 'History' })).toBeInTheDocument();
+    expect(mockListHistory).toHaveBeenCalledWith(
+      { entityType: 'invoice', entityId: ID, pageSize: 20 },
+      expect.any(AbortSignal),
+    );
+  });
+
+  it('a change reported by the cost lines section refreshes the record, and a failed refresh falls back to a reload', async () => {
+    await loaded();
+    const before = mockFetchInvoiceById.mock.calls.length;
+    await userEvent.click(screen.getByText('stub-changed'));
+    await waitFor(() => expect(mockFetchInvoiceById.mock.calls.length).toBe(before + 1));
+
+    mockFetchInvoiceById.mockRejectedValueOnce(new Error('offline'));
+    mockFetchInvoiceById.mockResolvedValue(record({ amount: 2222 }));
+    await userEvent.click(screen.getByText('stub-changed'));
+    await waitFor(() =>
+      expect(screen.getByTestId('summary-fact-amount')).toHaveTextContent('€2,222.00'),
+    );
+  });
+
+  it('the payments panel refresh reloads the figures: a new Paid shows without a skeleton', async () => {
+    await loaded({ paid: 0 }, `/budget/invoices/${ID}?tab=payments`);
+    mockFetchInvoiceById.mockResolvedValue(record({ paid: 300, openAmount: 700 }));
+    const list = await screen.findByTestId('invoice-progress-payments');
+    await userEvent.click(within(list).getByRole('button', { name: 'Add progress payment' }));
+    await userEvent.click(await screen.findByText('payment-saved'));
+    await waitFor(() =>
+      expect(screen.getByTestId('summary-fact-paid')).toHaveTextContent('€300.00'),
+    );
+    expect(screen.queryByRole('status', { name: 'Loading invoice...' })).toBeNull();
+  });
+});
+
+// ─── ?payment= deep link ─────────────────────────────────────────────────────
+
+describe('InvoiceDetailPage payment deep link (S11)', () => {
+  beforeEach(() => {
+    HTMLElement.prototype.scrollIntoView = jest.fn() as never;
+  });
+  afterEach(() => {
+    delete (HTMLElement.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+  });
+
+  const withPayment = () =>
+    mockFetchInvoiceById.mockResolvedValue(
+      record({ deposits: [makePayment({ id: 'dep-1', invoiceId: ID, status: 'paid' })] }),
+    );
+
+  function renderAt(search: string, state: unknown = { origin: { to: '/diary' } }) {
+    const log = createRouterLog();
+    render(
+      <RecordingRouter entries={[{ url: `/budget/invoices/${ID}${search}`, state }]} log={log}>
+        {routes()}
+      </RecordingRouter>,
+    );
+    return log;
+  }
+
+  it('?payment= without ?tab= selects Payments, highlights and focuses the row link, then drops the param keeping the origin', async () => {
+    withPayment();
+    const log = renderAt('?payment=dep-1');
+    const link = await screen.findByTestId('invoice-progress-payments-link-dep-1');
+    await waitFor(() => expect(link).toHaveFocus());
+    expect(link.className).toContain('paymentTarget');
+    expect(screen.getByRole('tab', { name: /Payments/ })).toHaveAttribute('aria-selected', 'true');
+    // one replace to select the tab (keeps the param), one to drop the param
+    await waitFor(() => expect(log.actions.length).toBeGreaterThanOrEqual(2));
+    expect(log.actions.every((a) => a.startsWith('REPLACE'))).toBe(true);
+    expect(log.actions.at(-1)).toBe(`REPLACE /budget/invoices/${ID}?tab=payments`);
+    expect(mockShowToast).not.toHaveBeenCalled();
+  });
+
+  it('?payment= without ?tab= keeps the origin state through the tab selection', async () => {
+    withPayment();
+    const log = renderAt('?payment=dep-1');
+    await waitFor(() => expect(log.actions.length).toBeGreaterThanOrEqual(2));
+    expect(log.states.at(-1)).toEqual({ origin: { to: '/diary' } });
+  });
+
+  it('with ?tab=payments the dropped payment param keeps the origin state', async () => {
+    withPayment();
+    const log = renderAt('?tab=payments&payment=dep-1');
+    await waitFor(() => expect(log.actions).toHaveLength(1));
+    expect(log.states[0]).toEqual({ origin: { to: '/diary' } });
+  });
+
+  it('with ?tab=payments&payment= it highlights and drops only the payment param', async () => {
+    withPayment();
+    const log = renderAt('?tab=payments&payment=dep-1');
+    await waitFor(() => expect(log.actions).toHaveLength(1));
+    expect(log.actions[0]).toBe(`REPLACE /budget/invoices/${ID}?tab=payments`);
+    expect(await screen.findByTestId('invoice-progress-payments-link-dep-1')).toHaveFocus();
+  });
+
+  it('finds a refund too', async () => {
+    mockFetchInvoiceById.mockResolvedValue(
+      record({
+        deposits: [makePayment({ id: 'ref-1', invoiceId: ID, entryType: 'refund' })],
+      }),
+    );
+    renderAt('?payment=ref-1');
+    const link = await screen.findByTestId('invoice-refunds-link-ref-1');
+    await waitFor(() => expect(link).toHaveFocus());
+  });
+
+  it('a missing payment shows the "no longer exists" toast and drops the param', async () => {
+    withPayment();
+    const log = renderAt('?payment=missing-id');
+    await waitFor(() =>
+      expect(mockShowToast).toHaveBeenCalledWith('info', 'That progress payment no longer exists.'),
+    );
+    expect(log.actions.at(-1)).toBe(`REPLACE /budget/invoices/${ID}?tab=payments`);
+    expect(document.querySelector('.paymentTarget')).toBeNull();
+  });
+
+  it('without the param it stays on the Cost tab and never replaces the URL', async () => {
+    withPayment();
+    const log = renderAt('');
+    await screen.findByRole('heading', { level: 1, name: HEADING });
+    expect(screen.getByRole('tab', { name: /Cost/ })).toHaveAttribute('aria-selected', 'true');
+    expect(log.actions).toEqual([]);
+    expect(mockShowToast).not.toHaveBeenCalled();
+  });
+
+  it('does not run before the invoice has loaded', async () => {
+    let resolve!: (invoice: InvoiceDetail) => void;
+    mockFetchInvoiceById.mockImplementation(
+      () =>
+        new Promise((res) => {
+          resolve = res;
+        }),
+    );
+    const log = renderAt('?payment=dep-1');
+    expect(log.actions).toEqual([]);
+    await act(async () => {
+      resolve(record({ deposits: [makePayment({ id: 'dep-1', invoiceId: ID })] }));
+    });
+    await waitFor(() => expect(log.actions.length).toBeGreaterThan(0));
+  });
+
+  it('has no live region of its own: the old payment status region and header badge test ids are gone', async () => {
+    withPayment();
+    renderAt('?payment=dep-1');
+    await screen.findByTestId('invoice-progress-payments-link-dep-1');
+    expect(screen.queryByTestId('invoice-payment-status')).toBeNull();
+    expect(screen.queryByTestId('invoice-detail-status-badge')).toBeNull();
   });
 });

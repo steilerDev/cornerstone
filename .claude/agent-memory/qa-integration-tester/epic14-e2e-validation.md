@@ -95,4 +95,4 @@ Pre-existing type errors exist in:
 
 These are NOT new — they exist in the base repo and do not affect test execution.
 The `tsc --noEmit --project e2e/tsconfig.json` command using the main repo's tsc works:
-`/Users/franksteiler/Documents/Sandboxes/cornerstone/node_modules/.bin/tsc`
+`<repo-root>/node_modules/.bin/tsc`

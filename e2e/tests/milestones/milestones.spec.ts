@@ -2,25 +2,25 @@
  * E2E tests for Milestones CRUD (/project/milestones)
  *
  * Scenarios covered:
- * 1.  List page loads with heading "Project" and "New Milestone" button
+ * 1.  List page loads with heading "Milestones" and "New Milestone" button
  * 2.  Empty state when no milestones exist (mocked)
- * 3.  "New Milestone" button navigates to /project/milestones/new
+ * 3.  "New Milestone" button opens the New milestone dialog at /project/milestones/new
  * 4.  Create milestone with title + targetDate only — happy path, redirects to detail
  * 5.  Create milestone with all fields (title, targetDate, description)
  * 6.  Create form validation — title required
  * 7.  Create form validation — targetDate required
- * 8.  Create form cancel / back link navigation
+ * 8.  Create dialog cancel / Escape close
  * 9.  Milestone created via API appears in list
- * 10. Row click navigates to detail page
+ * 10. The row's title link navigates to the detail page
  * 11. Detail page loads with correct title and status badge
  * 12. Edit milestone — change title and targetDate, save via PATCH
- * 13. Mark milestone as completed via edit form
+ * 13. Mark milestone reached via the status menu (Today), back to Upcoming
  * 14. Delete milestone from list (via actions menu + modal confirm)
  * 15. Delete modal — cancel leaves milestone in list
- * 16. Delete milestone from detail page (via delete button + modal confirm)
+ * 16. Delete milestone from detail page (⋯ menu + confirm dialog)
  * 17. Detail page 404 — not found state rendered
  * 18. Responsive — list page no horizontal scroll on current viewport
- * 19. Responsive — create page no horizontal scroll on current viewport
+ * 19. Responsive — create dialog no horizontal scroll on current viewport
  * 20. Responsive — detail page no horizontal scroll on current viewport
  * 21. Dark mode — list page renders correctly
  */
@@ -45,7 +45,7 @@ test.describe('Milestones list page load (Scenario 1)', { tag: '@responsive' }, 
       await milestonesPage.goto();
 
       await expect(milestonesPage.heading).toBeVisible();
-      await expect(milestonesPage.heading).toHaveText('Project');
+      await expect(milestonesPage.heading).toHaveText(/^Milestones \(\d+\)$/);
       await expect(milestonesPage.newMilestoneButton).toBeVisible();
     },
   );
@@ -81,15 +81,10 @@ test.describe('Empty state (Scenario 2)', { tag: '@responsive' }, () => {
       await milestonesPage.goto();
 
       await expect(milestonesPage.emptyState).toBeVisible();
+      await expect(milestonesPage.emptyState).toContainText('No milestones yet');
 
-      const emptyText = await milestonesPage.emptyState.textContent();
-      expect(emptyText?.toLowerCase()).toMatch(/no milestones yet/i);
-
-      // CTA to create first milestone
-      const ctaButton = milestonesPage.emptyState.getByRole('button', {
-        name: /Create First Milestone/i,
-      });
-      await expect(ctaButton).toBeVisible();
+      // The one primary stays in the header; the template's empty state has no action of its own
+      await expect(milestonesPage.newMilestoneButton).toBeVisible();
     } finally {
       await page.unroute(`${API.milestones}*`);
     }
@@ -100,16 +95,19 @@ test.describe('Empty state (Scenario 2)', { tag: '@responsive' }, () => {
 // Scenario 3: "New Milestone" button navigation
 // ─────────────────────────────────────────────────────────────────────────────
 test.describe('"New Milestone" navigation (Scenario 3)', { tag: '@responsive' }, () => {
-  test('"New Milestone" button navigates to the create page', async ({ page }) => {
+  test('"New Milestone" button opens the New milestone dialog over the list', async ({ page }) => {
     const milestonesPage = new MilestonesPage(page);
+    const createPage = new MilestoneCreatePage(page);
 
     await milestonesPage.goto();
     await expect(milestonesPage.newMilestoneButton).toBeVisible();
 
     await milestonesPage.newMilestoneButton.click();
 
-    await page.waitForURL('**/project/milestones/new');
-    expect(page.url()).toContain('/project/milestones/new');
+    await page.waitForURL((url) => url.pathname === MILESTONE_CREATE_ROUTE);
+    await createPage.form.waitForOpen();
+    // The Milestones list stays rendered behind the dialog
+    await expect(milestonesPage.heading).toBeVisible();
   });
 });
 
@@ -147,10 +145,9 @@ test.describe('Create milestone — title + date only (Scenario 4)', { tag: '@re
         const body = (await response.json()) as { id: number };
         createdId = body.id ?? null;
 
-        // Should redirect to /project/milestones/:id
-        await page.waitForURL('**/project/milestones/**');
-        expect(page.url()).toMatch(/\/project\/milestones\/\d+$/);
-        expect(page.url()).not.toContain('/project/milestones/new');
+        // Should redirect to /project/milestones/:id (a glob would match the dialog's own /new)
+        await page.waitForURL(/\/project\/milestones\/\d+$/);
+        expect(new URL(page.url()).pathname).toMatch(/^\/project\/milestones\/\d+$/);
 
         // Detail page shows the correct h1 title
         await expect(page.getByRole('heading', { level: 1 })).toHaveText(title);
@@ -197,7 +194,7 @@ test.describe('Create milestone — all fields (Scenario 5)', { tag: '@responsiv
       createdId = body.id ?? null;
 
       // Should redirect to detail page
-      await page.waitForURL('**/project/milestones/**');
+      await page.waitForURL(/\/project\/milestones\/\d+$/);
 
       // Detail page shows the correct title
       await expect(page.getByRole('heading', { level: 1 })).toHaveText(title);
@@ -206,17 +203,24 @@ test.describe('Create milestone — all fields (Scenario 5)', { tag: '@responsiv
     }
   });
 
-  test('Form heading shows "Create Milestone" and required fields are visible', async ({
+  test('Dialog is titled "New milestone" over the Milestones list and title and target date are visible, the description is behind More details', async ({
     page,
   }) => {
     const createPage = new MilestoneCreatePage(page);
 
     await createPage.goto();
 
-    await expect(createPage.formHeading).toBeVisible();
-    await expect(createPage.formHeading).toHaveText('Create Milestone');
+    await expect(createPage.heading).toBeVisible();
+    await expect(createPage.heading).toHaveText('New milestone');
+    // A deep link shows the list behind the dialog (a view: no breadcrumb trail)
+    await expect(
+      page.getByRole('heading', { level: 1, name: /^Milestones( \(\d+\))?$/ }),
+    ).toBeVisible();
     await expect(createPage.titleInput).toBeVisible();
     await expect(createPage.targetDateInput).toBeVisible();
+    // #2254: the dialog asks for title and target date; the description is behind More details
+    await expect(createPage.descriptionInput).toBeHidden();
+    await createPage.expandMoreDetails();
     await expect(createPage.descriptionInput).toBeVisible();
     await expect(createPage.submitButton).toBeVisible();
   });
@@ -239,13 +243,14 @@ test.describe(
 
       await createPage.submit();
 
-      // Error banner should appear with the title validation message
-      const errorText = await createPage.getErrorBannerText();
-      expect(errorText).toBeTruthy();
-      expect(errorText?.toLowerCase()).toMatch(/title is required/i);
+      // Inline error under the title field, which takes focus (no alert banner)
+      await expect(createPage.titleErrorText).toBeVisible();
+      await expect(createPage.titleErrorText).toContainText(/title is required/i);
+      await expect(createPage.titleInput).toBeFocused();
+      await expect(createPage.errorBanner).toHaveCount(0);
 
-      // Still on the create page
-      expect(page.url()).toContain('/project/milestones/new');
+      // Dialog still open on /new
+      expect(new URL(page.url()).pathname).toBe(MILESTONE_CREATE_ROUTE);
     });
   },
 );
@@ -269,13 +274,14 @@ test.describe(
 
       await createPage.submit();
 
-      // Error banner should appear with the targetDate validation message
-      const errorText = await createPage.getErrorBannerText();
-      expect(errorText).toBeTruthy();
-      expect(errorText?.toLowerCase()).toMatch(/target date is required/i);
+      // Inline error under the date field, which takes focus (no alert banner)
+      await expect(createPage.targetDateErrorText).toBeVisible();
+      await expect(createPage.targetDateErrorText).toContainText(/target date is required/i);
+      await expect(createPage.targetDateInput).toBeFocused();
+      await expect(createPage.errorBanner).toHaveCount(0);
 
-      // Still on the create page
-      expect(page.url()).toContain('/project/milestones/new');
+      // Dialog still open on /new
+      expect(new URL(page.url()).pathname).toBe(MILESTONE_CREATE_ROUTE);
     });
   },
 );
@@ -283,31 +289,30 @@ test.describe(
 // ─────────────────────────────────────────────────────────────────────────────
 // Scenario 8: Create form cancel / back link navigation
 // ─────────────────────────────────────────────────────────────────────────────
-test.describe('Create form navigation (Scenario 8)', { tag: '@responsive' }, () => {
-  test('"Cancel" link navigates back to /project/milestones', async ({ page }) => {
+test.describe('Create dialog close paths (Scenario 8)', { tag: '@responsive' }, () => {
+  test('"Cancel" closes the dialog back to /project/milestones', async ({ page }) => {
     const createPage = new MilestoneCreatePage(page);
 
     await createPage.goto();
+    await createPage.cancel();
 
-    // Click the Cancel link (anchor → navigation)
-    await createPage.cancelLink.click();
-
-    await page.waitForURL('**/project/milestones');
-    expect(page.url()).toContain('/project/milestones');
-    expect(page.url()).not.toContain('/project/milestones/new');
+    await page.waitForURL((url) => url.pathname === MILESTONES_ROUTE);
+    await expect(
+      page.getByRole('heading', { level: 1, name: /^Milestones( \(\d+\))?$/ }),
+    ).toBeVisible();
   });
 
-  test('"← Milestones" back link navigates to /project/milestones', async ({ page }) => {
+  test('Escape closes the dialog and focuses the Milestones heading', async ({ page }) => {
     const createPage = new MilestoneCreatePage(page);
 
     await createPage.goto();
+    await page.keyboard.press('Escape');
 
-    // Click the back link
-    await createPage.backLink.click();
-
-    await page.waitForURL('**/project/milestones');
-    expect(page.url()).toContain('/project/milestones');
-    expect(page.url()).not.toContain('/project/milestones/new');
+    await page.waitForURL((url) => url.pathname === MILESTONES_ROUTE);
+    await createPage.form.waitForClosed();
+    await expect(
+      page.getByRole('heading', { level: 1, name: /^Milestones( \(\d+\))?$/ }),
+    ).toBeFocused();
   });
 });
 
@@ -345,12 +350,14 @@ test.describe(
       }
     });
 
-    test('Table shows Title, Target Date, Status, Linked Items columns (desktop+tablet)', async ({
+    test('Table shows Milestone, Target, Projected, Waits for, Holds up and Status columns (desktop+tablet)', async ({
       page,
       testPrefix,
     }) => {
+      // The table/card switch follows the list's own width, and the tablet sidebar leaves a
+      // narrower list: only the desktop viewport always shows the table.
       const viewport = page.viewportSize();
-      if (!viewport || viewport.width < 768) {
+      if (!viewport || viewport.width < 1024) {
         test.skip();
         return;
       }
@@ -367,13 +374,21 @@ test.describe(
         await milestonesPage.goto();
         await milestonesPage.waitForLoaded();
 
-        await expect(milestonesPage.tableContainer).toBeVisible();
+        await expect(milestonesPage.tableSurface).toBeVisible();
 
-        const table = milestonesPage.tableContainer.locator('table');
-        await expect(table.getByRole('columnheader', { name: 'Title' })).toBeVisible();
-        await expect(table.getByRole('columnheader', { name: 'Target Date' })).toBeVisible();
-        await expect(table.getByRole('columnheader', { name: 'Status' })).toBeVisible();
-        await expect(table.getByRole('columnheader', { name: 'Linked Items' })).toBeVisible();
+        for (const header of [
+          'Milestone',
+          'Target',
+          'Projected',
+          'Waits for',
+          'Holds up',
+          'Status',
+        ]) {
+          await expect(milestonesPage.columnHeader(header)).toBeVisible();
+        }
+        // Description and Reached on are hidden by default
+        await expect(milestonesPage.columnHeader('Description')).toHaveCount(0);
+        await expect(milestonesPage.columnHeader('Reached on')).toHaveCount(0);
       } finally {
         if (createdId !== null) await deleteMilestoneViaApi(page, createdId);
       }
@@ -402,7 +417,7 @@ test.describe('Row click navigates to detail (Scenario 10)', { tag: '@responsive
       // Search for this specific milestone
       await milestonesPage.search(title);
 
-      await milestonesPage.clickMilestoneRow(title);
+      await milestonesPage.openMilestone(title);
 
       // Should navigate to /project/milestones/:id
       await page.waitForURL(`**/project/milestones/${createdId}`);
@@ -418,7 +433,7 @@ test.describe('Row click navigates to detail (Scenario 10)', { tag: '@responsive
 // ─────────────────────────────────────────────────────────────────────────────
 test.describe('Detail page load (Scenario 11)', { tag: '@responsive' }, () => {
   test(
-    'Detail page shows milestone title, target date field, and Pending status badge',
+    'Detail page shows milestone title, target date and Upcoming status badge',
     { tag: '@smoke' },
     async ({ page, testPrefix }) => {
       const detailPage = new MilestoneDetailPage(page);
@@ -437,25 +452,25 @@ test.describe('Detail page load (Scenario 11)', { tag: '@responsive' }, () => {
         // h1 = milestone title
         await expect(detailPage.heading).toHaveText(title);
 
-        // Status badge should say "Pending" (new milestone is not completed)
-        const statusText = await detailPage.getStatusText();
-        expect(statusText.toLowerCase()).toMatch(/pending/i);
+        // Status badge should say "Upcoming" (new milestone is not completed)
+        await expect(detailPage.statusBadge).toHaveText(/upcoming/i);
 
-        // Back button is visible
-        await expect(detailPage.backButton).toBeVisible();
+        // Breadcrumb trail is Tasks > Milestones (parents only), no Back from a fresh goto
+        await detailPage.breadcrumbs.expectTrail(['Tasks', 'Milestones']);
+        await detailPage.breadcrumbs.expectNoBack();
 
-        // Edit button is visible
-        await expect(detailPage.editButton).toBeVisible();
-
-        // Delete button is visible
-        await expect(detailPage.deleteButton).toBeVisible();
+        // Target date shows in the strip and the Details card; the page actions are there
+        await expect(detailPage.summary.item('target')).toContainText('2027');
+        await expect(detailPage.detail('target')).toContainText('2027');
+        await expect(detailPage.changeTargetButton).toBeVisible();
+        await expect(detailPage.header.menuTrigger).toBeVisible();
       } finally {
         if (createdId !== null) await deleteMilestoneViaApi(page, createdId);
       }
     },
   );
 
-  test('"← Back to Milestones" button navigates back to the list', async ({ page, testPrefix }) => {
+  test('"Milestones" breadcrumb navigates back to the list', async ({ page, testPrefix }) => {
     const detailPage = new MilestoneDetailPage(page);
     let createdId: number | null = null;
 
@@ -466,9 +481,9 @@ test.describe('Detail page load (Scenario 11)', { tag: '@responsive' }, () => {
       });
 
       await detailPage.goto(createdId);
-      await expect(detailPage.backButton).toBeVisible();
+      await expect(detailPage.breadcrumbs.trailLink('Milestones')).toBeVisible();
 
-      await detailPage.backButton.click();
+      await detailPage.breadcrumbs.trailLink('Milestones').click();
 
       await page.waitForURL('**/project/milestones');
       expect(page.url()).toContain('/project/milestones');
@@ -501,19 +516,17 @@ test.describe('Edit milestone (Scenario 12)', { tag: '@responsive' }, () => {
         await detailPage.goto(createdId);
         await expect(detailPage.heading).toHaveText(originalTitle);
 
-        // Enter edit mode
-        await detailPage.startEditing();
+        // Details card in edit mode: update title and target date, then Save
+        await detailPage.detailsCard.startEdit();
         await expect(detailPage.titleInput).toBeVisible();
-
-        // Update title and target date
         await detailPage.titleInput.fill(updatedTitle);
         await detailPage.targetDateInput.fill('2027-11-30');
+        await detailPage.detailsCard.save();
 
-        // Save — waits for PATCH 200 and edit form to close
-        await detailPage.saveChanges();
-
-        // h1 should now show the updated title
+        // h1 and the Target date row show the update
         await expect(detailPage.heading).toHaveText(updatedTitle);
+        await expect(detailPage.detail('target')).toContainText('2027');
+        await expect(detailPage.detail('target')).toContainText('30');
       } finally {
         if (createdId !== null) await deleteMilestoneViaApi(page, createdId);
       }
@@ -536,12 +549,12 @@ test.describe('Edit milestone (Scenario 12)', { tag: '@responsive' }, () => {
 
       await detailPage.goto(createdId);
 
-      // Enter edit mode
-      await detailPage.startEditing();
+      // Enter edit mode, type, then Cancel and confirm the discard
+      await detailPage.detailsCard.startEdit();
       await detailPage.titleInput.fill('Should Not Be Saved');
-
-      // Cancel — returns to view mode
-      await detailPage.cancelEditing();
+      await detailPage.detailsCard.cancel();
+      await detailPage.detailsCard.discardConfirm.confirmButton.click();
+      await expect(detailPage.titleInput).toHaveCount(0);
 
       // h1 should still show the original title
       await expect(detailPage.heading).toHaveText(originalTitle);
@@ -555,7 +568,7 @@ test.describe('Edit milestone (Scenario 12)', { tag: '@responsive' }, () => {
 // Scenario 13: Mark milestone as completed
 // ─────────────────────────────────────────────────────────────────────────────
 test.describe('Mark milestone completed (Scenario 13)', { tag: '@responsive' }, () => {
-  test('Checking "Mark as completed" and saving changes status badge to Completed', async ({
+  test('Mark reached (Today) via the status menu changes the badge to Reached; Back to Upcoming reverts', async ({
     page,
     testPrefix,
   }) => {
@@ -570,22 +583,24 @@ test.describe('Mark milestone completed (Scenario 13)', { tag: '@responsive' }, 
 
       await detailPage.goto(createdId);
 
-      // Verify initial status is Pending
-      const statusBefore = await detailPage.getStatusText();
-      expect(statusBefore.toLowerCase()).toMatch(/pending/i);
+      // Verify initial status is Upcoming
+      await expect(detailPage.statusBadge).toHaveText(/upcoming/i);
 
-      // Enter edit mode
-      await detailPage.startEditing();
+      // #2209: the Edit form has no completion checkbox; the status chip does it
+      await detailPage.detailsCard.startEdit();
+      await expect(page.getByTestId('milestone-completed-checkbox')).toHaveCount(0);
+      await detailPage.detailsCard.cancel();
+      await expect(detailPage.titleInput).toHaveCount(0);
 
-      // Check the "Mark as completed" checkbox
-      await detailPage.isCompletedCheckbox.check();
+      // Mark reached › Today
+      await detailPage.statusMenu.chooseToday('reached');
 
-      // Save changes
-      await detailPage.saveChanges();
+      // Status badge should now say "Reached"
+      await expect(detailPage.statusBadge).toHaveText(/reached/i);
 
-      // Status badge should now say "Completed"
-      const statusAfter = await detailPage.getStatusText();
-      expect(statusAfter.toLowerCase()).toMatch(/completed/i);
+      // Back to "Upcoming" (no date step)
+      await detailPage.statusMenu.pickRow('not_reached');
+      await expect(detailPage.statusBadge).toHaveText(/upcoming/i);
     } finally {
       if (createdId !== null) await deleteMilestoneViaApi(page, createdId);
     }
@@ -629,7 +644,7 @@ test.describe('Delete milestone from list — confirm (Scenario 14)', { tag: '@r
     await milestonesPage.confirmDelete();
 
     // Milestone no longer visible
-    await milestonesPage.search(title);
+    await expect.poll(() => milestonesPage.getMilestoneTitles()).not.toContain(title);
     const titlesAfter = await milestonesPage.getMilestoneTitles();
     expect(titlesAfter).not.toContain(title);
 
@@ -750,11 +765,14 @@ test.describe('Detail page 404 (Scenario 17)', () => {
     // Use an ID that is extremely unlikely to exist
     await detailPage.goto(999999999);
 
-    const isNotFound = await detailPage.isInNotFoundState();
-    expect(isNotFound).toBe(true);
+    await expect(detailPage.errorState).toBeVisible();
+    expect(await detailPage.isInNotFoundState()).toBe(true);
 
-    // "Back to Milestones" link is visible in the not-found state
-    await expect(page.getByRole('link', { name: 'Back to Milestones' })).toBeVisible();
+    // The h1 is "Milestone not found" and the "Back to Milestones" button is visible
+    await expect(
+      page.getByRole('heading', { level: 1, name: 'Milestone not found' }),
+    ).toBeVisible();
+    await expect(detailPage.backToMilestonesButton).toBeVisible();
   });
 });
 
@@ -793,21 +811,25 @@ test.describe('Responsive layout — list (Scenario 18)', { tag: '@responsive' }
         targetDate: '2028-01-01',
       });
 
-      await milestonesPage.goto();
+      await milestonesPage.goto(`q=${encodeURIComponent(`${testPrefix} Mobile Card`)}`);
       await milestonesPage.waitForLoaded();
 
-      // At least one card should be visible in cardsContainer
-      const cards = await milestonesPage.cardsContainer.locator('[class*="card"]').all();
-      expect(cards.length).toBeGreaterThan(0);
+      // The phone shows cards, not the table
+      expect(await milestonesPage.isTableSurface()).toBe(false);
+      await expect(milestonesPage.milestoneRow(`${testPrefix} Mobile Card Milestone`)).toHaveCount(
+        1,
+      );
     } finally {
       if (createdId !== null) await deleteMilestoneViaApi(page, createdId);
     }
   });
 
-  test('Desktop: table is visible when viewport is >= 768px', async ({ page, testPrefix }) => {
+  test('Desktop: table is visible when viewport is >= 1024px', async ({ page, testPrefix }) => {
+    // The table/card switch follows the list's own width (768px container query), and the tablet
+    // sidebar leaves a narrower list: only the desktop viewport always shows the table.
     const viewport = page.viewportSize();
 
-    if (!viewport || viewport.width < 768) {
+    if (!viewport || viewport.width < 1024) {
       test.skip();
       return;
     }
@@ -824,7 +846,7 @@ test.describe('Responsive layout — list (Scenario 18)', { tag: '@responsive' }
       await milestonesPage.goto();
       await milestonesPage.waitForLoaded();
 
-      await expect(milestonesPage.tableContainer).toBeVisible();
+      await expect(milestonesPage.tableSurface).toBeVisible();
     } finally {
       if (createdId !== null) await deleteMilestoneViaApi(page, createdId);
     }
@@ -835,7 +857,7 @@ test.describe('Responsive layout — list (Scenario 18)', { tag: '@responsive' }
 // Scenario 19: Responsive — create page no horizontal scroll
 // ─────────────────────────────────────────────────────────────────────────────
 test.describe('Responsive layout — create page (Scenario 19)', { tag: '@responsive' }, () => {
-  test('Milestone create page renders without horizontal scroll on current viewport', async ({
+  test('Milestone create dialog renders without horizontal scroll on current viewport', async ({
     page,
   }) => {
     const createPage = new MilestoneCreatePage(page);
@@ -920,16 +942,14 @@ test.describe('Dark mode rendering (Scenario 21)', { tag: '@responsive' }, () =>
     expect(hasHorizontalScroll).toBe(false);
   });
 
-  test('Milestone create page renders correctly in dark mode', async ({ page }) => {
-    await page.goto(MILESTONE_CREATE_ROUTE);
+  test('Milestone create dialog renders correctly in dark mode', async ({ page }) => {
+    const createPage = new MilestoneCreatePage(page);
+    await createPage.goto();
     await page.evaluate(() => {
       document.documentElement.setAttribute('data-theme', 'dark');
     });
 
-    const createPage = new MilestoneCreatePage(page);
-    await createPage.formHeading.waitFor({ state: 'visible' });
-
-    await expect(createPage.formHeading).toBeVisible();
+    await expect(createPage.heading).toBeVisible();
     await expect(createPage.titleInput).toBeVisible();
 
     const hasHorizontalScroll = await page.evaluate(() => {

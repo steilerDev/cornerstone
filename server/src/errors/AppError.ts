@@ -160,10 +160,7 @@ export class ItemizedSumExceedsInvoiceError extends AppError {
 }
 
 export class DiscretionarySourceError extends AppError {
-  constructor(
-    message = 'The Discretionary Funding source cannot be deleted',
-    details?: Record<string, unknown>,
-  ) {
+  constructor(message = 'Own funds cannot be deleted', details?: Record<string, unknown>) {
     super('DISCRETIONARY_SOURCE', 409, message, details);
     this.name = 'DiscretionarySourceError';
   }
@@ -222,8 +219,11 @@ export class InvalidMetadataError extends AppError {
 }
 
 export class ImmutableEntryError extends AppError {
-  constructor(message = 'Automatic diary entries cannot be modified') {
-    super('IMMUTABLE_ENTRY', 403, message);
+  constructor(
+    message = 'Automatic diary entries cannot be modified',
+    details?: Record<string, unknown>,
+  ) {
+    super('IMMUTABLE_ENTRY', 403, message, details);
     this.name = 'ImmutableEntryError';
   }
 }
@@ -276,6 +276,53 @@ export class BackupNotFoundError extends AppError {
   }
 }
 
+export class BackupInvalidError extends AppError {
+  constructor() {
+    super('BACKUP_INVALID', 400, 'The file is not a Cornerstone backup');
+    this.name = 'BackupInvalidError';
+  }
+}
+
+export class BackupDamagedError extends AppError {
+  constructor() {
+    super('BACKUP_DAMAGED', 400, 'The backup file is damaged');
+    this.name = 'BackupDamagedError';
+  }
+}
+
+export class BackupNewerVersionError extends AppError {
+  constructor(details: { backupVersion: string | null; currentVersion: string | null }) {
+    super(
+      'BACKUP_NEWER_VERSION',
+      400,
+      'The backup is from a newer version of Cornerstone',
+      details,
+    );
+    this.name = 'BackupNewerVersionError';
+  }
+}
+
+export class BackupUploadInProgressError extends AppError {
+  constructor() {
+    super('BACKUP_UPLOAD_IN_PROGRESS', 409, 'Another backup upload is already running');
+    this.name = 'BackupUploadInProgressError';
+  }
+}
+
+export class BackupUploadTooLargeError extends AppError {
+  constructor(details: { maxBytes: number }) {
+    super('BACKUP_UPLOAD_TOO_LARGE', 413, 'The backup file is too large', details);
+    this.name = 'BackupUploadTooLargeError';
+  }
+}
+
+export class BackupUploadNoSpaceError extends AppError {
+  constructor() {
+    super('BACKUP_UPLOAD_NO_SPACE', 507, 'Not enough free space for the backup upload');
+    this.name = 'BackupUploadNoSpaceError';
+  }
+}
+
 export class RestoreFailedError extends AppError {
   constructor(message = 'Restore operation failed', cause?: unknown) {
     super('RESTORE_FAILED', 500, message, undefined, false, cause);
@@ -313,6 +360,13 @@ export class StaleOwnershipError extends AppError {
   }
 }
 
+export class ReorderSetMismatchError extends AppError {
+  constructor(details: { missingIds: string[]; unknownIds: string[] }) {
+    super('REORDER_SET_MISMATCH', 409, 'The ids are not exactly the current list', details);
+    this.name = 'ReorderSetMismatchError';
+  }
+}
+
 export class InvoicesNotClaimableError extends AppError {
   constructor(
     message = 'One or more invoices are not in a claimable state',
@@ -323,6 +377,23 @@ export class InvoicesNotClaimableError extends AppError {
   }
 }
 
+export class SubmissionAlreadyRevertedError extends AppError {
+  constructor(message = 'This submission was already reverted', details?: Record<string, unknown>) {
+    super('SUBMISSION_ALREADY_REVERTED', 409, message, details);
+    this.name = 'SubmissionAlreadyRevertedError';
+  }
+}
+
+export class SubmissionChangedError extends AppError {
+  constructor(
+    message = 'Items of this submission changed since it was submitted',
+    details?: Record<string, unknown>,
+  ) {
+    super('SUBMISSION_CHANGED', 409, message, details);
+    this.name = 'SubmissionChangedError';
+  }
+}
+
 export class InvoiceNotQuotationError extends AppError {
   constructor(
     message = 'Only invoices with status quotation can be converted',
@@ -330,16 +401,6 @@ export class InvoiceNotQuotationError extends AppError {
   ) {
     super('INVOICE_NOT_QUOTATION', 409, message, details);
     this.name = 'InvoiceNotQuotationError';
-  }
-}
-
-export class DepositsExceedInvoiceTotalError extends AppError {
-  constructor(
-    message = 'Sum of deposit amounts would exceed the invoice total',
-    details?: Record<string, unknown>,
-  ) {
-    super('DEPOSITS_EXCEED_INVOICE_TOTAL', 400, message, details);
-    this.name = 'DepositsExceedInvoiceTotalError';
   }
 }
 
@@ -409,5 +470,19 @@ export class LlmNotConfiguredError extends AppError {
   constructor(message = 'LLM gateway is not configured', details?: Record<string, unknown>) {
     super('LLM_NOT_CONFIGURED', 503, message, details);
     this.name = 'LlmNotConfiguredError';
+  }
+}
+
+export class SessionRequiredError extends AppError {
+  constructor(message = 'A browser session is required', details?: Record<string, unknown>) {
+    super('SESSION_REQUIRED', 403, message, details);
+    this.name = 'SessionRequiredError';
+  }
+}
+
+export class ApiTokenLimitReachedError extends AppError {
+  constructor(limit: number) {
+    super('API_TOKEN_LIMIT_REACHED', 409, 'API token limit reached', { limit });
+    this.name = 'ApiTokenLimitReachedError';
   }
 }

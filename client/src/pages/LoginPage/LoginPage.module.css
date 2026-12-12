@@ -19,7 +19,7 @@
 
 .ssoButton:hover:not(:disabled) {
   background-color: var(--color-bg-secondary);
-  border-color: var(--color-text-placeholder);
+  border-color: var(--color-text-disabled);
 }
 
 .ssoButton:focus-visible {
@@ -52,4 +52,10 @@
   padding: 0 1rem;
   color: var(--color-text-muted);
   font-size: 0.875rem;
+}
+
+@media (max-width: 767px) {
+  .ssoButton {
+    min-height: var(--touch-target-min);
+  }
 }

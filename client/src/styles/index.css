@@ -11,6 +11,25 @@
 html {
   height: 100%;
   -webkit-text-size-adjust: 100%;
+  /* Keep focus and scrollIntoView clear of the fixed bottom bars (WCAG 2.2 SC 2.4.11): the shell
+     bottom bar plus a mounted StickyActionBar / SelectionActionBar, which publish their height */
+  scroll-padding-bottom: calc(
+    var(--shell-bottom-height, 0rem) + var(--sticky-action-bar-height, 0rem)
+  );
+}
+
+/* Space the phone/tablet bottom bar occupies; 0 on desktop and while the on-screen keyboard is open */
+:root {
+  --shell-bottom-height: 0rem;
+}
+
+:root[data-shell-bar='shown'] {
+  --shell-bottom-height: calc(var(--spacing-16) + env(safe-area-inset-bottom, 0rem));
+}
+
+/* Set while the More sheet is open */
+html[data-scroll-locked='true'] {
+  overflow: hidden;
 }
 
 body {
@@ -20,8 +39,13 @@ body {
     -apple-system,
     sans-serif;
   overflow-x: hidden;
-  background-color: var(--color-bg-secondary);
+  background-color: var(--color-bg-page);
   color: var(--color-text-primary);
+}
+
+/* base link colour; unstyled anchors otherwise get the UA #0000EE, which fails contrast in dark (#2261) */
+a {
+  color: var(--color-primary);
 }
 
 input,
@@ -35,4 +59,13 @@ button {
 
 #root {
   min-height: 100vh;
+}
+
+/* Windows high contrast / forced colours: components replace the outline with a box-shadow,
+   which forced-colors mode removes. Restore a system-colour outline on keyboard focus (#2261). */
+@media (forced-colors: active) {
+  :focus-visible {
+    outline: 2px solid CanvasText !important;
+    outline-offset: 2px;
+  }
 }

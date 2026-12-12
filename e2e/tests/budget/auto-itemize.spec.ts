@@ -108,13 +108,13 @@ async function mockConfigEnabled(page: Page): Promise<void> {
       await route.fulfill({
         status: 200,
         contentType: 'application/json',
-        body: JSON.stringify({ ...realBody, autoItemizeEnabled: true }),
+        body: JSON.stringify({ ...realBody, autoItemizeEnabled: true, llmEnabled: true }),
       });
     } catch {
       await route.fulfill({
         status: 200,
         contentType: 'application/json',
-        body: JSON.stringify({ currency: 'EUR', autoItemizeEnabled: true }),
+        body: JSON.stringify({ currency: 'EUR', autoItemizeEnabled: true, llmEnabled: true }),
       });
     }
   });
@@ -131,13 +131,13 @@ async function mockConfigDisabled(page: Page): Promise<void> {
       await route.fulfill({
         status: 200,
         contentType: 'application/json',
-        body: JSON.stringify({ ...realBody, autoItemizeEnabled: false }),
+        body: JSON.stringify({ ...realBody, autoItemizeEnabled: false, llmEnabled: false }),
       });
     } catch {
       await route.fulfill({
         status: 200,
         contentType: 'application/json',
-        body: JSON.stringify({ currency: 'EUR', autoItemizeEnabled: false }),
+        body: JSON.stringify({ currency: 'EUR', autoItemizeEnabled: false, llmEnabled: false }),
       });
     }
   });
@@ -207,8 +207,8 @@ test.describe(
         await detailPage.goto(invoiceId);
         await expect(detailPage.heading).toBeVisible();
 
-        // Wait for the section to render (Add Budget Line button should appear)
-        await expect(detailPage.pickerAddBudgetLineButton).toBeVisible();
+        // Wait for the section to render (Add cost line button should appear)
+        await expect(detailPage.costLines.addButton).toBeVisible();
 
         // The Auto-itemize button must NOT be rendered
         await expect(detailPage.getAutoItemizeButton()).not.toBeVisible();
@@ -243,7 +243,7 @@ test.describe(
         await expect(detailPage.heading).toBeVisible();
 
         // Wait for the section to render
-        await expect(detailPage.pickerAddBudgetLineButton).toBeVisible();
+        await expect(detailPage.costLines.addButton).toBeVisible();
 
         // The Auto-itemize button must NOT be rendered
         await expect(detailPage.getAutoItemizeButton()).not.toBeVisible();

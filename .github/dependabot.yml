@@ -32,7 +32,14 @@ updates:
       # from v10.0.0, and from v10.3.0 upstream added a deliberate guard that turns
       # it into a hard `generateNotes` crash (see issue #2082). Remove this rule once
       # @semantic-release/release-notes-generator@15 (writer@9) is released and adopted.
+      # release-notes-generator@15 only ships with semantic-release 26, which is held
+      # below, so this hold stays until that one is lifted too.
       - dependency-name: 'conventional-changelog-conventionalcommits'
+        update-types: ['version-update:semver-major']
+      # Hold semantic-release at v25. v26 (and its @semantic-release/core) requires
+      # Node >=26.13, so `npm ci --engine-strict` fails with EBADENGINE in the Docker
+      # build (PR #2384). Remove this rule when the repo moves to Node >=26.13.
+      - dependency-name: 'semantic-release'
         update-types: ['version-update:semver-major']
 
   # GitHub Actions

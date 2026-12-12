@@ -9,6 +9,7 @@ import type { PaginationMeta } from './pagination.js';
 import type { UserSummary } from './workItem.js';
 import type { InvoiceBudgetLineSummary } from './invoiceBudgetLine.js';
 import type { FilterMeta } from './filterMeta.js';
+import type { MoneyOfferTotals } from './money.js';
 
 /**
  * Runtime source of truth for the union — add new members here; the i18n parity guard in `client/src/i18n/unionKeys.test.ts` then requires a locale key (#2029).
@@ -23,9 +24,13 @@ export const INVOICE_STATUSES = ['pending', 'paid', 'claimed', 'quotation'] as c
 export type InvoiceStatus = (typeof INVOICE_STATUSES)[number];
 
 /**
- * Deposit status within an invoice: pending, paid, or claimed.
+ * Deposit (progress payment) status within an invoice.
+ * Runtime source of truth for the union — add new members here; the i18n parity guard in `client/src/i18n/unionKeys.test.ts` then requires a locale key (#2029).
  */
-export type InvoiceDepositStatus = 'pending' | 'paid' | 'claimed';
+export const INVOICE_DEPOSIT_STATUSES = ['pending', 'paid', 'claimed'] as const;
+
+/** Deposit (progress payment) status within an invoice. */
+export type InvoiceDepositStatus = (typeof INVOICE_DEPOSIT_STATUSES)[number];
 
 /**
  * Deposit entry type: either a regular deposit or a refund.
@@ -102,9 +107,9 @@ export interface Invoice {
   /** Remaining amount: invoice total minus sum of itemized amounts across budget lines. */
   remainingAmount: number;
   /**
-   * Deposits: staged partial payments for this invoice.
-   * On GET /api/invoices (list): populated only when `openOnly=true`, otherwise always `[]`.
-   * On all other endpoints (detail, vendor-scoped list): always populated.
+   * Deposits: staged partial payments for this invoice, refunds included, every status,
+   * ordered by dueDate then createdAt. Always populated on every endpoint (detail,
+   * GET /api/vendors/:vendorId/invoices, and GET /api/invoices on every chip since #2238).
    */
   deposits: InvoiceDeposit[];
   /** Final payment amount: invoice total minus sum of all deposit amounts (any status). */
@@ -115,7 +120,7 @@ export interface Invoice {
    *   + Σ (pending deposit-type entries)
    * Pending refunds are EXCLUDED (reported separately via summary.refundsDue).
    * Additive to — never a replacement for — finalPaymentAmount.
-   * Only populated by GET /api/invoices when openOnly=true; undefined everywhere else.
+   * Always present on GET /api/invoices rows (`InvoiceListRow`) and on `InvoiceDetail`.
    */
   openAmount?: number;
   createdBy: UserSummary | null;
@@ -134,6 +139,18 @@ export interface CreateInvoiceRequest {
   dueDate?: string | null;
   status?: InvoiceStatus;
   notes?: string | null;
+}
+
+/** A new cost line on a task or purchase for the full invoice amount (#2241). */
+export interface CreateInvoiceCostLine {
+  targetType: 'work_item' | 'household_item';
+  targetId: string;
+}
+
+/** Body of POST /api/vendors/:vendorId/invoices: the invoice plus optional links, written atomically. */
+export interface CreateVendorInvoiceRequest extends CreateInvoiceRequest {
+  costLine?: CreateInvoiceCostLine;
+  paperlessDocumentId?: number;
 }
 
 /**
@@ -234,19 +251,75 @@ export interface InvoiceStatusBreakdown {
   refundsDue: InvoiceStatusSummary;
 }
 
+/** Status chips of the Invoices list (EPIC-21 P4.2/P4.6). 'all' is not a chip value here. */
+export const INVOICE_LIST_CHIPS = ['toPay', 'offers', 'paid', 'submitted'] as const;
+export type InvoiceListChip = (typeof INVOICE_LIST_CHIPS)[number];
+/** A count per chip plus 'all'. Chips overlap: To pay holds offers with a progress payment to pay. */
+export type InvoiceChipTally = Readonly<Record<InvoiceListChip | 'all', number>>;
+export type InvoiceChipsOutsideToPay = Readonly<
+  Record<Exclude<InvoiceListChip, 'toPay'> | 'all', number>
+>;
+export interface InvoiceChipCounts {
+  /** Rows matching q and every filter except status/openOnly. */
+  readonly matching: InvoiceChipTally;
+  /** Of `matching`, rows outside To pay ("Searching all · n more in Offers"). */
+  readonly outsideToPay: InvoiceChipsOutsideToPay;
+  /** All invoices, no condition (the "of m" of the list heading). */
+  readonly totals: InvoiceChipTally;
+}
+
+/** Sort keys of GET /api/invoices. `status` is accepted but the Invoices page does not offer it. */
+export const INVOICE_LIST_SORTS = [
+  'date',
+  'amount',
+  'status',
+  'vendor_name',
+  'due_date',
+  'invoice_number',
+] as const;
+export type InvoiceListSort = (typeof INVOICE_LIST_SORTS)[number];
+
+/** The money service's figures for one record (ADR-039); identical on list rows and the detail. */
+export interface InvoiceRecordMoney {
+  /** Still to pay on this record (refunds excluded). */
+  openAmount: number;
+  /** The money service's Paid for this one record (paid + claimed, refunds netted). */
+  paid: number;
+  /** Offers only (status quotation): max(0, amount - non-refund progress payments); else null. */
+  remainingOnOffer: number | null;
+  /** The money service's Not yet split rule for this record. */
+  notYetSplit: boolean;
+}
+
+/** GET /api/invoices/:invoiceId and every GET /api/invoices row. */
+export type InvoiceDetail = Omit<Invoice, 'openAmount'> & InvoiceRecordMoney;
+
+/** A row of GET /api/invoices: every list-only figure is always present. */
+export type InvoiceListRow = InvoiceDetail;
+
+/** Totals over every row matching the request (all pages); `ids` is ignored. */
+export interface InvoiceListTotals {
+  /** Same rule as summary.openPayable, over the matching rows. */
+  readonly openPayable: InvoiceStatusSummary;
+  /** The money service's offer totals over the matching offers. */
+  readonly offers: MoneyOfferTotals;
+}
+
 /**
  * Response for GET /api/invoices (paginated, cross-vendor listing).
  */
 export interface InvoiceListPaginatedResponse {
-  invoices: Invoice[];
+  invoices: InvoiceListRow[];
   pagination: PaginationMeta;
   summary: InvoiceStatusBreakdown;
   filterMeta?: FilterMeta;
+  chipCounts: InvoiceChipCounts;
+  listTotals: InvoiceListTotals;
 }
 
 /**
  * Response for GET /api/invoices/:id (single invoice detail).
  */
 export interface InvoiceDetailResponse {
-  invoice: Invoice;
+  invoice: InvoiceDetail;
 }

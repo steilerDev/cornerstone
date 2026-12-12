@@ -2,82 +2,82 @@
  * @jest-environment jsdom
  */
 import { jest, describe, it, expect, beforeEach } from '@jest/globals';
-import { render, screen, waitFor, fireEvent, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter, Routes, Route, useLocation, useSearchParams } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { ToastProvider } from '../../components/Toast/ToastContext.js';
+import { ToastList } from '../../components/Toast/Toast.js';
 import { ApiClientError } from '../../lib/apiClient.js';
+import { RecordingRouter, createRouterLog } from '../../test/recordingRouter.js';
+import { makeSearchCompanies } from '../../test/companySearchMock.js';
+import { findDuplicateTestIds } from '../../test/findDuplicateTestIds.js';
+import {
+  makeChipCounts,
+  makeDeposit,
+  makeResponse,
+  makeRow,
+} from '../../test/invoiceListFixtures.js';
 import type * as InvoicesApiTypes from '../../lib/invoicesApi.js';
-import type { Invoice, InvoiceListPaginatedResponse } from '@cornerstone/shared';
-import type * as InvoicesPageTypes from './InvoicesPage.js';
 import type * as VendorsApiTypes from '../../lib/vendorsApi.js';
 import type * as PaperlessApiTypes from '../../lib/paperlessApi.js';
-import { findDuplicateTestIds } from '../../test/findDuplicateTestIds.js';
-import { INVOICE_STATUSES } from '@cornerstone/shared';
-import enBudget from '../../i18n/en/budget.json';
-import enErrors from '../../i18n/en/errors.json';
+import type * as StatusChangeApiTypes from '../../lib/statusChangeApi.js';
+import type * as PageModule from './InvoicesPage.js';
+import { InvoiceCreateContext } from '../../objectForms/invoiceCreateContext.js';
+import type { OpenInvoiceForm } from '../../objectForms/invoiceCreateContext.js';
+import { notifyObjectCreated } from '../../lib/objectCreatedEvents.js';
 
-// ── API mocks ─────────────────────────────────────────────────────────────────
+const mockOpenForm = jest.fn<OpenInvoiceForm>();
 
 const mockFetchAllInvoices = jest.fn<typeof InvoicesApiTypes.fetchAllInvoices>();
-const mockCreateInvoice = jest.fn<typeof InvoicesApiTypes.createInvoice>();
 const mockFetchVendors = jest.fn<typeof VendorsApiTypes.fetchVendors>();
+const mockFetchVendor = jest.fn<typeof VendorsApiTypes.fetchVendor>();
+const mockGetPaperlessStatus = jest.fn<typeof PaperlessApiTypes.getPaperlessStatus>();
+const mockChangeInvoiceStatus = jest.fn<typeof StatusChangeApiTypes.changeInvoiceStatus>();
 
 jest.unstable_mockModule('../../lib/invoicesApi.js', () => ({
   fetchAllInvoices: mockFetchAllInvoices,
-  createInvoice: mockCreateInvoice,
-  fetchInvoices: jest.fn(),
-  fetchInvoiceById: jest.fn(),
-  updateInvoice: jest.fn(),
-  deleteInvoice: jest.fn(),
+  createInvoice: jest.fn(),
 }));
 
 jest.unstable_mockModule('../../lib/vendorsApi.js', () => ({
   fetchVendors: mockFetchVendors,
-  fetchVendor: jest.fn(),
+  searchCompanies: makeSearchCompanies(mockFetchVendors),
+  fetchVendor: mockFetchVendor,
   createVendor: jest.fn(),
   updateVendor: jest.fn(),
   deleteVendor: jest.fn(),
 }));
 
-// ── Formatters mock ───────────────────────────────────────────────────────────
+jest.unstable_mockModule('../../lib/paperlessApi.js', () => ({
+  getPaperlessStatus: mockGetPaperlessStatus,
+  listPaperlessDocuments: jest.fn(),
+  listPaperlessTags: jest.fn(),
+  getPaperlessDocument: jest.fn(),
+  getDocumentThumbnailUrl: jest.fn().mockReturnValue('/thumb'),
+  getDocumentPreviewUrl: jest.fn().mockReturnValue('/preview'),
+  listPaperlessCorrespondents: jest.fn(),
+}));
 
-jest.unstable_mockModule('../../lib/formatters.js', () => {
-  const fmtDate = (d: string | null | undefined, fallback = '—') => {
-    if (!d) return fallback;
-    const [year, month, day] = d.slice(0, 10).split('-').map(Number);
-    if (!year || !month || !day) return fallback;
-    return new Date(year, month - 1, day).toLocaleDateString('en-US', {
-      year: 'numeric',
-      month: 'short',
-      day: 'numeric',
-    });
-  };
-  const fmtCurrency = (n: number) =>
-    new Intl.NumberFormat('en-US', {
-      style: 'currency',
-      currency: 'EUR',
-      minimumFractionDigits: 2,
-    }).format(n);
-  return {
-    formatDate: fmtDate,
-    formatCurrency: fmtCurrency,
-    formatPercent: (n: number) => `${n.toFixed(2)}%`,
-    computeActualDuration: () => null,
-    useFormatters: () => ({
-      formatDate: fmtDate,
-      formatCurrency: fmtCurrency,
-      formatTime: () => '—',
-      formatDateTime: () => '—',
-      formatPercent: (n: number) => `${n.toFixed(2)}%`,
-    }),
-  };
-});
+// The shared status cache would carry one test's answer into the next.
+jest.unstable_mockModule('../../lib/paperlessStatusCache.js', () => ({
+  getSharedPaperlessStatus: () => mockGetPaperlessStatus(),
+  resetPaperlessStatusCache: jest.fn(),
+}));
 
-// ── LocaleContext mock — InvoicesPage uses useFormatters() → useLocale() ─────
-// Defensive layer to ensure useLocale never reaches the real LocaleContext
-// implementation (which throws if no LocaleProvider wraps the tree). Pattern
-// matches CalendarView.test.tsx.
+jest.unstable_mockModule('../../lib/configApi.js', () => ({
+  fetchConfig: jest.fn(() => Promise.resolve({ autoItemizeEnabled: false })),
+}));
+
+jest.unstable_mockModule('../../lib/statusChangeApi.js', () => ({
+  changeInvoiceStatus: mockChangeInvoiceStatus,
+  changeDepositStatus: jest.fn(),
+  invoiceStatusBody: (to: string) => ({ status: to }),
+  depositStatusBody: (from: string, to: string, date: string | null) => ({ from, to, date }),
+}));
+
+jest.unstable_mockModule('../../lib/undoApi.js', () => ({
+  undoChange: jest.fn(() => Promise.resolve({})),
+}));
 
 jest.unstable_mockModule('../../contexts/LocaleContext.js', () => ({
   useLocale: jest.fn(() => ({
@@ -91,1455 +91,575 @@ jest.unstable_mockModule('../../contexts/LocaleContext.js', () => ({
   LocaleProvider: ({ children }: { children: React.ReactNode }) => children,
 }));
 
-// ── Story #1679: paperlessApi mock ────────────────────────────────────────────
-const mockGetPaperlessStatus = jest.fn<typeof PaperlessApiTypes.getPaperlessStatus>();
+let InvoicesPage: typeof PageModule.InvoicesPage;
 
-jest.unstable_mockModule('../../lib/paperlessApi.js', () => ({
-  getPaperlessStatus: mockGetPaperlessStatus,
-  listPaperlessDocuments: jest.fn(),
-  listPaperlessTags: jest.fn(),
-  getPaperlessDocument: jest.fn(),
-  getDocumentThumbnailUrl: jest.fn().mockReturnValue('/thumb'),
-  getDocumentPreviewUrl: jest.fn().mockReturnValue('/preview'),
-  listPaperlessCorrespondents: jest.fn(),
-}));
+const A = makeRow({ id: 'inv-a', invoiceNumber: 'INV-T-A', vendorId: 'v-1' });
+const B = makeRow({
+  id: 'inv-b',
+  invoiceNumber: 'INV-T-B',
+  vendorId: 'v-2',
+  vendorName: 'Example Plumbing Co',
+});
 
-// ── Story #1679: configApi mock ───────────────────────────────────────────────
-// Only autoItemizeEnabled is exercised by these tests — narrower than the real
-// fetchConfig's AppConfigResponse return type is intentional here.
-const mockFetchConfig = jest.fn<() => Promise<{ autoItemizeEnabled: boolean }>>();
-
-jest.unstable_mockModule('../../lib/configApi.js', () => ({
-  fetchConfig: mockFetchConfig,
-}));
-
-// ── Story #1679: InvoicePaperlessPickerModal mock ─────────────────────────────
-
-jest.unstable_mockModule('../../components/invoices/InvoicePaperlessPickerModal.js', () => ({
-  InvoicePaperlessPickerModal: ({
-    onDocumentSelected,
-    onManualEntry,
-    onClose,
-  }: {
-    onDocumentSelected: (doc: { id: number; title: string }) => void;
-    onManualEntry: () => void;
-    onClose: () => void;
-  }) =>
-    React.createElement(
-      'div',
-      { 'data-testid': 'paperless-picker-modal' },
-      React.createElement(
-        'button',
-        { onClick: () => onDocumentSelected({ id: 1, title: 'Doc' }) },
-        'Select Document',
-      ),
-      React.createElement('button', { onClick: onManualEntry }, 'Manual Entry'),
-      React.createElement('button', { onClick: onClose }, 'Close Modal'),
-    ),
-}));
-
-// React must be imported for JSX in the mock factory above
-import React from 'react';
-
-// ── Location helper ───────────────────────────────────────────────────────────
-
-function LocationDisplay() {
+function LocationProbe() {
   const location = useLocation();
-  return <div data-testid="location">{location.pathname}</div>;
+  return <div data-testid="location">{location.pathname + location.search}</div>;
 }
 
-// ── Fixtures ──────────────────────────────────────────────────────────────────
+function renderPage(url = '/budget/invoices') {
+  return render(
+    <ToastProvider>
+      <ToastList />
+      <MemoryRouter initialEntries={[url]}>
+        <Routes>
+          <Route path="/budget/invoices" element={<InvoicesPage />} />
+          <Route path="*" element={<div>Elsewhere</div>} />
+        </Routes>
+        <LocationProbe />
+      </MemoryRouter>
+    </ToastProvider>,
+  );
+}
 
-const sampleInvoice1: Invoice = {
-  id: 'inv-001',
-  vendorId: 'v-1',
-  vendorName: 'ACME Construction',
-  invoiceNumber: 'INV-2026-001',
-  amount: 15000,
-  date: '2026-02-01',
-  dueDate: '2026-03-01',
-  status: 'pending',
-  notes: null,
-  budgetLines: [],
-  remainingAmount: 15000,
-  deposits: [],
-  finalPaymentAmount: 15000,
-  createdBy: null,
-  createdAt: '2026-02-01T00:00:00.000Z',
-  updatedAt: '2026-02-01T00:00:00.000Z',
-};
+async function loaded() {
+  await waitFor(() => expect(screen.queryByLabelText('Loading the list')).not.toBeInTheDocument());
+}
 
-const sampleInvoice2: Invoice = {
-  id: 'inv-002',
-  vendorId: 'v-2',
-  vendorName: 'Quality Plumbing',
-  invoiceNumber: null,
-  amount: 3500,
-  date: '2026-01-15',
-  dueDate: null,
-  status: 'paid',
-  notes: 'Paid on time',
-  budgetLines: [
-    {
-      id: 'ibl-1',
-      budgetLineId: 'wib-1',
-      budgetLineType: 'work_item',
-      itemName: 'Plumbing Work',
-      budgetLineDescription: null,
-      categoryName: null,
-      categoryColor: null,
-      categoryTranslationKey: null,
-      plannedAmount: 3500,
-      confidence: 'quote',
-      itemizedAmount: 3500,
-    },
-  ],
-  remainingAmount: 0,
-  deposits: [],
-  finalPaymentAmount: 3500,
-  createdBy: null,
-  createdAt: '2026-01-15T00:00:00.000Z',
-  updatedAt: '2026-01-15T00:00:00.000Z',
-};
+const heading = () => screen.getByRole('heading', { level: 1 });
 
-const emptySummary = {
-  pending: { count: 0, totalAmount: 0 },
-  paid: { count: 0, totalAmount: 0 },
-  claimed: { count: 0, totalAmount: 0 },
-  quotation: { count: 0, totalAmount: 0 },
-  overdue: { count: 0, totalAmount: 0 },
-  claimable: { count: 0, totalAmount: 0 },
-  quotationCoveredByDeposits: 0,
-  openPayable: { count: 0, totalAmount: 0 },
-  refundsDue: { count: 0, totalAmount: 0 },
-};
+beforeEach(async () => {
+  if (!InvoicesPage) ({ InvoicesPage } = await import('./InvoicesPage.js'));
+  mockFetchAllInvoices.mockReset();
+  mockFetchAllInvoices.mockResolvedValue(makeResponse([A, B]));
+  mockOpenForm.mockReset();
+  mockFetchVendors.mockReset();
+  mockFetchVendors.mockResolvedValue({
+    vendors: [{ id: 'v-1', name: 'Example Roofing Ltd' } as never],
+    pagination: { page: 1, pageSize: 50, totalItems: 1, totalPages: 1 },
+  });
+  mockFetchVendor.mockReset();
+  mockFetchVendor.mockRejectedValue(new ApiClientError(404, { code: 'NOT_FOUND', message: 'x' }));
+  mockGetPaperlessStatus.mockReset();
+  mockGetPaperlessStatus.mockResolvedValue({
+    configured: false,
+    reachable: false,
+    error: null,
+    paperlessUrl: null,
+    filterTag: null,
+  });
+  mockChangeInvoiceStatus.mockReset();
+});
 
-const populatedSummary = {
-  pending: { count: 1, totalAmount: 15000 },
-  paid: { count: 1, totalAmount: 3500 },
-  claimed: { count: 0, totalAmount: 0 },
-  quotation: { count: 0, totalAmount: 0 },
-  overdue: { count: 0, totalAmount: 0 },
-  claimable: { count: 1, totalAmount: 15000 },
-  quotationCoveredByDeposits: 0,
-  openPayable: { count: 1, totalAmount: 15000 },
-  refundsDue: { count: 0, totalAmount: 0 },
-};
+describe('legacy ?openOnly URL', () => {
+  function renderRouted(url: string) {
+    const log = createRouterLog();
+    render(
+      <ToastProvider>
+        <RecordingRouter entries={[url]} log={log}>
+          <InvoicesPage />
+        </RecordingRouter>
+      </ToastProvider>,
+    );
+    return log;
+  }
 
-const emptyResponse: InvoiceListPaginatedResponse = {
-  invoices: [],
-  pagination: { page: 1, pageSize: 25, totalPages: 0, totalItems: 0 },
-  summary: emptySummary,
-};
-
-const populatedResponse: InvoiceListPaginatedResponse = {
-  invoices: [sampleInvoice1, sampleInvoice2],
-  pagination: { page: 1, pageSize: 25, totalPages: 1, totalItems: 2 },
-  summary: populatedSummary,
-};
-
-const emptyVendorsResponse = {
-  vendors: [],
-  pagination: { page: 1, pageSize: 100, totalItems: 0, totalPages: 0 },
-};
-
-const vendorsResponse = {
-  vendors: [
-    {
-      id: 'v-1',
-      name: 'ACME Construction',
-      notes: null,
-      phone: null,
-      email: null,
-      address: null,
-      trade: null,
-      createdBy: null,
-      createdAt: '2026-01-01T00:00:00.000Z',
-      updatedAt: '2026-01-01T00:00:00.000Z',
-    },
-    {
-      id: 'v-2',
-      name: 'Quality Plumbing',
-      notes: null,
-      phone: null,
-      email: null,
-      address: null,
-      trade: null,
-      createdBy: null,
-      createdAt: '2026-01-01T00:00:00.000Z',
-      updatedAt: '2026-01-01T00:00:00.000Z',
-    },
-  ],
-  pagination: { page: 1, pageSize: 100, totalItems: 2, totalPages: 1 },
-};
-
-describe('InvoicesPage', () => {
-  let InvoicesPageModule: typeof InvoicesPageTypes;
-
-  beforeEach(async () => {
-    mockFetchAllInvoices.mockReset();
-    mockCreateInvoice.mockReset();
-    mockFetchVendors.mockReset();
-    mockGetPaperlessStatus.mockReset();
-    mockFetchConfig.mockReset();
-
-    if (!InvoicesPageModule) {
-      InvoicesPageModule = await import('./InvoicesPage.js');
-    }
-
-    // Default: paperless not configured + auto-itemize disabled (manual modal path)
-    mockGetPaperlessStatus.mockResolvedValue({
-      configured: false,
-      reachable: false,
-      error: null,
-      paperlessUrl: null,
-      filterTag: null,
-    });
-    mockFetchConfig.mockResolvedValue({ autoItemizeEnabled: false });
-
-    // Default: empty vendors
-    mockFetchVendors.mockResolvedValue(emptyVendorsResponse);
+  it('rewrites openOnly=true, page and pageSize with exactly one replace before the list mounts', async () => {
+    const log = renderRouted('/budget/invoices?openOnly=true&page=2&pageSize=50&q=roof');
+    await loaded();
+    expect(log.actions).toEqual(['REPLACE /budget/invoices?q=roof&status=pending']);
+    expect(mockFetchAllInvoices.mock.calls.every(([p]) => p?.page === 1)).toBe(true);
+    expect(mockFetchAllInvoices.mock.calls[0]![0]).toMatchObject({ q: 'roof', openOnly: true });
   });
 
-  function renderPage() {
+  it('openOnly=false lands on the bare list URL', async () => {
+    const log = renderRouted('/budget/invoices?openOnly=false');
+    await loaded();
+    expect(log.actions).toEqual(['REPLACE /budget/invoices']);
+  });
+
+  it('does not navigate at all without the legacy param', async () => {
+    const log = renderRouted('/budget/invoices?status=paid');
+    await loaded();
+    expect(log.actions).toEqual([]);
+  });
+});
+
+describe('heading and chips', () => {
+  it('shows "Invoices" without a count while loading and "Invoices (n)" once loaded', async () => {
+    mockFetchAllInvoices.mockReturnValue(new Promise(() => undefined));
+    renderPage();
+    expect(heading()).toHaveTextContent(/^Invoices$/);
+  });
+
+  it('counts the rows, with no "of m" while nothing is filtered', async () => {
+    renderPage();
+    await loaded();
+    expect(heading()).toHaveTextContent('Invoices (2)');
+    expect(heading()).not.toHaveTextContent(' of ');
+  });
+
+  it('shows "n of m" once a filter or a search narrows the list', async () => {
+    mockFetchAllInvoices.mockResolvedValue(makeResponse([A]));
+    renderPage('/budget/invoices?notYetSplit=1');
+    await loaded();
+    expect(heading()).toHaveTextContent('Invoices (1 of 3)');
+  });
+
+  it('presses To pay by default, with the totals on every chip', async () => {
+    renderPage();
+    await loaded();
+    expect(screen.getByTestId('invoices-chip-pending')).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByTestId('invoices-chip-pending')).toHaveTextContent('To pay (3)');
+    expect(screen.getByTestId('invoices-chip-quotation')).toHaveTextContent('Offers (2)');
+    expect(screen.getByTestId('invoices-chip-paid')).toHaveTextContent('Paid (4)');
+    expect(screen.getByTestId('invoices-chip-claimed')).toHaveTextContent('Submitted (1)');
+    expect(screen.getByTestId('invoices-chip-all')).toHaveTextContent('All (10)');
+  });
+
+  it('shows the matching counts while a filter is on', async () => {
+    mockFetchAllInvoices.mockResolvedValue(
+      makeResponse([A], {
+        chipCounts: makeChipCounts({
+          matching: { toPay: 1, offers: 0, paid: 2, submitted: 0, all: 3 },
+        }),
+      }),
+    );
+    renderPage('/budget/invoices?due=1');
+    await loaded();
+    expect(screen.getByTestId('invoices-chip-pending')).toHaveTextContent('To pay (1)');
+    expect(screen.getByTestId('invoices-chip-paid')).toHaveTextContent('Paid (2)');
+    expect(screen.getByTestId('invoices-chip-all')).toHaveTextContent('All (3)');
+  });
+
+  it('selecting a chip writes status to the URL', async () => {
+    renderPage();
+    await loaded();
+    await userEvent.click(screen.getByTestId('invoices-chip-paid'));
+    await waitFor(() =>
+      expect(screen.getByTestId('location')).toHaveTextContent('/budget/invoices?status=paid'),
+    );
+    expect(mockFetchAllInvoices.mock.calls.at(-1)![0]).toMatchObject({ status: 'paid' });
+  });
+});
+
+describe('searching all statuses', () => {
+  it('presses no chip, names where the other matches are and shows no footer or Offers summary', async () => {
+    renderPage('/budget/invoices?q=roof');
+    await loaded();
+    for (const chip of ['pending', 'quotation', 'paid', 'claimed', 'all']) {
+      expect(screen.getByTestId(`invoices-chip-${chip}`)).toHaveAttribute('aria-pressed', 'false');
+    }
+    expect(screen.getByTestId('invoices-searching-all')).toHaveTextContent(
+      'Searching all · 7 more in other statuses',
+    );
+    expect(screen.queryByTestId('invoices-footer')).toBeNull();
+    expect(screen.queryByTestId('invoices-offers-summary')).toBeNull();
+    expect(mockFetchAllInvoices.mock.calls[0]![0]).not.toHaveProperty('openOnly');
+    expect(mockFetchAllInvoices.mock.calls[0]![0]).not.toHaveProperty('status');
+  });
+
+  it('names the single other chip that has matches', async () => {
+    mockFetchAllInvoices.mockResolvedValue(
+      makeResponse([A], {
+        chipCounts: makeChipCounts({
+          outsideToPay: { offers: 1, paid: 0, submitted: 0, all: 1 },
+        }),
+      }),
+    );
+    renderPage('/budget/invoices?q=OFF');
+    await loaded();
+    expect(screen.getByTestId('invoices-searching-all')).toHaveTextContent(
+      'Searching all · 1 more in Offers',
+    );
+  });
+});
+
+describe('Offers summary', () => {
+  it('shows four facts from the list totals on the Offers chip only', async () => {
+    renderPage('/budget/invoices?status=quotation');
+    await loaded();
+    const summary = await screen.findByTestId('invoices-offers-summary');
+    expect(summary).toHaveTextContent('Offers');
+    expect(summary).toHaveTextContent('2');
+    expect(summary).toHaveTextContent('€9,000.00');
+    expect(summary).toHaveTextContent('€1,500.00');
+    expect(summary).toHaveTextContent('€7,500.00');
+    expect(within(summary).getAllByRole('term')).toHaveLength(4);
+    // Parts of a figure, never a registered figure of their own.
+    expect(summary.querySelectorAll('[data-figure]')).toHaveLength(0);
+  });
+
+  it('is not shown on the other chips', async () => {
+    for (const url of ['/budget/invoices', '/budget/invoices?status=paid']) {
+      const { unmount } = renderPage(url);
+      await loaded();
+      expect(screen.queryByTestId('invoices-offers-summary')).toBeNull();
+      unmount();
+    }
+  });
+
+  it('shows the Offers columns on the Offers chip only', async () => {
+    const offers = renderPage('/budget/invoices?status=quotation');
+    await loaded();
+    expect(screen.getByTestId('invoices-sort-header-date')).toBeInTheDocument();
+    // The Remaining on offer header also holds its term-hint info button (glyph ⓘ).
+    expect(screen.getAllByRole('columnheader').map((h) => h.textContent?.replace('ⓘ', ''))).toEqual(
+      expect.arrayContaining(['Offered', 'Remaining on offer', 'Progress payments']),
+    );
+    expect(
+      screen.getByRole('button', { name: 'Explain “Remaining on offer”' }),
+    ).toBeInTheDocument();
+    offers.unmount();
+
+    renderPage();
+    await loaded();
+    const headers = screen.getAllByRole('columnheader').map((h) => h.textContent);
+    expect(headers).not.toContain('Offered');
+    expect(headers).not.toContain('Remaining on offer');
+  });
+});
+
+describe('To pay footer', () => {
+  it('shows "Still to pay" with the registered figure over every matching row', async () => {
+    renderPage();
+    await loaded();
+    const footer = await screen.findByTestId('invoices-footer');
+    expect(footer).toHaveTextContent('Still to pay');
+    expect(footer).not.toHaveTextContent('in this list');
+    const figure = screen.getByTestId('invoices-footer-figure');
+    expect(figure).toHaveAttribute('data-figure', 'still-to-pay');
+    expect(figure.textContent).toBe('€4,200.50');
+    expect(document.querySelectorAll('[data-figure]')).toHaveLength(1);
+  });
+
+  it('words it "in this list" and drops the marker while filters are on', async () => {
+    renderPage('/budget/invoices?notYetSplit=1');
+    await loaded();
+    const footer = await screen.findByTestId('invoices-footer');
+    expect(footer).toHaveTextContent('Still to pay in this list');
+    expect(screen.getByTestId('invoices-footer-figure')).not.toHaveAttribute('data-figure');
+    expect(document.querySelectorAll('[data-figure]')).toHaveLength(0);
+  });
+
+  it('is not shown on the other chips', async () => {
+    renderPage('/budget/invoices?status=paid');
+    await loaded();
+    expect(screen.queryByTestId('invoices-footer')).toBeNull();
+  });
+});
+
+describe('empty and failed states', () => {
+  it('words the empty To pay chip on its own', async () => {
+    mockFetchAllInvoices.mockResolvedValue(makeResponse([]));
+    renderPage();
+    expect(await screen.findByText('Nothing to pay right now')).toBeInTheDocument();
+    expect(
+      screen.getByText('Every invoice and progress payment is paid or submitted.'),
+    ).toBeInTheDocument();
+  });
+
+  it('an empty non-default chip is a narrowed list: it says nothing matches and offers Clear filters', async () => {
+    mockFetchAllInvoices.mockResolvedValue(makeResponse([]));
+    renderPage('/budget/invoices?status=paid');
+    expect(await screen.findByText('No invoices match.')).toBeInTheDocument();
+    expect(screen.queryByText('No invoices yet')).toBeNull();
+    await userEvent.click(screen.getByTestId('invoices-clear-filters'));
+    await waitFor(() =>
+      expect(screen.getByTestId('location')).toHaveTextContent(/^\/budget\/invoices$/),
+    );
+  });
+
+  it('says nothing matches when filters leave no rows', async () => {
+    mockFetchAllInvoices.mockResolvedValue(makeResponse([]));
+    renderPage('/budget/invoices?due=1');
+    expect(await screen.findByText('No invoices match.')).toBeInTheDocument();
+  });
+
+  it('shows the load failure and retries', async () => {
+    mockFetchAllInvoices.mockRejectedValueOnce(new Error('boom'));
+    renderPage();
+    expect(await screen.findByText('Invoices could not be loaded.')).toBeInTheDocument();
+    await userEvent.click(screen.getByTestId('invoices-retry'));
+    await loaded();
+    expect(heading()).toHaveTextContent('Invoices (2)');
+  });
+});
+
+describe('note row', () => {
+  it('names the active Show only filters', async () => {
+    renderPage('/budget/invoices?notYetSplit=1&due=1');
+    await loaded();
+    expect(screen.getByTestId('invoices-note')).toHaveTextContent(
+      'Showing only: Not yet split, Due or overdue',
+    );
+  });
+
+  it('has no note without a Show only filter', async () => {
+    renderPage('/budget/invoices?vendorId=v-1');
+    await loaded();
+    expect(screen.queryByTestId('invoices-note')).toBeNull();
+  });
+});
+
+describe('D-30: no stat cards on the Invoices page', () => {
+  it('renders no summary card markup and no "Ready to submit" or "Invoice Pipeline" text', async () => {
+    mockFetchAllInvoices.mockResolvedValue(
+      makeResponse([A, B], {
+        summary: {
+          ...makeResponse([]).summary,
+          claimable: { count: 2, totalAmount: 12000 },
+          overdue: { count: 1, totalAmount: 500 },
+        },
+      }),
+    );
+    for (const url of ['/budget/invoices', '/budget/invoices?status=quotation']) {
+      const { unmount, container } = renderPage(url);
+      await loaded();
+      expect(document.querySelectorAll('[data-testid^="summary-card-"]')).toHaveLength(0);
+      expect(container).not.toHaveTextContent('Ready to submit');
+      expect(container).not.toHaveTextContent('Invoice Pipeline');
+      expect(document.querySelectorAll('[data-figure="ready-to-submit"]')).toHaveLength(0);
+      unmount();
+    }
+  });
+});
+
+describe('page identity', () => {
+  it('has one Invoices h1, the tab title and no breadcrumbs, and does not navigate on mount', async () => {
+    document.title = 'initial';
+    const log = createRouterLog();
+    render(
+      <ToastProvider>
+        <RecordingRouter entries={['/budget/invoices']} log={log}>
+          <InvoicesPage />
+        </RecordingRouter>
+      </ToastProvider>,
+    );
+    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+    await loaded();
+    expect(document.title).toBe('Invoices · Money · Cornerstone');
+    expect(screen.queryByRole('navigation', { name: 'You are here' })).toBeNull();
+    expect(log.actions).toEqual([]);
+  });
+
+  it('the invoice title link pushes once, to the invoice', async () => {
+    const log = createRouterLog();
+    render(
+      <ToastProvider>
+        <RecordingRouter entries={['/budget/invoices?status=pending']} log={log}>
+          <InvoicesPage />
+        </RecordingRouter>
+      </ToastProvider>,
+    );
+    await loaded();
+    fireEvent.click(screen.getByTestId('invoices-title-inv-a'));
+    expect(log.actions).toEqual(['PUSH /budget/invoices/inv-a']);
+  });
+
+  it('the company link pushes once, to the company page with the list as origin', async () => {
+    const log = createRouterLog();
+    render(
+      <ToastProvider>
+        <RecordingRouter entries={['/budget/invoices?status=pending']} log={log}>
+          <InvoicesPage />
+        </RecordingRouter>
+      </ToastProvider>,
+    );
+    await loaded();
+    fireEvent.click(screen.getByTestId('invoices-company-inv-a'));
+    expect(log.actions).toEqual(['PUSH /companies/v-1']);
+    expect(log.states[0]).toEqual({ origin: { to: '/budget/invoices?status=pending' } });
+  });
+
+  it('keeps every data-testid unique across the table and cards, with a card menu open and progress payments', async () => {
+    mockFetchAllInvoices.mockResolvedValue(
+      makeResponse([
+        makeRow({
+          id: 'inv-o',
+          status: 'quotation',
+          invoiceNumber: 'OFF-T-1',
+          deposits: [makeDeposit({ id: 'dep-1', invoiceId: 'inv-o' })],
+        }),
+        A,
+      ]),
+    );
+    const { container } = renderPage();
+    await loaded();
+    expect(findDuplicateTestIds(container)).toEqual([]);
+    fireEvent.click(screen.getByTestId('invoices-row-menu-mobile-inv-a'));
+    expect(findDuplicateTestIds(document.body)).toEqual([]);
+  });
+});
+
+describe('Mark paid from the list', () => {
+  it('marks the row paid, refreshes it and offers Undo', async () => {
+    mockChangeInvoiceStatus.mockResolvedValue({
+      record: A,
+      undo: { token: 'tok', expiresAt: '2099-01-01T00:00:00.000Z' },
+    } as never);
+    renderPage();
+    await loaded();
+
+    fireEvent.click(screen.getByTestId('invoices-mark-paid-inv-a'));
+
+    await waitFor(() =>
+      expect(mockChangeInvoiceStatus).toHaveBeenCalledWith('v-1', 'inv-a', { status: 'paid' }),
+    );
+    expect(await screen.findByTestId('toast-undo')).toHaveTextContent('INV-T-A is now “Paid”.');
+    // One request for the rows by id, one for the figures.
+    await waitFor(() =>
+      expect(
+        mockFetchAllInvoices.mock.calls.some(
+          ([p]) => (p as { ids?: string[] }).ids?.[0] === 'inv-a',
+        ),
+      ).toBe(true),
+    );
+  });
+
+  it('shows the bulk action once rows are selected and marks the pending ones', async () => {
+    mockChangeInvoiceStatus.mockResolvedValue({ record: A, undo: null } as never);
+    mockFetchAllInvoices.mockResolvedValue(makeResponse([A, B]));
+    renderPage();
+    await loaded();
+
+    await userEvent.click(screen.getByTestId('invoices-select-inv-a'));
+    await userEvent.click(screen.getByTestId('invoices-select-inv-b'));
+    const bulk = await screen.findByTestId('invoices-bulk-mark-paid');
+    expect(bulk).toHaveTextContent('Mark paid (2)');
+    await userEvent.click(bulk);
+
+    await waitFor(() => expect(mockChangeInvoiceStatus).toHaveBeenCalledTimes(2));
+  });
+});
+
+describe('creating an invoice', () => {
+  function renderWithOpener(url = '/budget/invoices', state?: unknown) {
     return render(
       <ToastProvider>
-        <MemoryRouter initialEntries={['/budget/invoices']}>
-          <Routes>
-            <Route path="/budget/invoices" element={<InvoicesPageModule.InvoicesPage />} />
-            <Route path="/budget/invoices/:id" element={<div>Invoice Detail</div>} />
-            <Route path="/settings/vendors/:id" element={<div>Vendor Detail</div>} />
-          </Routes>
-          <LocationDisplay />
-        </MemoryRouter>
+        <InvoiceCreateContext value={mockOpenForm}>
+          <MemoryRouter
+            initialEntries={[
+              {
+                pathname: url.split('?')[0]!,
+                search: url.includes('?') ? `?${url.split('?')[1]}` : '',
+                state,
+              },
+            ]}
+          >
+            <Routes>
+              <Route path="/budget/invoices" element={<InvoicesPage />} />
+            </Routes>
+            <LocationProbe />
+          </MemoryRouter>
+        </InvoiceCreateContext>
       </ToastProvider>,
     );
   }
 
-  // ─── Loading state ────────────────────────────────────────────────────────
+  it('labels the primary action New invoice and opens the invoice form', async () => {
+    const user = userEvent.setup();
+    renderWithOpener();
+    await loaded();
 
-  describe('loading state', () => {
-    it('renders loading skeleton while fetching', () => {
-      mockFetchAllInvoices.mockReturnValueOnce(new Promise(() => {}));
+    expect(screen.getByTestId('new-invoice-button')).toHaveTextContent('New invoice');
+    await user.click(screen.getByTestId('new-invoice-button'));
 
-      renderPage();
+    expect(mockOpenForm).toHaveBeenCalledTimes(1);
+    expect(mockOpenForm).toHaveBeenCalledWith({ kind: 'invoice' });
+  });
 
-      // DataTable shows Skeleton with role="status"
-      expect(screen.getByRole('status')).toBeInTheDocument();
+  it('labels the primary action New offer and opens the offer form on the Offers chip', async () => {
+    const user = userEvent.setup();
+    renderWithOpener('/budget/invoices?status=quotation');
+    await loaded();
+
+    expect(screen.getByTestId('new-invoice-button')).toHaveTextContent('New offer');
+    await user.click(screen.getByTestId('new-invoice-button'));
+
+    expect(mockOpenForm).toHaveBeenCalledWith({ kind: 'offer' });
+  });
+
+  it('opens with the company and document of ?create=1 and removes the create params', async () => {
+    renderWithOpener('/budget/invoices?create=1&kind=offer&companyId=v-1&documentId=7&q=roof');
+    await loaded();
+
+    await waitFor(() => expect(mockOpenForm).toHaveBeenCalledTimes(1));
+    expect(mockOpenForm).toHaveBeenCalledWith({
+      kind: 'offer',
+      company: { id: 'v-1' },
+      documentId: 7,
+    });
+    await waitFor(() => {
+      const url = screen.getByTestId('location').textContent!;
+      expect(url).toContain('q=roof');
+      expect(url).not.toMatch(/create|kind=|companyId|documentId/);
     });
   });
 
-  // ─── Populated state ──────────────────────────────────────────────────────
+  it('gives the New menu trigger as the focus target when ?create=1 came from the menu', async () => {
+    const trigger = document.createElement('button');
+    trigger.setAttribute('data-create-trigger', '');
+    document.body.appendChild(trigger);
+    renderWithOpener('/budget/invoices?create=1', { createOpener: true });
+    await loaded();
 
-  describe('populated state', () => {
-    it('renders invoice number for invoices with a number', async () => {
-      mockFetchAllInvoices.mockResolvedValueOnce(populatedResponse);
-
-      renderPage();
-
-      // DataTable renders each item in both table row and mobile card (duplicate text)
-      await waitFor(() => {
-        expect(screen.getAllByText('INV-2026-001')[0]!).toBeInTheDocument();
-      });
-    });
-
-    it('renders vendor name links', async () => {
-      mockFetchAllInvoices.mockResolvedValueOnce(populatedResponse);
-
-      renderPage();
-
-      // DataTable renders items in both table and mobile card view (duplicate text)
-      await waitFor(() => {
-        expect(screen.getAllByText('ACME Construction')[0]!).toBeInTheDocument();
-      });
-      expect(screen.getAllByText('Quality Plumbing')[0]!).toBeInTheDocument();
-    });
-
-    it('renders summary cards with correct counts', async () => {
-      mockFetchAllInvoices.mockResolvedValueOnce(populatedResponse);
-
-      renderPage();
-
-      await waitFor(() => {
-        expect(screen.getAllByText('INV-2026-001')[0]!).toBeInTheDocument();
-      });
-
-      // Pending count = 1 and paid count = 1 (paid + claimed) in summary cards.
-      // Multiple elements have text "1"; use getAllByText to confirm at least one exists.
-      expect(screen.getAllByText('1').length).toBeGreaterThan(0);
-    });
-
-    it('renders the "New Invoice" button', async () => {
-      mockFetchAllInvoices.mockResolvedValueOnce(emptyResponse);
-
-      renderPage();
-
-      await waitFor(() => {
-        expect(screen.getByTestId('new-invoice-button')).toBeInTheDocument();
-      });
-    });
-
-    it('renders attribution as "None" for invoice with no budget lines', async () => {
-      mockFetchAllInvoices.mockResolvedValueOnce(populatedResponse);
-
-      renderPage();
-
-      await waitFor(() => {
-        expect(screen.getAllByText('INV-2026-001')[0]!).toBeInTheDocument();
-      });
-    });
+    await waitFor(() => expect(mockOpenForm).toHaveBeenCalled());
+    expect(mockOpenForm.mock.calls[0]![0].returnFocusRef?.current).toBe(trigger);
+    trigger.remove();
   });
 
-  // ─── Error state ──────────────────────────────────────────────────────────
+  it('opens the form with the n shortcut', async () => {
+    renderWithOpener();
+    await loaded();
 
-  describe('error state', () => {
-    it('shows API error message when fetchAllInvoices fails', async () => {
-      // Use mockRejectedValue (not Once) so ALL calls fail consistently —
-      // useTableState may trigger multiple loadInvoices calls
-      mockFetchAllInvoices.mockRejectedValue(
-        new ApiClientError(500, { code: 'INTERNAL_ERROR', message: 'RAW-SERVER-SENTINEL' }),
-      );
+    fireEvent.keyDown(document, { key: 'n' });
 
-      renderPage();
-
-      // DataTable renders the error via role="alert" banner
-      await waitFor(() => {
-        expect(screen.getByRole('alert')).toBeInTheDocument();
-      });
-      expect(screen.getByText(enErrors.INTERNAL_ERROR)).toBeInTheDocument();
-      expect(screen.queryByText(/RAW-SERVER-SENTINEL/)).toBeNull();
-    });
-
-    it('shows generic error for non-ApiClientError', async () => {
-      // Use mockRejectedValue (not Once) so ALL calls fail consistently
-      mockFetchAllInvoices.mockRejectedValue(new Error('Network error'));
-
-      renderPage();
-
-      // DataTable renders the error via role="alert" banner
-      await waitFor(() => {
-        expect(screen.getByRole('alert')).toBeInTheDocument();
-      });
-    });
+    expect(mockOpenForm).toHaveBeenCalledWith({ kind: 'invoice' });
   });
 
-  // ─── Empty state ──────────────────────────────────────────────────────────
+  it.each(['invoice', 'offer'])(
+    'reloads the list when an %s is created behind the dialog',
+    async (kind) => {
+      renderWithOpener();
+      await loaded();
+      const before = mockFetchAllInvoices.mock.calls.length;
 
-  describe('empty state', () => {
-    it('renders without crashing when no invoices returned', async () => {
-      mockFetchAllInvoices.mockResolvedValueOnce(emptyResponse);
+      act(() => notifyObjectCreated(kind));
 
-      renderPage();
+      await waitFor(() => expect(mockFetchAllInvoices.mock.calls.length).toBeGreaterThan(before));
+    },
+  );
 
-      await waitFor(() => {
-        expect(screen.queryByRole('status')).not.toBeInTheDocument();
-      });
-    });
+  it('does not reload the list when another kind of object is created', async () => {
+    renderWithOpener();
+    await loaded();
+    await act(async () => {});
+    const before = mockFetchAllInvoices.mock.calls.length;
+
+    act(() => notifyObjectCreated('company'));
+    await act(async () => {});
+
+    expect(mockFetchAllInvoices.mock.calls.length).toBe(before);
   });
 
-  // ─── Create Invoice modal ─────────────────────────────────────────────────
-
-  describe('create invoice modal', () => {
-    it('opens modal when New Invoice button is clicked', async () => {
-      const user = userEvent.setup();
-      // Use mockResolvedValue (not Once) to handle multiple loadInvoices calls from useTableState
-      mockFetchAllInvoices.mockResolvedValue(emptyResponse);
-
-      renderPage();
-
-      await waitFor(() => {
-        expect(screen.getByTestId('new-invoice-button')).toBeInTheDocument();
-      });
-
-      await user.click(screen.getByTestId('new-invoice-button'));
-
-      // Modal should appear
-      await waitFor(() => {
-        expect(screen.getByRole('dialog')).toBeInTheDocument();
-      });
+  it('shows the Without document filter once Paperless is configured', async () => {
+    mockGetPaperlessStatus.mockResolvedValue({
+      configured: true,
+      reachable: true,
+      error: null,
+      paperlessUrl: 'https://paperless.example.com',
+      filterTag: null,
     });
-
-    it('shows vendor select in modal', async () => {
-      const user = userEvent.setup();
-      mockFetchAllInvoices.mockResolvedValue(emptyResponse);
-      mockFetchVendors.mockResolvedValue(vendorsResponse);
-
-      renderPage();
-
-      await waitFor(() => {
-        expect(screen.getByTestId('new-invoice-button')).toBeInTheDocument();
-      });
-
-      await user.click(screen.getByTestId('new-invoice-button'));
-
-      await waitFor(() => {
-        expect(screen.getByRole('dialog')).toBeInTheDocument();
-      });
-
-      // Vendor select should be visible
-      expect(screen.getByRole('combobox', { name: /vendor/i })).toBeInTheDocument();
-    });
-
-    it('shows validation error when submitting without vendor', async () => {
-      const user = userEvent.setup();
-      // Use mockResolvedValue (not Once) to handle multiple loadInvoices calls from useTableState
-      mockFetchAllInvoices.mockResolvedValue(emptyResponse);
-
-      renderPage();
-
-      await waitFor(() => {
-        expect(screen.getByTestId('new-invoice-button')).toBeInTheDocument();
-      });
-
-      await user.click(screen.getByTestId('new-invoice-button'));
-
-      await waitFor(() => {
-        expect(screen.getByRole('dialog')).toBeInTheDocument();
-      });
-
-      // The Create button is disabled when no vendor is selected.
-      // Submit the form directly to trigger JS validation (form has noValidate).
-      const form = screen.getByRole('dialog').querySelector('form');
-      expect(form).toBeTruthy();
-      if (form) fireEvent.submit(form);
-
-      await waitFor(() => {
-        expect(screen.getByRole('alert')).toBeInTheDocument();
-      });
-      expect(mockCreateInvoice).not.toHaveBeenCalled();
-    });
-
-    it('shows validation error for missing amount', async () => {
-      const user = userEvent.setup();
-      mockFetchAllInvoices.mockResolvedValue(emptyResponse);
-      mockFetchVendors.mockResolvedValue(vendorsResponse);
-
-      renderPage();
-
-      await waitFor(() => {
-        expect(screen.getByTestId('new-invoice-button')).toBeInTheDocument();
-      });
-
-      await user.click(screen.getByTestId('new-invoice-button'));
-
-      await waitFor(() => {
-        expect(screen.getByRole('dialog')).toBeInTheDocument();
-      });
-
-      // Select a vendor
-      const vendorSelect = screen.getByRole('combobox', { name: /vendor/i });
-      await user.selectOptions(vendorSelect, 'v-1');
-
-      // Set a date, no amount
-      const dateInput = screen.getByLabelText(/invoice date/i);
-      fireEvent.change(dateInput, { target: { value: '2026-02-01' } });
-
-      // Create button is disabled when amount is missing; submit form directly
-      const form = screen.getByRole('dialog').querySelector('form');
-      expect(form).toBeTruthy();
-      if (form) fireEvent.submit(form);
-
-      await waitFor(() => {
-        expect(screen.getByRole('alert')).toBeInTheDocument();
-      });
-      expect(mockCreateInvoice).not.toHaveBeenCalled();
-    });
-
-    it('calls createInvoice with correct data on valid submission', async () => {
-      const user = userEvent.setup();
-      mockFetchAllInvoices.mockResolvedValue(emptyResponse);
-      mockFetchVendors.mockResolvedValue(vendorsResponse);
-      mockCreateInvoice.mockResolvedValueOnce(sampleInvoice1);
-
-      renderPage();
-
-      await waitFor(() => {
-        expect(screen.getByTestId('new-invoice-button')).toBeInTheDocument();
-      });
-
-      await user.click(screen.getByTestId('new-invoice-button'));
-
-      await waitFor(() => {
-        expect(screen.getByRole('dialog')).toBeInTheDocument();
-      });
-
-      // Fill vendor
-      const vendorSelect = screen.getByRole('combobox', { name: /vendor/i });
-      await user.selectOptions(vendorSelect, 'v-1');
-
-      // Fill amount using fireEvent.change (reliable for number inputs)
-      const amountInput = screen.getByLabelText(/^amount/i);
-      fireEvent.change(amountInput, { target: { value: '15000' } });
-
-      // Fill date
-      const dateInput = screen.getByLabelText(/invoice date/i);
-      fireEvent.change(dateInput, { target: { value: '2026-02-01' } });
-
-      // The Create button is enabled once all required fields are filled;
-      // submit the form directly to bypass any potential button-click issues
-      const form = screen.getByRole('dialog').querySelector('form');
-      expect(form).toBeTruthy();
-      if (form) fireEvent.submit(form);
-
-      await waitFor(() => {
-        expect(mockCreateInvoice).toHaveBeenCalledWith(
-          'v-1',
-          expect.objectContaining({
-            amount: 15000,
-            date: '2026-02-01',
-          }),
-        );
-      });
-    });
-
-    it('shows API error when createInvoice fails', async () => {
-      const user = userEvent.setup();
-      mockFetchAllInvoices.mockResolvedValue(emptyResponse);
-      mockFetchVendors.mockResolvedValue(vendorsResponse);
-      mockCreateInvoice.mockRejectedValueOnce(
-        new ApiClientError(500, { code: 'INTERNAL_ERROR', message: 'RAW-SERVER-SENTINEL' }),
-      );
-
-      renderPage();
-
-      await waitFor(() => {
-        expect(screen.getByTestId('new-invoice-button')).toBeInTheDocument();
-      });
-
-      await user.click(screen.getByTestId('new-invoice-button'));
-
-      await waitFor(() => {
-        expect(screen.getByRole('dialog')).toBeInTheDocument();
-      });
-
-      const vendorSelect = screen.getByRole('combobox', { name: /vendor/i });
-      await user.selectOptions(vendorSelect, 'v-1');
-
-      // Fill amount using fireEvent.change (reliable for number inputs)
-      const amountInput = screen.getByLabelText(/^amount/i);
-      fireEvent.change(amountInput, { target: { value: '5000' } });
-
-      const dateInput = screen.getByLabelText(/invoice date/i);
-      fireEvent.change(dateInput, { target: { value: '2026-02-01' } });
-
-      // Submit the form directly (reliable for controlled inputs)
-      const form = screen.getByRole('dialog').querySelector('form');
-      expect(form).toBeTruthy();
-      if (form) fireEvent.submit(form);
-
-      await waitFor(() => {
-        expect(screen.getByRole('alert')).toBeInTheDocument();
-        expect(screen.getByText(enErrors.INTERNAL_ERROR)).toBeInTheDocument();
-      });
-      expect(screen.queryByText(/RAW-SERVER-SENTINEL/)).toBeNull();
-    });
-
-    it('closes modal when Cancel is clicked', async () => {
-      const user = userEvent.setup();
-      mockFetchAllInvoices.mockResolvedValue(emptyResponse);
-
-      renderPage();
-
-      await waitFor(() => {
-        expect(screen.getByTestId('new-invoice-button')).toBeInTheDocument();
-      });
-
-      await user.click(screen.getByTestId('new-invoice-button'));
-
-      await waitFor(() => {
-        expect(screen.getByRole('dialog')).toBeInTheDocument();
-      });
-
-      const cancelBtn = screen
-        .getAllByRole('button')
-        .find((btn) => btn.textContent?.match(/cancel/i));
-      expect(cancelBtn).toBeTruthy();
-      if (cancelBtn) await user.click(cancelBtn);
-
-      await waitFor(() => {
-        expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-      });
-    });
+    renderPage();
+    await loaded();
+    await userEvent.click(await screen.findByTestId('invoices-filters-button'));
+    expect(await screen.findByTestId('invoices-filter-withoutDocument')).toBeInTheDocument();
   });
 
-  // ─── Actions menu ─────────────────────────────────────────────────────────
-
-  describe('actions menu', () => {
-    it('shows action menu button for each invoice', async () => {
-      mockFetchAllInvoices.mockResolvedValueOnce(populatedResponse);
-
-      renderPage();
-
-      // DataTable renders renderActions in both table and mobile card; the ids are disjoint
-      // (`invoice-menu-button-<id>` vs `invoice-menu-button-mobile-<id>`), so getByTestId is safe.
-      await waitFor(() => {
-        expect(screen.getByTestId('invoice-menu-button-inv-001')).toBeInTheDocument();
-      });
-      expect(screen.getByTestId('invoice-menu-button-inv-002')).toBeInTheDocument();
-    });
-
-    it('shows view option in dropdown when menu opened', async () => {
-      const user = userEvent.setup();
-      mockFetchAllInvoices.mockResolvedValueOnce(populatedResponse);
-
-      renderPage();
-
-      await waitFor(() => {
-        expect(screen.getByTestId('invoice-menu-button-inv-001')).toBeInTheDocument();
-      });
-
-      await user.click(screen.getByTestId('invoice-menu-button-inv-001'));
-
-      expect(screen.getByTestId('invoice-view-inv-001')).toBeInTheDocument();
-    });
-
-    it('keeps every data-testid unique across the table and mobile cards, with a row menu open (#2069)', async () => {
-      const user = userEvent.setup();
-      mockFetchAllInvoices.mockResolvedValueOnce(populatedResponse);
-
-      const { container } = renderPage();
-
-      await waitFor(() => {
-        expect(screen.getByTestId('invoice-menu-button-inv-001')).toBeInTheDocument();
-      });
-      expect(screen.getByTestId('invoice-menu-button-mobile-inv-001')).toBeInTheDocument();
-
-      await user.click(screen.getByTestId('invoice-menu-button-inv-001'));
-
-      expect(screen.getByTestId('invoice-view-inv-001')).toBeInTheDocument();
-      expect(findDuplicateTestIds(container)).toEqual([]);
-    });
-
-    it('navigates to invoice detail on view click', async () => {
-      const user = userEvent.setup();
-      mockFetchAllInvoices.mockResolvedValueOnce(populatedResponse);
-
-      renderPage();
-
-      await waitFor(() => {
-        expect(screen.getByTestId('invoice-menu-button-inv-001')).toBeInTheDocument();
-      });
-
-      await user.click(screen.getByTestId('invoice-menu-button-inv-001'));
-      await user.click(screen.getByTestId('invoice-view-inv-001'));
-
-      await waitFor(() => {
-        expect(screen.getByTestId('location')).toHaveTextContent('/budget/invoices/inv-001');
-      });
-    });
-  });
-
-  // ─── Summary cards (#1373) ────────────────────────────────────────────────
-
-  describe('summary cards (#1373)', () => {
-    it('renders four summary cards (pending, paid, claimed, quotation)', async () => {
-      mockFetchAllInvoices.mockResolvedValueOnce(populatedResponse);
-
-      renderPage();
-
-      await waitFor(() => {
-        expect(screen.getAllByText('INV-2026-001')[0]!).toBeInTheDocument();
-      });
-
-      // All four status labels should be present (getAllByText: labels appear in both
-      // summary cards and filter dropdown, so multiple matches are expected)
-      expect(screen.getAllByText('Pending').length).toBeGreaterThan(0);
-      expect(screen.getAllByText('Paid').length).toBeGreaterThan(0);
-      expect(screen.getAllByText('Claimed').length).toBeGreaterThan(0);
-      expect(screen.getAllByText('Quotation').length).toBeGreaterThan(0);
-    });
-
-    it('renders the Claimed card with correct count and amount', async () => {
-      const responseWithClaimed: InvoiceListPaginatedResponse = {
-        ...populatedResponse,
-        summary: {
-          pending: { count: 1, totalAmount: 15000 },
-          paid: { count: 0, totalAmount: 0 },
-          claimed: { count: 3, totalAmount: 900 },
-          quotation: { count: 0, totalAmount: 0 },
-          overdue: { count: 0, totalAmount: 0 },
-          claimable: { count: 1, totalAmount: 15000 },
-          quotationCoveredByDeposits: 0,
-          openPayable: { count: 1, totalAmount: 15000 },
-          refundsDue: { count: 0, totalAmount: 0 },
-        },
-      };
-      mockFetchAllInvoices.mockResolvedValueOnce(responseWithClaimed);
-
-      renderPage();
-
-      await waitFor(() => {
-        expect(screen.getAllByText('Claimed').length).toBeGreaterThan(0);
-      });
-
-      // Count 3 should appear in the DOM (summaryCount span under the Claimed card)
-      // Multiple elements may show "3" — at least one must exist
-      expect(screen.getAllByText('3').length).toBeGreaterThan(0);
-    });
-
-    it('Claimed card still renders when claimed count is 0', async () => {
-      const responseWithZeroClaimed: InvoiceListPaginatedResponse = {
-        ...emptyResponse,
-        summary: {
-          pending: { count: 0, totalAmount: 0 },
-          paid: { count: 0, totalAmount: 0 },
-          claimed: { count: 0, totalAmount: 0 },
-          quotation: { count: 0, totalAmount: 0 },
-          overdue: { count: 0, totalAmount: 0 },
-          claimable: { count: 0, totalAmount: 0 },
-          quotationCoveredByDeposits: 0,
-          openPayable: { count: 0, totalAmount: 0 },
-          refundsDue: { count: 0, totalAmount: 0 },
-        },
-      };
-      mockFetchAllInvoices.mockResolvedValueOnce(responseWithZeroClaimed);
-
-      renderPage();
-
-      await waitFor(() => {
-        expect(screen.queryByRole('status')).not.toBeInTheDocument();
-      });
-
-      expect(screen.getAllByText('Claimed').length).toBeGreaterThan(0);
-    });
-
-    it('Claimable card shows only claimable summary data (not combined with claimed)', async () => {
-      const responseWithSeparateData: InvoiceListPaginatedResponse = {
-        ...populatedResponse,
-        summary: {
-          pending: { count: 1, totalAmount: 15000 },
-          paid: { count: 2, totalAmount: 5000 },
-          claimed: { count: 3, totalAmount: 900 },
-          quotation: { count: 0, totalAmount: 0 },
-          overdue: { count: 0, totalAmount: 0 },
-          claimable: { count: 2, totalAmount: 12000 },
-          quotationCoveredByDeposits: 0,
-          openPayable: { count: 1, totalAmount: 15000 },
-          refundsDue: { count: 0, totalAmount: 0 },
-        },
-      };
-      mockFetchAllInvoices.mockResolvedValueOnce(responseWithSeparateData);
-
-      const fmtCurrency = (n: number) =>
-        new Intl.NumberFormat('en-US', {
-          style: 'currency',
-          currency: 'EUR',
-          minimumFractionDigits: 2,
-        }).format(n);
-
-      renderPage();
-
-      await waitFor(() => {
-        expect(screen.getAllByText('Claimable').length).toBeGreaterThan(0);
-        expect(screen.getAllByText('Claimed').length).toBeGreaterThan(0);
-      });
-
-      // Claimable total is €12,000 and claimed total is €900 — they must appear as separate amounts
-      expect(screen.getByText(fmtCurrency(12000))).toBeInTheDocument();
-      expect(screen.getByText(fmtCurrency(900))).toBeInTheDocument();
-    });
-  });
-
-  // ─── Overdue summary card (#1421) ────────────────────────────────────────────
-
-  describe('overdue summary card (#1421)', () => {
-    it('T1: renders overdue card when summary.overdue.count is 2', async () => {
-      mockFetchAllInvoices.mockResolvedValueOnce({
-        ...emptyResponse,
-        summary: { ...emptySummary, overdue: { count: 2, totalAmount: 3000 } },
-      });
-
-      renderPage();
-
-      await waitFor(() => {
-        expect(screen.getByTestId('summary-card-overdue')).toBeInTheDocument();
-      });
-      // The count "2" must appear inside the overdue card
-      const card = screen.getByTestId('summary-card-overdue');
-      expect(card).toHaveTextContent('2');
-    });
-
-    it('T2: does NOT render overdue card when summary.overdue.count is 0', async () => {
-      mockFetchAllInvoices.mockResolvedValueOnce({
-        ...emptyResponse,
-        summary: { ...emptySummary, overdue: { count: 0, totalAmount: 0 } },
-      });
-
-      renderPage();
-
-      await waitFor(() => {
-        // Wait for the loading state to clear
-        expect(screen.queryByRole('status')).not.toBeInTheDocument();
-      });
-      expect(screen.queryByTestId('summary-card-overdue')).not.toBeInTheDocument();
-    });
-
-    it('T3: empty response (no invoices, overdue 0) — card is NOT in document', async () => {
-      mockFetchAllInvoices.mockResolvedValueOnce(emptyResponse);
-
-      renderPage();
-
-      await waitFor(() => {
-        expect(screen.queryByRole('status')).not.toBeInTheDocument();
-      });
-      expect(screen.queryByTestId('summary-card-overdue')).not.toBeInTheDocument();
-    });
-
-    it('T4: renders overdue count "3" inside the card when summary.overdue.count is 3', async () => {
-      mockFetchAllInvoices.mockResolvedValueOnce({
-        ...emptyResponse,
-        summary: { ...emptySummary, overdue: { count: 3, totalAmount: 7500 } },
-      });
-
-      renderPage();
-
-      await waitFor(() => {
-        expect(screen.getByTestId('summary-card-overdue')).toBeInTheDocument();
-      });
-      const card = screen.getByTestId('summary-card-overdue');
-      expect(card).toHaveTextContent('3');
-    });
-
-    it('summaryGrid container exists in the DOM', async () => {
-      mockFetchAllInvoices.mockResolvedValueOnce(emptyResponse);
-
-      renderPage();
-
-      await waitFor(() => {
-        expect(screen.queryByRole('status')).not.toBeInTheDocument();
-      });
-
-      // The summaryGrid className is applied to the grid container div
-      // identity-obj-proxy returns 'summaryGrid' as the class name
-      const grid = document.querySelector('[class*="summaryGrid"]');
-      expect(grid).toBeInTheDocument();
-    });
-  });
-
-  // ─── getAttributionLabel utility (tested via rendering) ────────────────────
-
-  describe('attribution column', () => {
-    it('renders 100% attribution for fully allocated invoice', async () => {
-      const fullyAllocatedInvoice: Invoice = {
-        ...sampleInvoice2,
-        // sampleInvoice2 has budgetLines with itemizedAmount = amount = 3500
-        // so getAttributionLabel returns "100% allocated"
-      };
-
-      mockFetchAllInvoices.mockResolvedValueOnce({
-        ...populatedResponse,
-        invoices: [fullyAllocatedInvoice],
-      });
-
-      renderPage();
-
-      await waitFor(() => {
-        expect(screen.getAllByText('Quality Plumbing')[0]!).toBeInTheDocument();
-      });
-    });
-  });
-
-  // ─── Story #1679: "New Invoice" button branching logic ──────────────────────
-
-  describe('"New Invoice" button branching (#1679)', () => {
-    it('button has aria-disabled while integration status is loading', async () => {
-      // Never resolve — stays loading
-      mockGetPaperlessStatus.mockReturnValue(new Promise(() => {}));
-      mockFetchConfig.mockReturnValue(new Promise(() => {}));
-      mockFetchAllInvoices.mockResolvedValue(emptyResponse);
-
-      renderPage();
-
-      // Button should appear immediately with aria-disabled=true
-      await waitFor(() => {
-        const btn = screen.getByTestId('new-invoice-button');
-        expect(btn).toBeInTheDocument();
-        expect(btn).toHaveAttribute('aria-disabled', 'true');
-      });
-    });
-
-    it('button is enabled after integration status resolves', async () => {
-      mockGetPaperlessStatus.mockResolvedValue({
-        configured: false,
-        reachable: false,
-        error: null,
-        paperlessUrl: null,
-        filterTag: null,
-      });
-      mockFetchConfig.mockResolvedValue({ autoItemizeEnabled: false });
-      mockFetchAllInvoices.mockResolvedValue(emptyResponse);
-
-      renderPage();
-
-      await waitFor(() => {
-        const btn = screen.getByTestId('new-invoice-button');
-        expect(btn).not.toHaveAttribute('aria-disabled', 'true');
-      });
-    });
-
-    it('opens manual modal when autoItemizeEnabled=false', async () => {
-      mockGetPaperlessStatus.mockResolvedValue({
-        configured: true,
-        reachable: true,
-        error: null,
-        paperlessUrl: 'https://paperless.example.com',
-        filterTag: null,
-      });
-      mockFetchConfig.mockResolvedValue({ autoItemizeEnabled: false });
-      mockFetchAllInvoices.mockResolvedValue(emptyResponse);
-      mockFetchVendors.mockResolvedValue(emptyVendorsResponse);
-
-      renderPage();
-
-      // Wait for button to be enabled
-      await waitFor(() => {
-        const btn = screen.getByTestId('new-invoice-button');
-        expect(btn).not.toHaveAttribute('aria-disabled', 'true');
-      });
-
-      fireEvent.click(screen.getByTestId('new-invoice-button'));
-
-      // Manual modal appears (has Modal title from invoices.modal.title)
-      await waitFor(() => {
-        // The manual invoice creation modal contains a vendor select or form
-        const modal =
-          screen.queryByRole('dialog') ||
-          screen.queryByText(/New Invoice/i) ||
-          document.querySelector('[data-testid="paperless-picker-modal"]');
-        // Paperless picker should NOT appear when autoItemizeEnabled=false
-        expect(
-          document.querySelector('[data-testid="paperless-picker-modal"]'),
-        ).not.toBeInTheDocument();
-        // Manual modal OR some form element should appear
-        expect(modal !== null || screen.queryByLabelText(/Vendor/i) !== null).toBe(true);
-      });
-    });
-
-    it('opens Paperless picker modal when configured + reachable + autoItemizeEnabled=true', async () => {
-      mockGetPaperlessStatus.mockResolvedValue({
-        configured: true,
-        reachable: true,
-        error: null,
-        paperlessUrl: 'https://paperless.example.com',
-        filterTag: null,
-      });
-      mockFetchConfig.mockResolvedValue({ autoItemizeEnabled: true });
-      mockFetchAllInvoices.mockResolvedValue(emptyResponse);
-      mockFetchVendors.mockResolvedValue(emptyVendorsResponse);
-
-      renderPage();
-
-      // Wait for button to be enabled
-      await waitFor(() => {
-        const btn = screen.getByTestId('new-invoice-button');
-        expect(btn).not.toHaveAttribute('aria-disabled', 'true');
-      });
-
-      fireEvent.click(screen.getByTestId('new-invoice-button'));
-
-      await waitFor(() => {
-        expect(screen.getByTestId('paperless-picker-modal')).toBeInTheDocument();
-      });
-    });
-
-    it('opens manual modal when paperless configured=false even if autoItemizeEnabled=true', async () => {
-      mockGetPaperlessStatus.mockResolvedValue({
-        configured: false,
-        reachable: false,
-        error: null,
-        paperlessUrl: null,
-        filterTag: null,
-      });
-      mockFetchConfig.mockResolvedValue({ autoItemizeEnabled: true });
-      mockFetchAllInvoices.mockResolvedValue(emptyResponse);
-      mockFetchVendors.mockResolvedValue(emptyVendorsResponse);
-
-      renderPage();
-
-      await waitFor(() => {
-        const btn = screen.getByTestId('new-invoice-button');
-        expect(btn).not.toHaveAttribute('aria-disabled', 'true');
-      });
-
-      fireEvent.click(screen.getByTestId('new-invoice-button'));
-
-      // Paperless picker should NOT appear when paperless not configured
-      await waitFor(() => {
-        expect(
-          document.querySelector('[data-testid="paperless-picker-modal"]'),
-        ).not.toBeInTheDocument();
-      });
-    });
-  });
-
-  // ─── Story #1735: ?create=1 auto-open effect ────────────────────────────────
-
-  describe('?create=1 auto-open effect (Story #1735)', () => {
-    /** Renders the page with ?create=1 in the URL and a location helper
-     *  that exposes pathname+search so tests can assert the param is removed. */
-    function LocationSearchDisplay() {
-      const location = useLocation();
-      return <div data-testid="location-search">{location.pathname + location.search}</div>;
-    }
-
-    function renderPageWithCreate() {
-      return render(
-        <ToastProvider>
-          <MemoryRouter initialEntries={['/budget/invoices?create=1']}>
-            <Routes>
-              <Route path="/budget/invoices" element={<InvoicesPageModule.InvoicesPage />} />
-              <Route path="/budget/invoices/:id" element={<div>Invoice Detail</div>} />
-              <Route path="/settings/vendors/:id" element={<div>Vendor Detail</div>} />
-            </Routes>
-            <LocationSearchDisplay />
-          </MemoryRouter>
-        </ToastProvider>,
-      );
-    }
-
-    // (A) integrationStatus unresolved (both APIs pending) → no modal opens
-    it('(A) does not auto-open any modal while integration status is still loading', async () => {
-      mockGetPaperlessStatus.mockReturnValue(new Promise(() => {}));
-      mockFetchConfig.mockReturnValue(new Promise(() => {}));
-      mockFetchAllInvoices.mockResolvedValue(emptyResponse);
-
-      renderPageWithCreate();
-
-      // Give the effect a chance to fire if it wrongly ignores the loading gate
-      await waitFor(() => {
-        expect(screen.queryByRole('status')).not.toBeInTheDocument();
-      });
-
-      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-      expect(
-        document.querySelector('[data-testid="paperless-picker-modal"]'),
-      ).not.toBeInTheDocument();
-    });
-
-    // (B) ?create=1 absent + status resolved → no modal opens
-    it('(B) does not auto-open any modal when ?create=1 is absent from the URL', async () => {
-      mockGetPaperlessStatus.mockResolvedValue({
-        configured: true,
-        reachable: true,
-        error: null,
-        paperlessUrl: 'https://paperless.example.com',
-        filterTag: null,
-      });
-      mockFetchConfig.mockResolvedValue({ autoItemizeEnabled: true });
-      mockFetchAllInvoices.mockResolvedValue(emptyResponse);
-
-      // Use renderPage() which starts at /budget/invoices (no ?create param)
-      renderPage();
-
-      await waitFor(() => {
-        expect(screen.getByTestId('new-invoice-button')).not.toHaveAttribute(
-          'aria-disabled',
-          'true',
-        );
-      });
-
-      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-      expect(
-        document.querySelector('[data-testid="paperless-picker-modal"]'),
-      ).not.toBeInTheDocument();
-    });
-
-    // (C) ?create=1 + Paperless NOT configured + autoItemizeEnabled=false → manual modal
-    it('(C) auto-opens manual modal when Paperless not configured and ?create=1', async () => {
-      mockGetPaperlessStatus.mockResolvedValue({
-        configured: false,
-        reachable: false,
-        error: null,
-        paperlessUrl: null,
-        filterTag: null,
-      });
-      mockFetchConfig.mockResolvedValue({ autoItemizeEnabled: false });
-      mockFetchAllInvoices.mockResolvedValue(emptyResponse);
-      mockFetchVendors.mockResolvedValue(emptyVendorsResponse);
-
-      renderPageWithCreate();
-
-      // Manual modal should auto-open
-      await waitFor(() => {
-        expect(screen.getByRole('dialog')).toBeInTheDocument();
-      });
-
-      // Paperless picker must NOT be present
-      expect(
-        document.querySelector('[data-testid="paperless-picker-modal"]'),
-      ).not.toBeInTheDocument();
-    });
-
-    // (D) ?create=1 + Paperless configured + reachable + autoItemizeEnabled=true → Paperless picker
-    it('(D) auto-opens Paperless picker when Paperless configured and autoItemizeEnabled=true', async () => {
-      mockGetPaperlessStatus.mockResolvedValue({
-        configured: true,
-        reachable: true,
-        error: null,
-        paperlessUrl: 'https://paperless.example.com',
-        filterTag: null,
-      });
-      mockFetchConfig.mockResolvedValue({ autoItemizeEnabled: true });
-      mockFetchAllInvoices.mockResolvedValue(emptyResponse);
-
-      renderPageWithCreate();
-
-      await waitFor(() => {
-        expect(screen.getByTestId('paperless-picker-modal')).toBeInTheDocument();
-      });
-
-      // Manual create modal must NOT be present
-      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    });
-
-    // (E) ?create=1 + Paperless configured + autoItemizeEnabled DISABLED → manual modal
-    it('(E) auto-opens manual modal when Paperless configured but autoItemizeEnabled=false', async () => {
-      mockGetPaperlessStatus.mockResolvedValue({
-        configured: true,
-        reachable: true,
-        error: null,
-        paperlessUrl: 'https://paperless.example.com',
-        filterTag: null,
-      });
-      mockFetchConfig.mockResolvedValue({ autoItemizeEnabled: false });
-      mockFetchAllInvoices.mockResolvedValue(emptyResponse);
-      mockFetchVendors.mockResolvedValue(emptyVendorsResponse);
-
-      renderPageWithCreate();
-
-      await waitFor(() => {
-        expect(screen.getByRole('dialog')).toBeInTheDocument();
-      });
-
-      expect(
-        document.querySelector('[data-testid="paperless-picker-modal"]'),
-      ).not.toBeInTheDocument();
-    });
-
-    // (F) after auto-open, the URL no longer contains create=1
-    it('(F) removes ?create=1 from the URL after auto-opening the modal', async () => {
-      mockGetPaperlessStatus.mockResolvedValue({
-        configured: false,
-        reachable: false,
-        error: null,
-        paperlessUrl: null,
-        filterTag: null,
-      });
-      mockFetchConfig.mockResolvedValue({ autoItemizeEnabled: false });
-      mockFetchAllInvoices.mockResolvedValue(emptyResponse);
-      mockFetchVendors.mockResolvedValue(emptyVendorsResponse);
-
-      renderPageWithCreate();
-
-      // Wait for the modal to open (confirms the effect ran)
-      await waitFor(() => {
-        expect(screen.getByRole('dialog')).toBeInTheDocument();
-      });
-
-      // The URL should no longer carry ?create=1
-      await waitFor(() => {
-        const locationEl = screen.getByTestId('location-search');
-        expect(locationEl.textContent).not.toContain('create=1');
-      });
-    });
-
-    it('(J) status filter lists INVOICE_STATUSES in order with translated labels', async () => {
-      mockFetchAllInvoices.mockResolvedValue(emptyResponse);
-      renderPage();
-      fireEvent.click((await screen.findAllByRole('button', { name: /filter by status/i }))[0]!);
-      const dialog = await screen.findByRole('dialog', { name: /filter by status/i });
-      const rows = Array.from(dialog.querySelectorAll('label')).map((label) => [
-        label.querySelector('input')?.id,
-        label.querySelector('span')?.textContent,
-      ]);
-
-      expect(rows).toEqual(
-        INVOICE_STATUSES.map((status) => [
-          `enum-${status}`,
-          enBudget.invoices.statusLabels[status],
-        ]),
-      );
-    });
-
-    // (G) status load fails → Add Invoice is enabled with no spinner and opens the manual modal
-    it('(G) enables Add Invoice with no spinner and opens the manual modal when the status load fails', async () => {
-      mockGetPaperlessStatus.mockRejectedValue(new Error('status down'));
-      mockFetchConfig.mockRejectedValue(new Error('config down'));
-      mockFetchAllInvoices.mockResolvedValue(emptyResponse);
-      mockFetchVendors.mockResolvedValue(emptyVendorsResponse);
-
-      renderPage();
-
-      const button = screen.getByTestId('new-invoice-button');
-      await waitFor(() => {
-        expect(button).toBeEnabled();
-      });
-      expect(button).toHaveAttribute('aria-disabled', 'false');
-      expect(within(button).queryByRole('status')).not.toBeInTheDocument();
-
-      fireEvent.click(button);
-
-      expect(await screen.findByRole('dialog')).toBeInTheDocument();
-      expect(
-        document.querySelector('[data-testid="paperless-picker-modal"]'),
-      ).not.toBeInTheDocument();
-    });
-
-    // (H) ?create=1 + status load fails → manual modal auto-opens and create is stripped
-    it('(H) auto-opens the manual modal and strips ?create=1 when the status load fails', async () => {
-      mockGetPaperlessStatus.mockRejectedValue(new Error('status down'));
-      mockFetchConfig.mockRejectedValue(new Error('config down'));
-      mockFetchAllInvoices.mockResolvedValue(emptyResponse);
-      mockFetchVendors.mockResolvedValue(emptyVendorsResponse);
-
-      renderPageWithCreate();
-
-      expect(await screen.findByRole('dialog')).toBeInTheDocument();
-      await waitFor(() => {
-        expect(screen.getByTestId('location-search').textContent).not.toContain('create=1');
-      });
-    });
-
-    // (I) the shortcut is consumed once: re-adding ?create=1 later does not reopen the modal
-    it('(I) opens at most once: a later ?create=1 in the URL does not reopen the modal', async () => {
-      mockGetPaperlessStatus.mockResolvedValue({
-        configured: false,
-        reachable: false,
-        error: null,
-        paperlessUrl: null,
-        filterTag: null,
-      });
-      mockFetchConfig.mockResolvedValue({ autoItemizeEnabled: false });
-      mockFetchAllInvoices.mockResolvedValue(emptyResponse);
-      mockFetchVendors.mockResolvedValue(emptyVendorsResponse);
-
-      function ReAddCreate() {
-        const [, setSearchParams] = useSearchParams();
-        return (
-          <button type="button" onClick={() => setSearchParams({ create: '1' })}>
-            re-add create
-          </button>
-        );
-      }
-
-      render(
-        <ToastProvider>
-          <MemoryRouter initialEntries={['/budget/invoices?create=1']}>
-            <Routes>
-              <Route path="/budget/invoices" element={<InvoicesPageModule.InvoicesPage />} />
-            </Routes>
-            <ReAddCreate />
-            <LocationSearchDisplay />
-          </MemoryRouter>
-        </ToastProvider>,
-      );
-
-      const dialog = await screen.findByRole('dialog');
-      await waitFor(() => {
-        expect(screen.getByTestId('location-search').textContent).not.toContain('create=1');
-      });
-      // Close the modal, then change the search params again.
-      fireEvent.click(within(dialog).getByRole('button', { name: /cancel/i }));
-      await waitFor(() => {
-        expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-      });
-
-      fireEvent.click(screen.getByRole('button', { name: 're-add create' }));
-
-      await waitFor(() => {
-        expect(screen.getByTestId('location-search').textContent).toContain('create=1');
-      });
-      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    });
-  });
-
-  // ─── Story #1876: effectiveAmount column ─────────────────────────────────
-
-  describe('effectiveAmount column (Story #1876)', () => {
-    // An invoice with both budget-line itemization (making remainingAmount
-    // differ from amount) AND a refund-driven finalPaymentAmount (making
-    // effectiveAmount differ from both amount and remainingAmount) — proves
-    // the two columns are computed independently.
-    const refundInvoice: Invoice = {
-      id: 'inv-refund-001',
-      vendorId: 'v-1',
-      vendorName: 'ACME Construction',
-      invoiceNumber: 'INV-2026-REFUND',
-      amount: 10000,
-      date: '2026-02-01',
-      dueDate: '2026-03-01',
-      status: 'pending',
-      notes: null,
-      budgetLines: [
-        {
-          id: 'ibl-refund-1',
-          budgetLineId: 'wib-refund-1',
-          budgetLineType: 'work_item',
-          itemName: 'Refund Test Work Item',
-          budgetLineDescription: null,
-          categoryName: null,
-          categoryColor: null,
-          categoryTranslationKey: null,
-          plannedAmount: 2000,
-          confidence: 'quote',
-          itemizedAmount: 2000,
-        },
-      ],
-      // remainingAmount = amount - Σ itemizedAmount = 10000 - 2000 = 8000
-      remainingAmount: 8000,
-      deposits: [],
-      // finalPaymentAmount = amount - deposits - received refunds = 10000 - 1500 = 8500
-      // (deliberately different from remainingAmount to prove independence)
-      finalPaymentAmount: 8500,
-      createdBy: null,
-      createdAt: '2026-02-01T00:00:00.000Z',
-      updatedAt: '2026-02-01T00:00:00.000Z',
-    };
-
-    const refundResponse: InvoiceListPaginatedResponse = {
-      invoices: [refundInvoice],
-      pagination: { page: 1, pageSize: 25, totalPages: 1, totalItems: 1 },
-      summary: {
-        pending: { count: 1, totalAmount: 10000 },
-        paid: { count: 0, totalAmount: 0 },
-        claimed: { count: 0, totalAmount: 0 },
-        quotation: { count: 0, totalAmount: 0 },
-        overdue: { count: 0, totalAmount: 0 },
-        claimable: { count: 1, totalAmount: 10000 },
-        quotationCoveredByDeposits: 0,
-        openPayable: { count: 1, totalAmount: 10000 },
-        refundsDue: { count: 0, totalAmount: 0 },
-      },
-    };
-
-    async function openColumnSettings() {
-      const settingsBtn = screen.getByRole('button', { name: /column settings/i });
-      fireEvent.click(settingsBtn);
-      await waitFor(() => {
-        expect(screen.getByRole('dialog', { name: /visible columns/i })).toBeInTheDocument();
-      });
-    }
-
-    it('the "Effective Amount" column is hidden by default (defaultVisible: false)', async () => {
-      mockFetchAllInvoices.mockResolvedValueOnce(refundResponse);
-      renderPage();
-
-      await waitFor(() => {
-        expect(screen.getAllByText('INV-2026-REFUND')[0]!).toBeInTheDocument();
-      });
-
-      // The formatted effectiveAmount value must not appear anywhere yet
-      expect(screen.queryByText('€8,500.00')).not.toBeInTheDocument();
-    });
-
-    it('toggling "Effective Amount" on renders formatCurrency(finalPaymentAmount), independent of "Remaining Amount"', async () => {
-      mockFetchAllInvoices.mockResolvedValueOnce(refundResponse);
-      renderPage();
-
-      await waitFor(() => {
-        expect(screen.getAllByText('INV-2026-REFUND')[0]!).toBeInTheDocument();
-      });
-
-      await openColumnSettings();
-
-      const effectiveAmountCheckbox = document.getElementById(
-        'col-effectiveAmount',
-      ) as HTMLInputElement;
-      expect(effectiveAmountCheckbox).toBeInTheDocument();
-      expect(effectiveAmountCheckbox.checked).toBe(false);
-
-      fireEvent.click(effectiveAmountCheckbox);
-
-      await waitFor(() => {
-        expect(screen.getAllByText('€8,500.00').length).toBeGreaterThan(0);
-      });
-    });
-
-    it('"Remaining Amount" and "Effective Amount" show distinct values for the same invoice when both are visible', async () => {
-      mockFetchAllInvoices.mockResolvedValueOnce(refundResponse);
-      renderPage();
-
-      await waitFor(() => {
-        expect(screen.getAllByText('INV-2026-REFUND')[0]!).toBeInTheDocument();
-      });
-
-      await openColumnSettings();
-
-      fireEvent.click(document.getElementById('col-remainingAmount')!);
-      fireEvent.click(document.getElementById('col-effectiveAmount')!);
-
-      await waitFor(() => {
-        // remainingAmount = 8000, finalPaymentAmount = 8500 — both visible and distinct
-        expect(screen.getAllByText('€8,000.00').length).toBeGreaterThan(0);
-        expect(screen.getAllByText('€8,500.00').length).toBeGreaterThan(0);
-      });
-    });
-
-    it('the "Effective Amount" column label is "Effective Amount"', async () => {
-      mockFetchAllInvoices.mockResolvedValueOnce(refundResponse);
-      renderPage();
-
-      await waitFor(() => {
-        expect(screen.getAllByText('INV-2026-REFUND')[0]!).toBeInTheDocument();
-      });
-
-      await openColumnSettings();
-
-      const label = screen.getByLabelText('Effective Amount');
-      expect(label).toBeInTheDocument();
-    });
-  });
-
-  // ─── Badge-fix regression (Story #2046) ───────────────────────────────────
-  // The status Badge's className must resolve to a real variant class
-  // (badgeStyles[status]), not silently drop to just the base "badge" class
-  // or interpolate a literal "undefined" string.
-
-  describe('status badge className regression (Story #2046)', () => {
-    it('the invoice status badge className includes the resolved variant class and never the literal "undefined"', async () => {
-      mockFetchAllInvoices.mockResolvedValueOnce(populatedResponse);
-
-      renderPage();
-
-      await waitFor(() => {
-        expect(screen.getByTestId('invoice-status-inv-001')).toBeInTheDocument();
-      });
-
-      const badge = screen.getByTestId('invoice-status-inv-001');
-      expect(badge.className).toContain('pending');
-      expect(badge.className).not.toContain('undefined');
-
-      const paidBadge = screen.getByTestId('invoice-status-inv-002');
-      expect(paidBadge.className).toContain('paid');
-      expect(paidBadge.className).not.toContain('undefined');
-    });
-  });
-
-  // ─── Desktop/mobile duplicate-testid regression (fix/2046-e2e-toggle-flake) ─
-  // DataTable mounts the desktop table AND the mobile cards simultaneously (CSS
-  // picks one visually; jsdom applies no CSS), so a status column with no
-  // `renderCard` override used to emit the SAME `invoice-status-{id}` testid
-  // twice — invisible to jsdom-based unit assertions (which mostly used
-  // getAllByTestId(...)[0], tolerant of 1 or 2 matches) but a real Playwright
-  // strict-mode violation. The fix gives the renderCard-rendered instance a
-  // `-mobile-` suffixed testid. These tests pin that: exactly one match per
-  // testid (not two), and the two elements are genuinely distinct nodes.
-
-  describe('desktop/mobile testid disambiguation (fix/2046-e2e-toggle-flake)', () => {
-    it('the status badge renders exactly one desktop-testid element and one distinct mobile-testid element', async () => {
-      mockFetchAllInvoices.mockResolvedValueOnce(populatedResponse);
-
-      renderPage();
-
-      await waitFor(() => {
-        expect(screen.getByTestId('invoice-status-inv-001')).toBeInTheDocument();
-      });
-
-      const desktopBadges = screen.getAllByTestId('invoice-status-inv-001');
-      const mobileBadges = screen.getAllByTestId('invoice-status-mobile-inv-001');
-      expect(desktopBadges).toHaveLength(1);
-      expect(mobileBadges).toHaveLength(1);
-      expect(desktopBadges[0]).not.toBe(mobileBadges[0]);
-    });
+  it('hides the Without document filter when Paperless is not configured', async () => {
+    renderPage();
+    await loaded();
+    await userEvent.click(await screen.findByTestId('invoices-filters-button'));
+    expect(screen.queryByTestId('invoices-filter-withoutDocument')).toBeNull();
   });
 });

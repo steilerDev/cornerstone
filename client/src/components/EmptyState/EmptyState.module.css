@@ -24,6 +24,18 @@
   line-height: 1.5;
 }
 
+.messageHeading {
+  font-size: var(--font-size-base);
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-text-primary);
+}
+
+.messageHeading:focus-visible {
+  outline: none;
+  box-shadow: var(--shadow-focus);
+  border-radius: var(--radius-sm);
+}
+
 .description {
   margin: 0;
   font-size: var(--font-size-xs);
@@ -66,7 +78,14 @@
   }
 
   .action {
+    min-height: var(--touch-target-min);
     padding: var(--spacing-1-5) var(--spacing-3);
-    font-size: var(--font-size-xs);
+    font-size: var(--font-size-sm);
+  }
+}
+
+@media (pointer: coarse) {
+  .action {
+    min-height: var(--touch-target-min);
   }
 }

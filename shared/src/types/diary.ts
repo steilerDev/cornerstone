@@ -10,6 +10,11 @@
 
 import type { PaginatedResponse } from './pagination.js';
 import type { AreaSummary } from './area.js';
+import type {
+  SystemEventBatchSummary,
+  SystemEventMetadata,
+  SystemEventRepeat,
+} from './systemEvent.js';
 
 // ─── Entry Types ──────────────────────────────────────────────────────────────
 
@@ -53,16 +58,25 @@ export interface DiarySignatureEntry {
 }
 
 /** Weather conditions for daily logs. */
-export type DiaryWeather = 'sunny' | 'cloudy' | 'rainy' | 'snowy' | 'stormy' | 'other';
+export const DIARY_WEATHERS = ['sunny', 'cloudy', 'rainy', 'snowy', 'stormy', 'other'] as const;
+export type DiaryWeather = (typeof DIARY_WEATHERS)[number];
 
 /** Site visit inspection outcome. */
-export type DiaryInspectionOutcome = 'pass' | 'fail' | 'conditional';
+export const DIARY_INSPECTION_OUTCOMES = ['pass', 'conditional', 'fail'] as const;
+export type DiaryInspectionOutcome = (typeof DIARY_INSPECTION_OUTCOMES)[number];
 
 /** Issue severity levels. */
-export type DiaryIssueSeverity = 'low' | 'medium' | 'high' | 'critical';
+export const DIARY_ISSUE_SEVERITIES = ['low', 'medium', 'high', 'critical'] as const;
+export type DiaryIssueSeverity = (typeof DIARY_ISSUE_SEVERITIES)[number];
+
+/**
+ * Issue resolution statuses.
+ * Runtime source of truth for the union — add new members here; the i18n parity guard in `client/src/i18n/unionKeys.test.ts` then requires a locale key (#2029).
+ */
+export const DIARY_ISSUE_RESOLUTIONS = ['open', 'in_progress', 'resolved'] as const;
 
 /** Issue resolution status. */
-export type DiaryIssueResolution = 'open' | 'in_progress' | 'resolved';
+export type DiaryIssueResolution = (typeof DIARY_ISSUE_RESOLUTIONS)[number];
 
 /** Metadata for daily_log entries. */
 export interface DailyLogMetadata {
@@ -84,6 +98,10 @@ export interface DailyLogMetadata {
 export interface SiteVisitMetadata {
   inspectorName?: string | null;
   outcome?: DiaryInspectionOutcome | null;
+  /** HH:mm, same rules as DailyLogMetadata.workStart (#2220) */
+  workStart?: string | null;
+  /** HH:mm, strictly after workStart when both are set (#2220) */
+  workEnd?: string | null;
   signatures?: DiarySignatureEntry[] | null;
 }
 
@@ -106,24 +124,6 @@ export interface GeneralNoteMetadata {
   [key: string]: unknown;
 }
 
-/** Metadata for automatic system event entries. */
-export interface AutoEventMetadata {
-  /** Human-readable summary of what changed. */
-  changeSummary?: string | null;
-  /** Previous value (for status changes). */
-  previousValue?: string | null;
-  /** New value (for status changes). */
-  newValue?: string | null;
-  /** Target date for milestone (used in milestone delay events). */
-  targetDate?: string;
-  /** Projected date for milestone (used in milestone delay events). */
-  projectedDate?: string;
-  /** Number of days delayed (used in milestone delay events). */
-  delayDays?: number;
-  /** Additional type-specific data. */
-  [key: string]: unknown;
-}
-
 /** Union of all metadata shapes. */
 export type DiaryEntryMetadata =
   | DailyLogMetadata
@@ -131,7 +131,7 @@ export type DiaryEntryMetadata =
   | DeliveryMetadata
   | IssueMetadata
   | GeneralNoteMetadata
-  | AutoEventMetadata;
+  | SystemEventMetadata;
 
 // ─── Source Entity Types ──────────────────────────────────────────────────────
 
@@ -196,7 +196,25 @@ export interface DiaryEntrySummary {
   sourceEntityId: string | null;
   sourceEntityArea: AreaSummary | null;
   sourceEntityTitle: string | null;
+  /** Set for work_item / invoice / milestone / subsidy_program subjects; false when the subject is gone. */
+  sourceEntityExists?: boolean;
+  /** Automatic rows only: set when R2 collapsed a run of exact repeats into this (newest) row. */
+  repeat?: SystemEventRepeat;
+  /** Only with showHidden=true: R1 would hide this row (logged after its milestone was reached). */
+  hidden?: boolean;
+  /** History only: set on a submission row (batch collapse). */
+  batch?: SystemEventBatchSummary;
   photoCount: number;
+  /**
+   * #2225: the first DIARY_LIST_THUMBNAIL_LIMIT photos in photo order (sort_order, created_at, id).
+   * Always sent by the server ([] without photos); optional only for older client fixtures.
+   */
+  thumbnails?: DiaryPhotoThumbnail[];
+  /**
+   * #2225: distinct areas tagged on the entry's photos, each with its ancestors, sorted by path
+   * (ancestor names then name, case-insensitive). Always sent by the server ([] when none).
+   */
+  photoAreas?: AreaSummary[];
   createdBy: DiaryUserSummary | null;
   createdAt: string;
   updatedAt: string;
@@ -211,8 +229,9 @@ export type DiaryEntryDetail = DiaryEntrySummary;
  * Request body for creating a manual diary entry.
  *
  * When `status` is omitted or `'saved'`, the server enforces full validation:
- * `body` must be a non-empty string, `entryDate` must be an ISO date, and
- * type-specific required metadata fields must be present.
+ * the entry needs a title, text or a photo (a new entry has no photos, so title
+ * or text), `entryDate` must be an ISO date, and type-specific required
+ * metadata fields must be present.
  *
  * When `status === 'draft'`, validation is relaxed (see ADR-022):
  * - `body` may be omitted or empty
@@ -220,7 +239,7 @@ export type DiaryEntryDetail = DiaryEntrySummary;
  * - Type-specific required fields are not enforced
  * - Metadata shape validation (enum values, types) is still enforced
  *
- * `entryType` is always required and immutable after creation.
+ * `entryType` is always required; it can change later only while the entry is a draft.
  */
 export interface CreateDiaryEntryRequest {
   entryType: ManualDiaryEntryType;
@@ -232,7 +251,7 @@ export interface CreateDiaryEntryRequest {
   /** Required when `status === 'saved'`. Optional for drafts (defaults to today). */
   entryDate?: string;
   title?: string | null;
-  /** Required when `status === 'saved'`. Optional/empty for drafts. */
+  /** Optional; a saved entry needs a title, text or a photo (#2220). */
   body?: string;
   metadata?: DiaryEntryMetadata | null;
 }
@@ -242,13 +261,15 @@ export interface CreateDiaryEntryRequest {
  *
  * Validation rules mirror create:
  * - If the entry is currently `status === 'draft'`, validation is relaxed.
- * - If the entry is `status === 'saved'`, full validation applies and the
- *   entry cannot be reverted to a draft (no `status` field accepted here).
+ * - If the entry is `status === 'saved'`, it needs a title, text or at least one photo, and it
+ *   cannot be reverted to a draft (no `status` field accepted here).
  *
  * Use `PATCH /api/diary-entries/:id/promote` to transition draft → saved.
- * `entryType` is immutable and cannot be changed via this endpoint.
+ * `entryType` may change only while the entry is a draft; on a saved entry it returns 400 VALIDATION_ERROR (#2220).
  */
 export interface UpdateDiaryEntryRequest {
+  /** Accepted only while the entry is a draft (#2220). */
+  entryType?: ManualDiaryEntryType;
   entryDate?: string;
   title?: string | null;
   body?: string;
@@ -274,6 +295,32 @@ export interface PromoteDiaryEntryRequest {
   metadata?: DiaryEntryMetadata | null;
 }
 
+/** Most thumbnails a diary summary carries (list rows show these plus a "+n" tile). */
+export const DIARY_LIST_THUMBNAIL_LIMIT = 5;
+
+/** One photo thumbnail of a diary entry (#2225). */
+export interface DiaryPhotoThumbnail {
+  id: string;
+  /** Cache-busted, e.g. `/api/photos/<id>/thumbnail?v=...` (same as Photo.thumbnailUrl). */
+  thumbnailUrl: string;
+}
+
+/** A company offered by the diary Filters sheet (#2225). */
+export interface DiaryFilterCompany {
+  id: string;
+  name: string;
+}
+
+/** Response of GET /api/diary-entries/filter-options (#2225); saved manual entries only. */
+export interface DiaryFilterOptions {
+  /** Manual types with at least one saved entry, in MANUAL_DIARY_ENTRY_TYPES order. */
+  types: ManualDiaryEntryType[];
+  /** Areas tagged on photos of saved manual entries, with ancestors, sorted by path. */
+  areas: AreaSummary[];
+  /** Companies used in saved entries (daily log company or delivery company by name), sorted by name. */
+  companies: DiaryFilterCompany[];
+}
+
 // ─── Query & List Response ────────────────────────────────────────────────────
 
 /** Query parameters for GET /api/diary-entries. */
@@ -293,7 +340,42 @@ export interface DiaryEntryListQuery {
    */
   status?: DiaryEntryStatus;
   q?: string;
+  /** #2225: entries with at least one photo tagged with this area or one of its descendants. */
+  areaId?: string;
+  /**
+   * #2225: daily logs whose metadata.vendorId is this company, or deliveries whose free-text
+   * metadata.vendor equals the company's name after fold().
+   */
+  vendorId?: string;
+  /** Also return the system events display rule R1 hides, each with `hidden: true` (R2 still applies). */
+  showHidden?: boolean;
 }
 
-/** Paginated diary entry list response. */
-export type DiaryEntryListResponse = PaginatedResponse<DiaryEntrySummary>;
+/** Paginated diary entry list response; the server always sends `hiddenCount` (R1 rows after collapse). */
+export type DiaryEntryListResponse = PaginatedResponse<DiaryEntrySummary> & {
+  hiddenCount?: number;
+};
+
+// ─── Lookup (#2220) ───────────────────────────────────────────────────────────
+
+/** Query for GET /api/diary-entries/lookup: manual entries with the same date and title. */
+export interface DiaryEntryLookupQuery {
+  entryDate: string;
+  title: string;
+  /** Leave this entry out of the matches (the capture screen's own draft). */
+  excludeId?: string;
+}
+
+/** One entry matched by the lookup. */
+export interface DiaryEntryLookupMatch {
+  id: string;
+  entryType: ManualDiaryEntryType;
+  title: string;
+  status: DiaryEntryStatus;
+  photoCount: number;
+}
+
+/** Response of GET /api/diary-entries/lookup (at most 5 matches). */
+export interface DiaryEntryLookupResponse {
+  matches: DiaryEntryLookupMatch[];
+}

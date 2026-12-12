@@ -1,0 +1,209 @@
+.strip {
+  margin-bottom: var(--spacing-4);
+  background-color: var(--color-bg-secondary);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+}
+
+/* gap: 1px over a border-coloured background draws the separators, so wrapped rows stay clean. */
+.grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1px;
+  margin: 0;
+  background-color: var(--color-border);
+}
+
+@media (min-width: 768px) {
+  .grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 768px) {
+  .grid[data-columns='5'] {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 1024px) {
+  .grid[data-columns='5'] {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+}
+
+.fact {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-0-5);
+  min-width: 0;
+  padding: var(--spacing-2) var(--spacing-3);
+  background-color: var(--color-bg-secondary);
+}
+
+/* Span 1 is the default; wider spans fill a row's trailing cells (see factSpans). */
+.fact[data-span-sm='2'] {
+  grid-column: span 2;
+}
+
+@media (min-width: 768px) {
+  .fact[data-span-md='1'] {
+    grid-column: auto;
+  }
+
+  .fact[data-span-md='2'] {
+    grid-column: span 2;
+  }
+
+  .fact[data-span-md='3'] {
+    grid-column: span 3;
+  }
+
+  .fact[data-span-md='4'] {
+    grid-column: span 4;
+  }
+}
+
+@media (min-width: 1024px) {
+  .fact[data-span-lg='1'] {
+    grid-column: auto;
+  }
+
+  .fact[data-span-lg='2'] {
+    grid-column: span 2;
+  }
+
+  .fact[data-span-lg='3'] {
+    grid-column: span 3;
+  }
+
+  .fact[data-span-lg='4'] {
+    grid-column: span 4;
+  }
+
+  .fact[data-span-lg='5'] {
+    grid-column: span 5;
+  }
+}
+
+@media (max-width: 1023px) {
+  .fact {
+    min-height: var(--touch-target-min);
+  }
+}
+
+@media (hover: hover) {
+  .fact:not([data-static='true']):hover {
+    background-color: var(--color-bg-tertiary);
+  }
+
+  .fact:not([data-static='true']):hover .valueText {
+    text-decoration: underline;
+  }
+}
+
+.label {
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-medium);
+  color: var(--color-text-muted);
+}
+
+.value {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-2);
+  margin: 0;
+  min-width: 0;
+}
+
+.trailing {
+  position: relative;
+  z-index: var(--z-raised);
+  flex-shrink: 0;
+}
+
+.target {
+  display: block;
+  min-width: 0;
+  color: var(--color-text-primary);
+  font-size: var(--font-size-base);
+  font-weight: var(--font-weight-semibold);
+  font-variant-numeric: tabular-nums;
+  text-decoration: none;
+}
+
+.staticTarget {
+  display: block;
+  min-width: 0;
+  color: var(--color-text-primary);
+  font-size: var(--font-size-base);
+  font-weight: var(--font-weight-semibold);
+  font-variant-numeric: tabular-nums;
+}
+
+.buttonTarget {
+  width: 100%;
+  padding: 0;
+  background: none;
+  border: none;
+  font-family: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+/* The whole cell is the target. */
+.target::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: var(--radius-md);
+}
+
+.target:focus-visible {
+  outline: none;
+}
+
+/* Inset ring: the strip clips overflow, so an outer --shadow-focus ring would be cut off. */
+.target:focus-visible::after {
+  box-shadow: inset 0 0 0 2px var(--color-border-focus);
+  z-index: var(--z-raised);
+}
+
+.valueText {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media print {
+  .strip {
+    border: 1px solid CanvasText;
+    background: transparent;
+    color-scheme: light;
+  }
+
+  .grid {
+    background: transparent;
+    gap: 0;
+  }
+
+  .fact {
+    background: transparent;
+    border: 1px solid CanvasText;
+    break-inside: avoid;
+  }
+
+  .label,
+  .target,
+  .staticTarget {
+    color: CanvasText;
+  }
+
+  /* The Documents fact opens a dialog; it has no meaning on paper. */
+  .fact:has(.buttonTarget) {
+    display: none;
+  }
+}

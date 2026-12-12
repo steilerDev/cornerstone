@@ -10,21 +10,28 @@
  *
  * Scenarios covered:
  * 1.  Page loads with item name as heading
- * 2.  Back link navigates to /project/household-items
- * 3.  Edit button navigates to /project/household-items/:id/edit
- * 4.  Budget section is visible on the detail page
- * 5.  Documents section heading "Documents" is visible
- * 6.  "+  Add Document" button is disabled when Paperless is not configured
- * 7.  "Not configured" banner is shown in Documents section
- * 8.  404 / error state for non-existent item ID
+ * 2.  "Purchases" breadcrumb navigates to /project/household-items
+ * 3.  (retired in #2249: the Edit button and edit page are gone; see purchase-page.spec.ts P7)
+ * 4.  Cost tab is visible on the purchase page
+ * 5.  Documents button "Documents (0)" is visible (Paperless connected, mocked)
+ * 6.  Paperless off, no links: no Documents button, no setup text
+ * 7.  Paperless off, kept links: read-only notice (admin gets the Integrations link)
+ * 8.  404 state for a non-existent purchase id (h1 "Purchase not found")
  * 9.  Responsive — no horizontal scroll on current viewport
  * 10. Dark mode rendering
- * 11. Documents section has accessible aria-labelledby heading
+ * 11. Documents panel has an accessible dialog title
  */
 
 import { test, expect } from '../../fixtures/auth.js';
 import { HouseholdItemDetailPage } from '../../pages/HouseholdItemDetailPage.js';
+import { DocumentsPanel } from '../../pages/DocumentsPanel.js';
 import { createHouseholdItemViaApi, deleteHouseholdItemViaApi } from '../../fixtures/apiHelpers.js';
+import {
+  expectNoDocumentsButton,
+  mockKeptDocumentLinks,
+  mockPaperlessConfigured,
+  openAndSettle,
+} from '../../fixtures/paperlessMocks.js';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Scenario 1: Page loads with item name as heading
@@ -54,10 +61,10 @@ test.describe('Page load (Scenario 1)', { tag: '@responsive' }, () => {
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Scenario 2: Back link navigates to /project/household-items
+// Scenario 2: "Purchases" breadcrumb navigates to /project/household-items
 // ─────────────────────────────────────────────────────────────────────────────
-test.describe('Back button navigation (Scenario 2)', { tag: '@responsive' }, () => {
-  test('"Back to Household Items" button navigates to /project/household-items', async ({
+test.describe('Breadcrumb navigation (Scenario 2)', { tag: '@responsive' }, () => {
+  test('"Purchases" breadcrumb navigates to /project/household-items', async ({
     page,
     testPrefix,
   }) => {
@@ -71,7 +78,7 @@ test.describe('Back button navigation (Scenario 2)', { tag: '@responsive' }, () 
 
       await detailPage.goto(createdId);
 
-      await detailPage.backLink.click();
+      await detailPage.breadcrumbs.trailLink('Purchases').click();
 
       await page.waitForURL('**/project/household-items');
       expect(page.url()).toContain('/project/household-items');
@@ -84,38 +91,10 @@ test.describe('Back button navigation (Scenario 2)', { tag: '@responsive' }, () 
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Scenario 3: Edit button navigates to edit page
-// ─────────────────────────────────────────────────────────────────────────────
-test.describe('Edit button navigation (Scenario 3)', { tag: '@responsive' }, () => {
-  test('"Edit" button navigates to /project/household-items/:id/edit', async ({
-    page,
-    testPrefix,
-  }) => {
-    const detailPage = new HouseholdItemDetailPage(page);
-    let createdId: string | null = null;
-
-    try {
-      createdId = await createHouseholdItemViaApi(page, {
-        name: `${testPrefix} HI Edit Button Test`,
-      });
-
-      await detailPage.goto(createdId);
-
-      await detailPage.editButton.click();
-
-      await page.waitForURL(`**/project/household-items/${createdId}/edit`);
-      expect(page.url()).toContain('/edit');
-    } finally {
-      if (createdId) await deleteHouseholdItemViaApi(page, createdId);
-    }
-  });
-});
-
-// ─────────────────────────────────────────────────────────────────────────────
 // Scenario 4: Budget section visible (Story 4.6)
 // ─────────────────────────────────────────────────────────────────────────────
-test.describe('Budget section visible (Scenario 4 — Story 4.6)', { tag: '@responsive' }, () => {
-  test('Budget section is present on the household item detail page', async ({
+test.describe('Cost section visible (Scenario 4 — Story 4.6)', { tag: '@responsive' }, () => {
+  test('Cost section is present on the household item detail page', async ({
     page,
     testPrefix,
   }) => {
@@ -126,22 +105,18 @@ test.describe('Budget section visible (Scenario 4 — Story 4.6)', { tag: '@resp
         name: `${testPrefix} HI Budget Section Test`,
       });
 
-      await page.goto(`/project/household-items/${createdId}`);
-      await page.getByRole('heading', { level: 1 }).waitFor({ state: 'visible', timeout: 10000 });
+      const detailPage = new HouseholdItemDetailPage(page);
+      // #2249: cost lines live on the Cost tab (panels mount lazily)
+      await detailPage.goto(createdId, { tab: 'cost' });
 
-      // The budget section heading should be visible
-      // HouseholdItemDetailPage renders a Budget section with h2
-      const budgetHeading = page.getByRole('heading', { name: /budget/i, level: 2 });
-      await expect(budgetHeading).toBeVisible({ timeout: 10000 });
+      const budgetHeading = page.getByRole('heading', { name: /^Cost lines\b/, level: 2 });
+      await expect(budgetHeading).toBeVisible();
     } finally {
       if (createdId) await deleteHouseholdItemViaApi(page, createdId);
     }
   });
 
-  test('"Add Budget Line" or similar button is visible in the budget section', async ({
-    page,
-    testPrefix,
-  }) => {
+  test('"Add cost line" is visible in the cost section', async ({ page, testPrefix }) => {
     let createdId: string | null = null;
 
     try {
@@ -149,14 +124,11 @@ test.describe('Budget section visible (Scenario 4 — Story 4.6)', { tag: '@resp
         name: `${testPrefix} HI Budget Add Test`,
       });
 
-      await page.goto(`/project/household-items/${createdId}`);
-      await page.getByRole('heading', { level: 1 }).waitFor({ state: 'visible', timeout: 10000 });
+      const detailPage = new HouseholdItemDetailPage(page);
+      await detailPage.goto(createdId, { tab: 'cost' });
 
-      // The budget section should have an "Add Budget Line" button
-      const addBudgetButton = page.getByRole('button', {
-        name: /add budget line|add line/i,
-      });
-      await expect(addBudgetButton).toBeVisible({ timeout: 10000 });
+      // The cost section has an "Add cost line" button
+      await expect(detailPage.costLines.addButton).toBeVisible();
     } finally {
       if (createdId) await deleteHouseholdItemViaApi(page, createdId);
     }
@@ -177,17 +149,19 @@ test.describe('Documents section — Story 8.6 (Scenarios 5–7, 11)', { tag: '@
       createdId = await createHouseholdItemViaApi(page, {
         name: `${testPrefix} HI Doc Section Heading`,
       });
+      await mockPaperlessConfigured(page);
 
       const detailPage = new HouseholdItemDetailPage(page);
       await detailPage.goto(createdId);
 
-      await expect(detailPage.documentsHeading).toBeVisible({ timeout: 10000 });
+      // #2249: the trigger is the strip's Documents fact (bare count)
+      await expect(detailPage.documentsButton).toHaveText('0');
     } finally {
       if (createdId) await deleteHouseholdItemViaApi(page, createdId);
     }
   });
 
-  test('"+ Add Document" button is disabled when Paperless is not configured', async ({
+  test('With Paperless off and no links the Documents button and the setup text are absent', async ({
     page,
     testPrefix,
   }) => {
@@ -195,21 +169,20 @@ test.describe('Documents section — Story 8.6 (Scenarios 5–7, 11)', { tag: '@
 
     try {
       createdId = await createHouseholdItemViaApi(page, {
-        name: `${testPrefix} HI Doc Add Btn Test`,
+        name: `${testPrefix} HI Doc Absent`,
       });
 
       const detailPage = new HouseholdItemDetailPage(page);
-      await detailPage.goto(createdId);
+      await openAndSettle(page, () => detailPage.goto(createdId as string));
 
-      const addDocButton = page.getByRole('button', { name: '+ Add Document', exact: true });
-      await expect(addDocButton).toBeVisible({ timeout: 10000 });
-      await expect(addDocButton).toBeDisabled();
+      await expect(detailPage.heading).toBeVisible();
+      await expectNoDocumentsButton(page);
     } finally {
       if (createdId) await deleteHouseholdItemViaApi(page, createdId);
     }
   });
 
-  test('"Not configured" banner is shown in Documents section on HI detail', async ({
+  test('With Paperless off and kept links the panel is read-only with a notice and no Link document', async ({
     page,
     testPrefix,
   }) => {
@@ -217,36 +190,40 @@ test.describe('Documents section — Story 8.6 (Scenarios 5–7, 11)', { tag: '@
 
     try {
       createdId = await createHouseholdItemViaApi(page, {
-        name: `${testPrefix} HI Doc Not Configured`,
+        name: `${testPrefix} HI Doc Kept`,
       });
+      await mockKeptDocumentLinks(page, 'household_item', createdId, 1);
 
       const detailPage = new HouseholdItemDetailPage(page);
       await detailPage.goto(createdId);
+      const panel = new DocumentsPanel(page);
+      await panel.open();
 
-      const notConfiguredText = page.getByText('Paperless-ngx is not configured');
-      await expect(notConfiguredText).toBeVisible({ timeout: 10000 });
+      await expect(panel.notice).toContainText('Paperless is not connected. 1 link is kept.');
+      await expect(panel.integrationsLink).toBeVisible();
+      await expect(panel.linkDocumentButton).toHaveCount(0);
     } finally {
       if (createdId) await deleteHouseholdItemViaApi(page, createdId);
     }
   });
 
-  test('Documents section has accessible #documents-section-title heading', async ({
-    page,
-    testPrefix,
-  }) => {
+  test('Documents panel has an accessible dialog title', async ({ page, testPrefix }) => {
     let createdId: string | null = null;
 
     try {
       createdId = await createHouseholdItemViaApi(page, {
         name: `${testPrefix} HI Doc A11y Title`,
       });
+      await mockPaperlessConfigured(page);
 
       const detailPage = new HouseholdItemDetailPage(page);
       await detailPage.goto(createdId);
 
-      const sectionTitle = page.locator('#documents-section-title');
-      await expect(sectionTitle).toBeVisible({ timeout: 10000 });
-      await expect(sectionTitle).toHaveText(/Documents/);
+      const panel = new DocumentsPanel(page);
+      await panel.open();
+
+      await expect(panel.title).toHaveText('Documents (0)');
+      await expect(panel.dialog).toHaveAttribute('aria-labelledby', /.+/);
     } finally {
       if (createdId) await deleteHouseholdItemViaApi(page, createdId);
     }
@@ -258,14 +235,15 @@ test.describe('Documents section — Story 8.6 (Scenarios 5–7, 11)', { tag: '@
 // ─────────────────────────────────────────────────────────────────────────────
 test.describe('404 / error state (Scenario 8)', { tag: '@responsive' }, () => {
   test('Navigating to a non-existent household item shows error state', async ({ page }) => {
+    const detailPage = new HouseholdItemDetailPage(page);
     await page.goto('/project/household-items/non-existent-id-000');
 
-    // The page should either show a not-found message or redirect
-    // The HouseholdItemDetailPage shows "not found" text when item doesn't exist.
-    // Use .first() to avoid strict mode violation: the page renders both a heading
-    // and a description element that match the pattern.
-    const notFoundText = page.getByText(/not found|doesn't exist|has been removed/i).first();
-    await expect(notFoundText).toBeVisible({ timeout: 10000 });
+    // #2249: the h1 names the state and Back to Purchases is offered (no Retry on a 404)
+    await expect(detailPage.heading).toHaveText('Purchase not found');
+    await expect(
+      page.getByRole('button', { name: 'Back to Purchases', exact: true }),
+    ).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Retry', exact: true })).toHaveCount(0);
   });
 });
 
@@ -313,15 +291,14 @@ test.describe('Dark mode rendering (Scenario 10)', { tag: '@responsive' }, () =>
         name: `${testPrefix} HI Detail Dark Mode`,
       });
 
-      await page.goto(`/project/household-items/${createdId}`);
+      const detailPage = new HouseholdItemDetailPage(page);
+      await detailPage.goto(createdId);
       await page.evaluate(() => {
         document.documentElement.setAttribute('data-theme', 'dark');
       });
 
-      const detailPage = new HouseholdItemDetailPage(page);
-      await detailPage.heading.waitFor({ state: 'visible', timeout: 10000 });
-
       await expect(detailPage.heading).toBeVisible();
+      await expect(detailPage.summary.root).toBeVisible();
 
       const hasHorizontalScroll = await page.evaluate(() => {
         return document.documentElement.scrollWidth > window.innerWidth;
@@ -339,20 +316,20 @@ test.describe('Dark mode rendering (Scenario 10)', { tag: '@responsive' }, () =>
       createdId = await createHouseholdItemViaApi(page, {
         name: `${testPrefix} HI Doc Dark Mode`,
       });
+      await mockPaperlessConfigured(page);
 
-      await page.goto(`/project/household-items/${createdId}`);
+      const detailPage = new HouseholdItemDetailPage(page);
+      await detailPage.goto(createdId);
       await page.evaluate(() => {
         document.documentElement.setAttribute('data-theme', 'dark');
       });
 
-      const detailPage = new HouseholdItemDetailPage(page);
-      await detailPage.heading.waitFor({ state: 'visible', timeout: 10000 });
+      const panel = new DocumentsPanel(page);
+      await expect(panel.button()).toBeVisible();
+      await panel.open();
 
-      await expect(detailPage.documentsHeading).toBeVisible({ timeout: 10000 });
-
-      const addDocButton = page.getByRole('button', { name: '+ Add Document', exact: true });
-      await expect(addDocButton).toBeVisible();
-      await expect(addDocButton).toBeDisabled();
+      await expect(panel.linkDocumentButton).toBeVisible();
+      await expect(panel.linkDocumentButton).toBeEnabled();
     } finally {
       if (createdId) await deleteHouseholdItemViaApi(page, createdId);
     }
