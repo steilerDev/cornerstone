@@ -27,6 +27,7 @@ Users can view and edit their profile:
 
 - **Display name** -- how their name appears in the application
 - **Password** -- local account users can change their password
+- **Connected apps** -- apps such as AI agents that you allowed to work as you; review and revoke them under **Settings › Account › Connected apps**. See [Connect an AI agent](connect-an-ai-agent).
 
 ## Roles
 
@@ -39,4 +40,5 @@ Users can view and edit their profile:
 
 - [OIDC Setup](oidc-setup) -- Connect your identity provider
 - [Users](admin-panel) -- Manage users and roles
-- [Use the API with a token](api-tokens) -- Let a script or AI agent work in Cornerstone as you
+- [Use the API with a token](api-tokens) -- Let a script work in Cornerstone through the REST API
+- [Connect an AI agent](connect-an-ai-agent) -- Let an AI agent connect through MCP, with consent and revocable access

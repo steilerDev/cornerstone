@@ -69,6 +69,10 @@ Anyone who has the token can act as you, including deleting data, until you revo
 
 ## Let an AI agent use a token
 
+An agent that supports MCP should connect through [Connect an AI agent](connect-an-ai-agent) instead. That flow asks for consent and can be revoked in one place. Personal API tokens do not work on the MCP endpoint `/mcp`.
+
+If the agent calls the REST API with a token:
+
 1. Create a token for the agent only. Give it a name that says what the agent does.
 2. Choose the shortest expiry that fits the task. Use **No expiry** only if the agent runs unattended for a long time.
 3. Give the agent the token in its secret store or environment. Do not type the token into a prompt.
