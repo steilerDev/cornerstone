@@ -63,9 +63,9 @@ jobs:
         id: install
         run: npm ci
 
-      - name: Check single konva/webpack version
+      - name: Check single konva/webpack/pdf-library version
         if: needs.detect-changes.outputs.app == 'true'
-        run: bash scripts/check-single-dep-version.sh konva webpack
+        run: bash scripts/check-single-dep-version.sh konva webpack pdfmake pdf-lib i18next
 
       - name: Verify dependency signatures
         if: needs.detect-changes.outputs.app == 'true'

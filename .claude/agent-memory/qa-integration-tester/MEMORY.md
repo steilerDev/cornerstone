@@ -12,6 +12,7 @@
 
 ## Stories and bugs, newest first
 
+- [Story #2426 PR B server report upload tests](story-2426-pr-b-server-report-tests.md) (2026-12-20) — fake Paperless fetch router, budget/lock/cap techniques, pdfmake URL-images quirk, parity harness
 - [Story #2426 PR A shared report builders tests](story-2426-shared-report-builders-tests.md) (2026-12-20) — test move/split, fake-engine fixtures, mock-path + barrel traps
 - [Story #2424 /mcp endpoint tests](story-2424-mcp-endpoint-tests.md) (2026-12-20) — mcpPost/modernRequest helpers, trigger-forced 500, log capture, dead branches
 

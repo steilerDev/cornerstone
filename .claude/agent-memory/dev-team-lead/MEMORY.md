@@ -107,3 +107,4 @@ You operate in three modes: `[MODE: spec]`, `[MODE: review]`, `[MODE: commit]`. 
 - [Jest speed specs](jest-speed-specs.md) — inline-tsconfig isolatedModules, `__mocks__` only ts-jest-checked, setupTests imports vs ESM mocks, getPluginName scan, sqlite addon realm per worker
 - [Backup transfer specs](backup-transfer-specs.md) — early-refusal drain, parse-before-auth 415, VACUUM INTO vs secure_delete residue, tar strict side effects, toy-DB fixtures
 - [Shared-move refactor specs](shared-move-refactor-specs.md) — purity diff recipe, stale comments/ADR tables/grep guards/CLAUDE.md examples after a move, lazy-chunk check for subpaths
+- [Bounded route specs](bounded-route-specs.md) — lock + time budget: every I/O call in the guarded section (incl. reused services) takes the signal; CI jest heap is 6 GB

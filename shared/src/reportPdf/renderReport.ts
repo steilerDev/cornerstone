@@ -16,6 +16,7 @@ import type {
   SkippedDocument,
 } from './pipelineTypes.js';
 import { buildReportDocDefinition } from './docDefinition.js';
+import { isAbortError } from './abort.js';
 
 export interface RenderReportInput {
   report: SourceReportResponse;
@@ -76,7 +77,9 @@ export async function renderReportPdf(input: RenderReportInput): Promise<Rendere
               invoiceNumber: invoice.invoiceNumber,
             });
           }
-        } catch {
+        } catch (err) {
+          // An abort ends the whole render; it is not a skipped document.
+          if (isAbortError(err)) throw err;
           skippedDocuments.push({
             invoiceId: invoice.invoiceId,
             documentId: doc.documentId.toString(),

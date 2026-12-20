@@ -26,6 +26,7 @@
  *     the 401 challenge text and the metadata documents
  * - 8 A personal API token (`cst_`) is refused at `/mcp`
  * - 9 An admin with the `admin` scope: positive admin tool, own account refused (SESSION_REQUIRED)
+ * - 10 The report filing tool: listed without a file field; 503 PAPERLESS_NOT_CONFIGURED as JSON text
  */
 
 import { test, expect } from '@playwright/test';
@@ -83,6 +84,8 @@ const REVOKE_CLIENT_NAME = `E2E Revoke Agent ${runId}`;
 const PLAIN_CLIENT_NAME = `E2E Plain Agent ${runId}`;
 /** One `tools/list` page holds 50 tools; a full list longer than that proves paging was followed. */
 const TOOLS_PAGE_SIZE = 50;
+/** Derived from method and path (`toolNames.ts`). */
+const REPORT_TOOL = 'post_source_reports_paperless_upload';
 
 test.describe.configure({ mode: 'serial', timeout: 240_000 });
 
@@ -561,6 +564,56 @@ test.describe('MCP endpoint (real container, MCP on)', () => {
         status: 403,
         error: { code: 'SESSION_REQUIRED' },
       });
+    } finally {
+      await session.client.close().catch(() => undefined);
+    }
+  });
+
+  test('10: the report filing tool is listed without any file field and answers 503 while Paperless is off', async ({
+    browser,
+  }) => {
+    const tokens = await grantViaBrowser(browser, MEMBER, plainClient);
+    const session = await connectWithToken(tokens.access_token, rewriteFetch(baseUrl));
+    try {
+      // Then: the tool is listed with its hints and an input schema that carries no file bytes
+      const { tools } = await session.client.listTools();
+      const tool = tools.find((entry) => entry.name === REPORT_TOOL);
+      expect(tool, `${REPORT_TOOL} is listed`).toBeDefined();
+      expect(tool?.annotations).toMatchObject({
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: false,
+        openWorldHint: true,
+      });
+      const properties = (tool?.inputSchema as { properties: Record<string, unknown> }).properties;
+      for (const field of ['title', 'type', 'sourceId', 'language']) {
+        expect(Object.keys(properties), `input field ${field}`).toContain(field);
+      }
+      // No field that could carry file bytes (`maxFileSizeMb` is a size limit, not a file)
+      for (const name of Object.keys(properties)) {
+        expect(name, 'input field name').not.toMatch(
+          /base64|binary|bytes|blob|^(file|data|content)$/i,
+        );
+      }
+      expect(JSON.stringify(tool?.inputSchema)).not.toMatch(/contentEncoding|"format":"binary"/);
+
+      // When: the tool is called and no Paperless-ngx is configured
+      const outcome = await callTool(session, REPORT_TOOL, {
+        type: 'claim',
+        sourceId: 'src-syn-e2e',
+        language: 'en',
+        title: 'Synthetic report',
+      });
+
+      // Then: a tool error carries the route's status and code, as JSON text only
+      expect(outcome.isError).toBe(true);
+      expect(outcome.structuredContent).toMatchObject({
+        status: 503,
+        error: { code: 'PAPERLESS_NOT_CONFIGURED' },
+      });
+      const content = (outcome as { content?: { type: string }[] }).content ?? [];
+      expect(content.length).toBeGreaterThan(0);
+      expect(content.every((block) => block.type === 'text')).toBe(true);
     } finally {
       await session.client.close().catch(() => undefined);
     }

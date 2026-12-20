@@ -45,6 +45,11 @@ describe('sourceReports.ts handlers without an authenticated user', () => {
       '/api/source-reports/generate-content',
       { type: 'claim', sourceId: 'src-1', language: 'en', includedInvoiceIds: ['inv-1'] },
     ],
+    [
+      'POST',
+      '/api/source-reports/paperless-upload',
+      { type: 'claim', sourceId: 'src-1', language: 'en', title: 'Synthetic' },
+    ],
   ] as const)(
     '%s %s answers 401 UNAUTHORIZED from the handler guard',
     async (method, url, payload) => {

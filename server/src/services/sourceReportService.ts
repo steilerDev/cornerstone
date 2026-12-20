@@ -209,6 +209,7 @@ export async function getSourceReport(
     paperlessApiToken?: string;
     paperlessFilterTag?: string;
   },
+  options?: { signal?: AbortSignal },
 ): Promise<SourceReportResponse> {
   // 1. Fetch budget source
   const source = db.select().from(budgetSources).where(eq(budgetSources.id, sourceId)).get();
@@ -483,6 +484,7 @@ export async function getSourceReport(
         paperlessConfig.paperlessApiToken,
         Array.from(allPaperlessDocIds),
         paperlessConfig.paperlessFilterTag,
+        options?.signal ? { signal: options.signal } : undefined,
       );
       for (const doc of docs.values()) {
         paperlessDocMap.set(doc.id, {

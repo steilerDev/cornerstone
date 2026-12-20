@@ -120,8 +120,8 @@ describe('MCP tool registry against the real app', () => {
   });
 
   // T1 / AC1
-  it('exposes 207 tools, exactly the catalog keys', () => {
-    expect(tools).toHaveLength(207);
+  it('exposes 208 tools, exactly the catalog keys', () => {
+    expect(tools).toHaveLength(208);
     expect(tools.map((t) => t.key).sort()).toEqual(Object.keys(TOOL_CATALOG).sort());
     expect(app.mcpTools.frozen).toBe(true);
   });
@@ -147,9 +147,9 @@ describe('MCP tool registry against the real app', () => {
       expect({ neither, both }).toEqual({ neither: [], both: [] });
     });
 
-    it('sees all 237 routes the API token policy lists know about', () => {
+    it('sees all 238 routes the API token policy lists know about', () => {
       const listed = [...ALLOWED_ROUTES, ...SESSION_ONLY_ROUTES, ...PUBLIC_ROUTES];
-      expect(collected.size).toBe(237);
+      expect(collected.size).toBe(238);
       expect([...collected.keys()].sort()).toEqual([...listed].sort());
     });
   });
@@ -205,6 +205,24 @@ describe('MCP tool registry against the real app', () => {
       expect(tool?.inputMap.body.kind).toBe('flat');
       expect(tool?.inputSchema.properties).toHaveProperty('body');
       expect(tool?.inputMap.body).toMatchObject({ fields: expect.arrayContaining(['body']) });
+    });
+
+    it('exposes the bank report upload (#2426) as a flat, open-world tool with its text overrides', () => {
+      const tool = byKey.get('POST /api/source-reports/paperless-upload');
+      expect(tool?.name).toBe('post_source_reports_paperless_upload');
+      expect(tool?.annotations).toEqual({
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: false,
+        openWorldHint: true,
+      });
+      expect(tool?.inputMap.body.kind).toBe('flat');
+      expect(tool?.inputSchema.properties).not.toHaveProperty('body');
+      expect(tool?.inputSchema.properties).toHaveProperty('coverLetter');
+      expect(tool?.inputSchema.properties).toHaveProperty('usageTexts');
+      expect(tool?.inputSchema.required).toEqual(
+        expect.arrayContaining(['type', 'sourceId', 'language', 'title']),
+      );
     });
 
     it('turns the missing vendorId of the deposit routes into a required string', () => {
@@ -404,7 +422,7 @@ describe('MCP tool registry against the real app', () => {
     expect(JSON.stringify(tools).length).toBeLessThan(200_000);
   });
 
-  it('collects all 30 excluded routes and reports no problem (startup summary 207 / 30 / 0)', () => {
+  it('collects all 30 excluded routes and reports no problem (startup summary 208 / 30 / 0)', () => {
     expect(app.mcpTools.problems).toHaveLength(0);
     expect(Object.keys(TOOL_EXCLUSIONS).filter((k) => collected.has(k)).length).toBe(30);
   });

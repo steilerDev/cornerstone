@@ -242,7 +242,7 @@ describe('MCP tools (tools/list and tools/call)', () => {
         const decoded = decodeToolCursor(
           first.json.result.nextCursor,
           hashOf(['project'], 'member'),
-          207,
+          208,
         );
         expect(decoded).toBe(50);
         const second = await listPage(tokens.memberProject, first.json.result.nextCursor);

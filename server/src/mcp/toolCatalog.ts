@@ -419,6 +419,11 @@ export const TOOL_CATALOG: Readonly<Record<string, ToolCatalogEntry>> = Object.f
     summary:
       'Mark invoices and payments of a funding source as submitted (give both id lists, one non-empty)',
   },
+  'POST /api/source-reports/paperless-upload': {
+    summary:
+      'File a bank report as new PDFs in Paperless-ngx on every call; does not mark invoices submitted',
+    hints: { openWorldHint: true },
+  },
   'GET /api/subsidy-programs': { summary: 'List grants (subsidy programs)', input: 'none' },
   'POST /api/subsidy-programs': { summary: 'Create a grant (subsidy program)' },
   'GET /api/subsidy-programs/:id': { summary: 'Get one grant (subsidy program)', input: 'none' },

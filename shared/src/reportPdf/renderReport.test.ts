@@ -221,6 +221,52 @@ describe('renderReportPdf — attaching invoice documents', () => {
     expect(await pageWidths(result.bytes)).toEqual([200, 200, 201]);
   });
 
+  it('propagates an AbortError from the fetcher and renders nothing after it', async () => {
+    const report = makeReport([makeInvoice('a', [1, 2, 3])]);
+    const engine = makeEngine();
+    const fetchDocument = fetcher({
+      1: await buildPdf(1),
+      2: { throws: new DOMException('Aborted', 'AbortError') },
+      3: await buildPdf(1),
+    });
+    let rendersAtAbort = -1;
+    const inner = fetchDocument.getMockImplementation()!;
+    fetchDocument.mockImplementation(async (id, signal) => {
+      if (id === 2) rendersAtAbort = engine.renderDocument.mock.calls.length;
+      return inner(id, signal);
+    });
+
+    await expect(
+      renderReportPdf({
+        report,
+        includedInvoiceIds: new Set(['a']),
+        content: makeContent(report),
+        options: { attachDocuments: true },
+        engine,
+        fetchDocument,
+      }),
+    ).rejects.toMatchObject({ name: 'AbortError' });
+
+    expect(rendersAtAbort).toBeGreaterThanOrEqual(0);
+    expect(engine.renderDocument.mock.calls.length).toBe(rendersAtAbort);
+    expect(fetchDocument.mock.calls.map((c) => c[0])).toEqual([1, 2]);
+  });
+
+  it('still turns any non-abort throw into a skip', async () => {
+    const report = makeReport([makeInvoice('a', [1])]);
+
+    const result = await renderReportPdf({
+      report,
+      includedInvoiceIds: new Set(['a']),
+      content: makeContent(report),
+      options: { attachDocuments: true },
+      engine: makeEngine(),
+      fetchDocument: fetcher({ 1: { throws: new DOMException('t', 'TimeoutError') } }),
+    });
+
+    expect(result.skippedDocuments.map((s) => s.reason)).toEqual(['footnoteFetchFailed']);
+  });
+
   it('records bytes pdf-lib cannot parse as footnoteInvalidPdf', async () => {
     const report = makeReport([makeInvoice('a', [1, 2])]);
 

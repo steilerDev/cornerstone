@@ -693,6 +693,10 @@ export type {
   SubmissionChangedItem,
   GenerateReportContentRequest,
   GenerateReportContentResponse,
+  ReportHideableColumn,
+  FileSourceReportRequest,
+  FileSourceReportWarning,
+  FileSourceReportResponse,
 } from './types/sourceReport.js';
 
 // Routes (EPIC-21 route map, ADR-038)
