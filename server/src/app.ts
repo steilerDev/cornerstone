@@ -77,6 +77,7 @@ import deleteImpactRoutes from './routes/deleteImpact.js';
 import searchRoutes from './routes/search.js';
 import attentionRoutes from './routes/attention.js';
 import homeRoutes from './routes/home.js';
+import { withDisplayName } from './plugins/pluginDisplayName.js';
 import * as backupService from './services/backupService.js';
 import { killAllBackupChecks } from './services/backupCheckRunner.js';
 import * as photoService from './services/photoService.js';
@@ -154,175 +155,195 @@ export async function buildApp(): Promise<FastifyInstance> {
   await app.register(authPlugin);
 
   // Config routes (public — no auth required)
-  await app.register(configRoutes, { prefix: '/api/config' });
+  await app.register(withDisplayName(configRoutes), { prefix: '/api/config' });
 
   // Auth routes
-  await app.register(authRoutes, { prefix: '/api/auth' });
+  await app.register(withDisplayName(authRoutes), { prefix: '/api/auth' });
 
   // OIDC routes
-  await app.register(oidcRoutes, { prefix: '/api/auth/oidc' });
+  await app.register(withDisplayName(oidcRoutes), { prefix: '/api/auth/oidc' });
 
   // User profile routes
-  await app.register(userRoutes, { prefix: '/api/users' });
+  await app.register(withDisplayName(userRoutes), { prefix: '/api/users' });
 
   // DAV token routes (nested under users)
-  await app.register(davTokenRoutes, { prefix: '/api/users/me/dav' });
+  await app.register(withDisplayName(davTokenRoutes), { prefix: '/api/users/me/dav' });
 
   // Personal API token routes (nested under users)
-  await app.register(apiTokenRoutes, { prefix: '/api/users/me/api-tokens' });
+  await app.register(withDisplayName(apiTokenRoutes), { prefix: '/api/users/me/api-tokens' });
 
   // OAuth: connected apps (grants), consent API, and the protocol endpoints (ADR-043)
-  await app.register(oauthGrantRoutes, { prefix: '/api/users/me/oauth-grants' });
-  await app.register(oauthConsentRoutes, { prefix: '/api/oauth/authorization-requests' });
-  await app.register(oauthRoutes);
+  await app.register(withDisplayName(oauthGrantRoutes), { prefix: '/api/users/me/oauth-grants' });
+  await app.register(withDisplayName(oauthConsentRoutes), {
+    prefix: '/api/oauth/authorization-requests',
+  });
+  await app.register(withDisplayName(oauthRoutes));
 
   // MCP endpoint (ADR-043 §10): POST /mcp, outside /api
-  await app.register(mcpRoutes);
+  await app.register(withDisplayName(mcpRoutes));
 
   // Work item routes
-  await app.register(workItemRoutes, { prefix: '/api/work-items' });
+  await app.register(withDisplayName(workItemRoutes), { prefix: '/api/work-items' });
 
   // Note routes (nested under work items)
-  await app.register(noteRoutes, { prefix: '/api/work-items/:workItemId/notes' });
+  await app.register(withDisplayName(noteRoutes), { prefix: '/api/work-items/:workItemId/notes' });
 
   // Subtask routes (nested under work items)
-  await app.register(subtaskRoutes, { prefix: '/api/work-items/:workItemId/subtasks' });
+  await app.register(withDisplayName(subtaskRoutes), {
+    prefix: '/api/work-items/:workItemId/subtasks',
+  });
 
   // Dependency routes (nested under work items)
-  await app.register(dependencyRoutes, { prefix: '/api/work-items/:workItemId/dependencies' });
+  await app.register(withDisplayName(dependencyRoutes), {
+    prefix: '/api/work-items/:workItemId/dependencies',
+  });
 
   // Budget category routes
-  await app.register(budgetCategoryRoutes, { prefix: '/api/budget-categories' });
+  await app.register(withDisplayName(budgetCategoryRoutes), { prefix: '/api/budget-categories' });
 
   // Budget source routes
-  await app.register(budgetSourceRoutes, { prefix: '/api/budget-sources' });
+  await app.register(withDisplayName(budgetSourceRoutes), { prefix: '/api/budget-sources' });
 
   // Area routes (EPIC-18: Areas Management)
-  await app.register(areaRoutes, { prefix: '/api/areas' });
+  await app.register(withDisplayName(areaRoutes), { prefix: '/api/areas' });
 
   // Trade routes (EPIC-18: Trades Management)
-  await app.register(tradeRoutes, { prefix: '/api/trades' });
+  await app.register(withDisplayName(tradeRoutes), { prefix: '/api/trades' });
 
   // Orientation routes (Story #1674: Mobile photo upload optimization)
-  await app.register(orientationRoutes, { prefix: '/api/orientations' });
+  await app.register(withDisplayName(orientationRoutes), { prefix: '/api/orientations' });
 
   // Vendor/contractor routes
-  await app.register(vendorRoutes, { prefix: '/api/vendors' });
+  await app.register(withDisplayName(vendorRoutes), { prefix: '/api/vendors' });
 
   // Vendor contact routes (nested under vendors)
-  await app.register(vendorContactRoutes, { prefix: '/api/vendors/:vendorId/contacts' });
+  await app.register(withDisplayName(vendorContactRoutes), {
+    prefix: '/api/vendors/:vendorId/contacts',
+  });
 
   // Invoice routes (nested under vendors)
-  await app.register(invoiceRoutes, { prefix: '/api/vendors/:vendorId/invoices' });
+  await app.register(withDisplayName(invoiceRoutes), { prefix: '/api/vendors/:vendorId/invoices' });
 
   // Standalone invoice routes (cross-vendor)
-  await app.register(standaloneInvoiceRoutes, { prefix: '/api/invoices' });
+  await app.register(withDisplayName(standaloneInvoiceRoutes), { prefix: '/api/invoices' });
 
   // Invoice budget line routes (nested under invoices)
-  await app.register(invoiceBudgetLineRoutes, { prefix: '/api/invoices/:invoiceId/budget-lines' });
+  await app.register(withDisplayName(invoiceBudgetLineRoutes), {
+    prefix: '/api/invoices/:invoiceId/budget-lines',
+  });
 
   // Invoice auto-itemize routes (EPIC-16 Story #1547: LLM-powered line extraction)
-  await app.register(invoiceAutoItemizeRoutes, { prefix: '/api/invoices' });
+  await app.register(withDisplayName(invoiceAutoItemizeRoutes), { prefix: '/api/invoices' });
 
   // Budget line assignment routes (cross-resource, for assigning orphan budget lines)
-  await app.register(budgetLineAssignRoutes, { prefix: '/api/budget-lines' });
-  await app.register(budgetLineBatchRoutes, { prefix: '/api/budget-lines' });
+  await app.register(withDisplayName(budgetLineAssignRoutes), { prefix: '/api/budget-lines' });
+  await app.register(withDisplayName(budgetLineBatchRoutes), { prefix: '/api/budget-lines' });
 
   // Invoice deposit routes (nested under invoices, both vendor-scoped and standalone)
-  await app.register(invoiceDepositRoutes, {
+  await app.register(withDisplayName(invoiceDepositRoutes), {
     prefix: '/api/vendors/:vendorId/invoices/:invoiceId/deposits',
   });
-  await app.register(invoiceDepositRoutes, { prefix: '/api/invoices/:invoiceId/deposits' });
+  await app.register(withDisplayName(invoiceDepositRoutes), {
+    prefix: '/api/invoices/:invoiceId/deposits',
+  });
 
   // Subsidy program routes
-  await app.register(subsidyProgramRoutes, { prefix: '/api/subsidy-programs' });
+  await app.register(withDisplayName(subsidyProgramRoutes), { prefix: '/api/subsidy-programs' });
 
   // Work item vendor linking routes (nested under work items)
-  await app.register(workItemVendorRoutes, { prefix: '/api/work-items/:workItemId/vendors' });
+  await app.register(withDisplayName(workItemVendorRoutes), {
+    prefix: '/api/work-items/:workItemId/vendors',
+  });
 
   // Work item subsidy linking routes (nested under work items)
-  await app.register(workItemSubsidyRoutes, { prefix: '/api/work-items/:workItemId/subsidies' });
+  await app.register(withDisplayName(workItemSubsidyRoutes), {
+    prefix: '/api/work-items/:workItemId/subsidies',
+  });
 
   // Work item subsidy payback (per-work-item expected payback calculation)
-  await app.register(workItemSubsidyPaybackRoutes, {
+  await app.register(withDisplayName(workItemSubsidyPaybackRoutes), {
     prefix: '/api/work-items/:workItemId/subsidy-payback',
   });
 
   // Work item budget line routes (nested under work items)
-  await app.register(workItemBudgetRoutes, { prefix: '/api/work-items/:workItemId/budgets' });
+  await app.register(withDisplayName(workItemBudgetRoutes), {
+    prefix: '/api/work-items/:workItemId/budgets',
+  });
 
   // Budget overview (aggregation dashboard endpoint)
-  await app.register(budgetOverviewRoutes, { prefix: '/api/budget' });
+  await app.register(withDisplayName(budgetOverviewRoutes), { prefix: '/api/budget' });
 
   // Source report routes (EPIC-20: Creditor Reporting)
-  await app.register(sourceReportRoutes, { prefix: '/api/source-reports' });
+  await app.register(withDisplayName(sourceReportRoutes), { prefix: '/api/source-reports' });
 
   // Milestone routes (EPIC-06: Timeline, Gantt Chart & Dependency Management)
-  await app.register(milestoneRoutes, { prefix: '/api/milestones' });
+  await app.register(withDisplayName(milestoneRoutes), { prefix: '/api/milestones' });
 
   // Work item milestone relationship routes (EPIC-06 UAT Fix 4: bidirectional milestone deps)
-  await app.register(workItemMilestoneRoutes, {
+  await app.register(withDisplayName(workItemMilestoneRoutes), {
     prefix: '/api/work-items/:workItemId/milestones',
   });
 
   // Schedule routes (EPIC-06: Scheduling Engine — CPM, Auto-Schedule, Conflict Detection)
-  await app.register(scheduleRoutes, { prefix: '/api/schedule' });
+  await app.register(withDisplayName(scheduleRoutes), { prefix: '/api/schedule' });
 
   // Timeline routes (EPIC-06: Aggregated timeline data for Gantt chart)
-  await app.register(timelineRoutes, { prefix: '/api/timeline' });
+  await app.register(withDisplayName(timelineRoutes), { prefix: '/api/timeline' });
 
   // Paperless-ngx proxy routes (EPIC-08: Document Integration)
-  await app.register(paperlessRoutes, { prefix: '/api/paperless' });
+  await app.register(withDisplayName(paperlessRoutes), { prefix: '/api/paperless' });
 
   // Document link routes (EPIC-08: Link Paperless-ngx documents to entities)
-  await app.register(documentLinksRoutes, { prefix: '/api/document-links' });
+  await app.register(withDisplayName(documentLinksRoutes), { prefix: '/api/document-links' });
 
   // Photo attachment routes (shared infrastructure for EPIC-13 and EPIC-16)
-  await app.register(photoRoutes, { prefix: '/api/photos' });
+  await app.register(withDisplayName(photoRoutes), { prefix: '/api/photos' });
 
   // User preferences routes (EPIC-09 Story #470: User Preferences Infrastructure)
-  await app.register(preferencesRoutes, { prefix: '/api/users/me/preferences' });
+  await app.register(withDisplayName(preferencesRoutes), { prefix: '/api/users/me/preferences' });
 
   // Application settings routes (Story #1877: Household metadata settings)
-  await app.register(settingsRoutes, { prefix: '/api/settings' });
+  await app.register(withDisplayName(settingsRoutes), { prefix: '/api/settings' });
 
   // Household item category routes (EPIC-09: Story #509 - Unified Tags & Categories Management)
-  await app.register(householdItemCategoryRoutes, { prefix: '/api/household-item-categories' });
+  await app.register(withDisplayName(householdItemCategoryRoutes), {
+    prefix: '/api/household-item-categories',
+  });
 
   // Household item routes (EPIC-04: Household Items & Furniture Management)
-  await app.register(householdItemRoutes, { prefix: '/api/household-items' });
+  await app.register(withDisplayName(householdItemRoutes), { prefix: '/api/household-items' });
 
   // Household item budget line routes (EPIC-04: Household Items & Furniture Management)
-  await app.register(householdItemBudgetRoutes, {
+  await app.register(withDisplayName(householdItemBudgetRoutes), {
     prefix: '/api/household-items/:householdItemId/budgets',
   });
 
   // Household item subsidy linking routes (EPIC-04: Household Items & Furniture Management)
-  await app.register(householdItemSubsidyRoutes, {
+  await app.register(withDisplayName(householdItemSubsidyRoutes), {
     prefix: '/api/household-items/:householdItemId/subsidies',
   });
 
   // Household item subsidy payback (per-household-item expected payback calculation)
-  await app.register(householdItemSubsidyPaybackRoutes, {
+  await app.register(withDisplayName(householdItemSubsidyPaybackRoutes), {
     prefix: '/api/household-items/:householdItemId/subsidy-payback',
   });
 
   // DAV routes (CalDAV/CardDAV WebDAV server — replaces legacy /feeds)
-  await app.register(davRoutes, { prefix: '/dav' });
+  await app.register(withDisplayName(davRoutes), { prefix: '/dav' });
 
   // Diary entry routes (EPIC-13: Construction Diary)
-  await app.register(diaryRoutes, { prefix: '/api/diary-entries' });
-  await app.register(historyRoutes, { prefix: '/api/history' });
+  await app.register(withDisplayName(diaryRoutes), { prefix: '/api/diary-entries' });
+  await app.register(withDisplayName(historyRoutes), { prefix: '/api/history' });
 
   // Backup and restore routes (EPIC-19: Backup and Restore Feature)
-  await app.register(backupRoutes, { prefix: '/api/backups' });
+  await app.register(withDisplayName(backupRoutes), { prefix: '/api/backups' });
 
   // Undo snapshots and delete-impact counts (EPIC-21 story 1.3)
-  await app.register(undoRoutes, { prefix: '/api/undo' });
-  await app.register(deleteImpactRoutes, { prefix: '/api/delete-impact' });
-  await app.register(searchRoutes, { prefix: '/api/search' });
-  await app.register(attentionRoutes, { prefix: '/api/attention' });
-  await app.register(homeRoutes, { prefix: '/api/home' });
+  await app.register(withDisplayName(undoRoutes), { prefix: '/api/undo' });
+  await app.register(withDisplayName(deleteImpactRoutes), { prefix: '/api/delete-impact' });
+  await app.register(withDisplayName(searchRoutes), { prefix: '/api/search' });
+  await app.register(withDisplayName(attentionRoutes), { prefix: '/api/attention' });
+  await app.register(withDisplayName(homeRoutes), { prefix: '/api/home' });
 
   // Remove what an interrupted backup or upload left behind, then start the scheduler
   await backupService.sweepBackupDir(app.config.backupDir, app.log);
