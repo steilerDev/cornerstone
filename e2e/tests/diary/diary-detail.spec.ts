@@ -5,13 +5,13 @@
  *
  * Scenarios covered:
  * 1.  Detail page loads for a created entry — shows body text (@smoke @responsive)
- * 2.  "← Back" button returns to the previous page (/diary)
- * 3.  "Back to Diary" link at bottom navigates to /diary
+ * 2.  The "Site diary" breadcrumb returns to the list (/diary)
+ * 3.  (same, from the list) - there is no Back button or bottom link any more (#2204)
  * 4.  daily_log metadata section renders weather and workers on-site
  * 5.  site_visit outcome badge renders (pass/fail/conditional)
  * 6.  issue severity badge renders (low/medium/high/critical)
  * 7.  404 / error state shown for a non-existent entry ID
- * 8.  Automatic badge shown for automatic (system) entries (mock API)
+ * 8.  System events show the event layout (sentence, type badge, link), not a body (mock API)
  * 9.  Responsive — no horizontal scroll on current viewport (@responsive)
  * 10. Dark mode — page renders without layout overflow (@responsive)
  */
@@ -19,6 +19,7 @@
 import { test, expect } from '../../fixtures/auth.js';
 import { DiaryEntryDetailPage } from '../../pages/DiaryEntryDetailPage.js';
 import { DiaryPage } from '../../pages/DiaryPage.js';
+import { mockSystemEvent } from '../../fixtures/systemEventMocks.js';
 import { API } from '../../fixtures/testData.js';
 import { createDiaryEntryViaApi, deleteDiaryEntryViaApi } from '../../fixtures/apiHelpers.js';
 
@@ -44,8 +45,8 @@ test.describe('Page load (Scenario 1)', { tag: '@responsive' }, () => {
 
         await detailPage.goto(createdId);
 
-        // The back button is our primary "page is loaded" signal
-        await expect(detailPage.backButton).toBeVisible();
+        // The loaded marker is our primary "page is loaded" signal
+        await expect(detailPage.loaded).toBeVisible();
 
         // Body text is rendered
         await expect(detailPage.entryBody).toContainText(body);
@@ -79,10 +80,10 @@ test.describe('Page load (Scenario 1)', { tag: '@responsive' }, () => {
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Scenario 2: "← Back" button returns to the previous page
+// Scenario 2: the "Site diary" breadcrumb returns to the list
 // ─────────────────────────────────────────────────────────────────────────────
-test.describe('Back button navigation (Scenario 2)', { tag: '@responsive' }, () => {
-  test('"← Back" button returns to the diary list page', async ({ page, testPrefix }) => {
+test.describe('Breadcrumb navigation (Scenario 2)', { tag: '@responsive' }, () => {
+  test('"Site diary" breadcrumb returns to the diary list page', async ({ page, testPrefix }) => {
     const diaryPage = new DiaryPage(page);
     const detailPage = new DiaryEntryDetailPage(page);
     let createdId: string | null = null;
@@ -101,9 +102,9 @@ test.describe('Back button navigation (Scenario 2)', { tag: '@responsive' }, () 
 
       // Navigate to the detail page by URL
       await page.goto(`/diary/${createdId}`);
-      await detailPage.backButton.waitFor({ state: 'visible' });
+      await detailPage.loaded.waitFor({ state: 'visible' });
 
-      await detailPage.backButton.click();
+      await detailPage.breadcrumbs.trailLink('Site diary').click();
 
       // Should return to /diary — wait for the diary list heading to confirm navigation
       // Using waitForURL with an explicit 15s timeout to handle slower WebKit tablet navigation
@@ -118,10 +119,10 @@ test.describe('Back button navigation (Scenario 2)', { tag: '@responsive' }, () 
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Scenario 3: "← Back" button navigates to /diary (bottom link removed in UAT)
+// Scenario 3: the breadcrumb navigates to /diary
 // ─────────────────────────────────────────────────────────────────────────────
-test.describe('"← Back" button navigation (Scenario 3)', { tag: '@responsive' }, () => {
-  test('"← Back" button navigates back to /diary when navigated from the list', async ({
+test.describe('Breadcrumb navigation from the list (Scenario 3)', { tag: '@responsive' }, () => {
+  test('"Site diary" breadcrumb navigates to /diary when navigated from the list', async ({
     page,
     testPrefix,
   }) => {
@@ -142,10 +143,10 @@ test.describe('"← Back" button navigation (Scenario 3)', { tag: '@responsive' 
 
       // Then navigate to the detail page
       await page.goto(`/diary/${createdId}`);
-      await detailPage.backButton.waitFor({ state: 'visible' });
+      await detailPage.loaded.waitFor({ state: 'visible' });
 
       // Click the back button
-      await detailPage.backButton.click();
+      await detailPage.breadcrumbs.trailLink('Site diary').click();
 
       // Should return to /diary — explicit 15s to handle slower WebKit tablet navigation
       await page.waitForURL('**/diary', { timeout: 15_000 });
@@ -221,7 +222,7 @@ test.describe('site_visit outcome badge (Scenario 5)', () => {
       // site_visit metadata wrapper should be visible
       await expect(detailPage.siteVisitMetadata).toBeVisible();
 
-      // Outcome badge with data-testid="outcome-pass" from DiaryOutcomeBadge
+      // Outcome badge with data-testid="outcome-pass" on the diary outcome Badge map (inside Site details)
       await expect(detailPage.outcomeBadge('pass')).toBeVisible();
       await expect(detailPage.outcomeBadge('pass')).toHaveText('Pass');
     } finally {
@@ -277,7 +278,7 @@ test.describe('issue severity badge (Scenario 6)', () => {
       // Issue metadata wrapper should be visible
       await expect(detailPage.issueMetadata).toBeVisible();
 
-      // Severity badge: data-testid="severity-critical" from DiarySeverityBadge
+      // Severity badge: data-testid="severity-critical" on the diary severity Badge map (inside Site details)
       await expect(detailPage.severityBadge('critical')).toBeVisible();
       await expect(detailPage.severityBadge('critical')).toHaveText('Critical');
     } finally {
@@ -318,49 +319,31 @@ test.describe('404 error state (Scenario 7)', { tag: '@responsive' }, () => {
 
     await detailPage.goto('00000000-0000-0000-0000-000000000000');
 
-    // Error banner shown
-    await expect(detailPage.errorBanner).toBeVisible();
-    const errorText = await detailPage.errorBanner.textContent();
-    expect(errorText?.toLowerCase()).toMatch(/not found|diary entry not found/);
+    // Not-found state (#2204): the single h1 says so, in place of the old error banner
+    await expect(detailPage.heading).toHaveText('Diary entry not found');
+    await expect(detailPage.heading).toHaveCount(1);
 
-    // "Back to Diary" link rendered in the error state
+    // "Back to Site diary" link rendered in the not-found state
     await expect(detailPage.backToDiaryLink).toBeVisible();
   });
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Scenario 8: "Automatic" badge shown for system-generated entries (mock API)
+// Scenario 8: system events render as an event row (mock API)
 // ─────────────────────────────────────────────────────────────────────────────
-test.describe('Automatic entry badge (Scenario 8)', () => {
-  test('Automatic system entry shows an "Automatic" badge in the detail view', async ({ page }) => {
+test.describe('System event layout (Scenario 8)', () => {
+  test('A system event shows its sentence, type badge and link, with no "Automatic" badge', async ({
+    page,
+  }) => {
     const detailPage = new DiaryEntryDetailPage(page);
     const mockId = 'mock-auto-entry-001';
 
-    // Mock the individual entry endpoint to return an automatic entry
     await page.route(`${API.diaryEntries}/${mockId}`, async (route) => {
       if (route.request().method() === 'GET') {
         await route.fulfill({
           status: 200,
           contentType: 'application/json',
-          body: JSON.stringify({
-            id: mockId,
-            entryType: 'work_item_status',
-            entryDate: '2026-03-14',
-            title: null,
-            body: 'Work item "Kitchen Installation" changed status from planning to in_progress.',
-            metadata: {
-              changeSummary: 'Status changed from planning to in_progress.',
-              previousValue: 'planning',
-              newValue: 'in_progress',
-            },
-            isAutomatic: true,
-            sourceEntityType: 'work_item',
-            sourceEntityId: 'wi-001',
-            photoCount: 0,
-            createdBy: null,
-            createdAt: '2026-03-14T09:00:00.000Z',
-            updatedAt: '2026-03-14T09:00:00.000Z',
-          }),
+          body: JSON.stringify(mockSystemEvent({ id: mockId })),
         });
       } else {
         await route.continue();
@@ -369,13 +352,15 @@ test.describe('Automatic entry badge (Scenario 8)', () => {
 
     try {
       await detailPage.goto(mockId);
+      await expect(detailPage.loaded).toBeVisible();
 
-      // Automatic badge should be visible
-      await expect(detailPage.automaticBadge).toBeVisible();
-      await expect(detailPage.automaticBadge).toHaveText('Automatic');
-
-      // Source section links to the related work item
-      await expect(detailPage.sourceSection).toBeVisible();
+      const row = detailPage.systemEventRow(mockId);
+      await expect(row).toContainText('Kitchen Installation went from Not started to In progress');
+      await expect(page.getByTestId(`system-event-${mockId}-type`)).toHaveText('Task status');
+      await expect(detailPage.systemEventLink(mockId)).toHaveText(/Open task/);
+      await expect(page.getByText('Automatic', { exact: true })).toHaveCount(0);
+      // The nested "Related to" source section is gone for system events.
+      await expect(detailPage.sourceSection).toHaveCount(0);
     } finally {
       await page.unroute(`${API.diaryEntries}/${mockId}`);
     }
@@ -436,9 +421,9 @@ test.describe('Dark mode rendering (Scenario 10)', { tag: '@responsive' }, () =>
         document.documentElement.setAttribute('data-theme', 'dark');
       });
 
-      await detailPage.backButton.waitFor({ state: 'visible' });
+      await detailPage.loaded.waitFor({ state: 'visible' });
 
-      await expect(detailPage.backButton).toBeVisible();
+      await expect(detailPage.loaded).toBeVisible();
 
       const hasHorizontalScroll = await page.evaluate(() => {
         return document.documentElement.scrollWidth > window.innerWidth;

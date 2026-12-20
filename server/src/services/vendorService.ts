@@ -1,11 +1,22 @@
 import { randomUUID } from 'node:crypto';
-import { eq, asc, desc, sql, and } from 'drizzle-orm';
+import { eq, asc, desc, sql, and, inArray } from 'drizzle-orm';
+import type { SQL } from 'drizzle-orm';
 import type { BetterSQLite3Database } from 'drizzle-orm/better-sqlite3';
 import type * as schemaTypes from '../db/schema.js';
-import { vendors, invoices, workItemBudgets, users, trades } from '../db/schema.js';
+import {
+  vendors,
+  invoices,
+  invoiceDeposits,
+  workItemBudgets,
+  workItems,
+  users,
+  trades,
+} from '../db/schema.js';
 import type {
   Vendor,
+  VendorListItem,
   VendorDetail,
+  VendorMoney,
   CreateVendorRequest,
   UpdateVendorRequest,
   VendorListQuery,
@@ -14,7 +25,10 @@ import type {
   TradeSummary,
 } from '@cornerstone/shared';
 import { NotFoundError, ValidationError, VendorInUseError } from '../errors/AppError.js';
+import { vendorTextMatch } from './searchService.js';
 import * as vendorContactService from './vendorContactService.js';
+import { computePayments, toMajor, toOfferTotals } from './shared/moneyEngine.js';
+import type { InvoiceDepositRow } from './shared/depositAggregateUtils.js';
 
 type DbType = BetterSQLite3Database<typeof schemaTypes>;
 
@@ -68,43 +82,87 @@ function toVendor(db: DbType, row: typeof vendors.$inferSelect): Vendor {
 }
 
 /**
- * Compute invoice statistics for a vendor.
- * invoiceCount: total invoice count
- * outstandingBalance: sum of amount for pending + overdue invoices
+ * ADR-039 money of each company's offers and invoices. One query over (invoices LEFT JOIN
+ * invoice_deposits) of all given companies, grouped per company, then the money engine's
+ * `computePayments` per company: the list, the detail and the Still-to-pay sort share it.
+ * Every id gets an entry (zeros when the company has no records).
  */
-function getVendorStats(
-  db: DbType,
-  vendorId: string,
-): { invoiceCount: number; outstandingBalance: number } {
-  const countResult = db
-    .select({ count: sql<number>`COUNT(*)` })
-    .from(invoices)
-    .where(eq(invoices.vendorId, vendorId))
-    .get();
+function loadVendorMoney(
+  db: Pick<DbType, 'select'>,
+  vendorIds: readonly string[],
+): Map<string, VendorMoney> {
+  const result = new Map<string, VendorMoney>();
+  if (vendorIds.length === 0) return result;
 
-  const balanceResult = db
-    .select({ total: sql<number>`COALESCE(SUM(${invoices.amount}), 0)` })
+  const rows = db
+    .select({
+      vendor_id: invoices.vendorId,
+      invoice_id: invoices.id,
+      invoice_amount: invoices.amount,
+      invoice_status: invoices.status,
+      deposit_id: invoiceDeposits.id,
+      deposit_amount: invoiceDeposits.amount,
+      deposit_status: invoiceDeposits.status,
+      deposit_entry_type: invoiceDeposits.entryType,
+    })
     .from(invoices)
-    .where(and(eq(invoices.vendorId, vendorId), sql`${invoices.status} IN ('pending', 'claimed')`))
-    .get();
+    .leftJoin(invoiceDeposits, eq(invoiceDeposits.invoiceId, invoices.id))
+    .where(inArray(invoices.vendorId, [...vendorIds]))
+    .all();
 
-  return {
-    invoiceCount: countResult?.count ?? 0,
-    outstandingBalance: balanceResult?.total ?? 0,
-  };
+  const byVendor = new Map<string, InvoiceDepositRow[]>();
+  for (const { vendor_id, ...row } of rows) {
+    const list = byVendor.get(vendor_id) ?? [];
+    list.push(row);
+    byVendor.set(vendor_id, list);
+  }
+
+  for (const id of vendorIds) {
+    const payments = computePayments(byVendor.get(id) ?? []);
+    result.set(id, {
+      stillToPay: toMajor(payments.stillToPayCents),
+      paid: toMajor(payments.paidCents),
+      offers: toOfferTotals(payments.offers),
+    });
+  }
+  return result;
 }
 
 /**
- * Convert database vendor row to VendorDetail shape (includes invoice stats and contacts).
+ * SQL condition: the diary row `d` is a saved, manual daily log naming the company. `vendorIdSql`
+ * is the company id expression (hand-qualified column or bound parameter).
+ */
+function dailyLogNamesVendor(vendorIdSql: SQL): SQL {
+  return sql`d.entry_type = 'daily_log' AND d.status = 'saved' AND d.is_automatic = 0
+      AND json_valid(d.metadata) AND json_extract(d.metadata, '$.vendorId') = ${vendorIdSql}`;
+}
+
+/**
+ * Convert database vendor row to VendorDetail shape (money, counts, site days and contacts).
  */
 function toVendorDetail(db: DbType, row: typeof vendors.$inferSelect): VendorDetail {
-  const stats = getVendorStats(db, row.id);
-  const contacts = vendorContactService.listContactsRaw(db, row.id);
+  const invoiceCount = db
+    .select({ count: sql<number>`COUNT(*)` })
+    .from(invoices)
+    .where(eq(invoices.vendorId, row.id))
+    .get()!.count;
+  const openTaskCount = db
+    .select({ count: sql<number>`COUNT(*)` })
+    .from(workItems)
+    .where(and(eq(workItems.assignedVendorId, row.id), sql`${workItems.status} <> 'completed'`))
+    .get()!.count;
+  const onSite = db.get<{ days: number; last: string | null }>(
+    sql`SELECT COUNT(DISTINCT d.entry_date) AS days, MAX(d.entry_date) AS last
+      FROM diary_entries d WHERE ${dailyLogNamesVendor(sql`${row.id}`)}`,
+  );
   return {
     ...toVendor(db, row),
-    invoiceCount: stats.invoiceCount,
-    outstandingBalance: stats.outstandingBalance,
-    contacts,
+    ...loadVendorMoney(db, [row.id]).get(row.id)!,
+    invoiceCount,
+    contacts: vendorContactService.listContactsRaw(db, row.id),
+    openTaskCount,
+    onSiteDays: Number(onSite.days),
+    lastOnSite: onSite.last,
   };
 }
 
@@ -114,7 +172,8 @@ function toVendorDetail(db: DbType, row: typeof vendors.$inferSelect): VendorDet
 export function listVendors(
   db: DbType,
   query: VendorListQuery,
-): { vendors: Vendor[]; pagination: PaginationMeta } {
+  tradeIds: readonly string[] = [],
+): { vendors: VendorListItem[]; pagination: PaginationMeta; scopeTotal: number } {
   const page = Math.max(1, query.page ?? 1);
   const pageSize = Math.min(100, Math.max(1, query.pageSize ?? 25));
   const sortBy = query.sortBy ?? 'name';
@@ -123,13 +182,10 @@ export function listVendors(
   // Build WHERE conditions
   const conditions = [];
 
-  if (query.q) {
-    // Escape SQL LIKE wildcards (% and _) in user input
-    const escapedQ = query.q.replace(/%/g, '\\%').replace(/_/g, '\\_');
-    const pattern = `%${escapedQ}%`;
-    conditions.push(
-      sql`(LOWER(${vendors.name}) LIKE LOWER(${pattern}) ESCAPE '\\' OR EXISTS (SELECT 1 FROM trades WHERE trades.id = ${vendors.tradeId} AND LOWER(trades.name) LIKE LOWER(${pattern}) ESCAPE '\\'))`!,
-    );
+  // Same matcher and field list as the vendor group of GET /api/search. Filters, never ranks.
+  const textMatch = vendorTextMatch(query.q ?? '', tradeIds);
+  if (textMatch) {
+    conditions.push(textMatch);
   }
 
   if (query.tradeId) {
@@ -144,36 +200,120 @@ export function listVendors(
     .from(vendors)
     .where(whereClause)
     .get();
-  const totalItems = countResult?.count ?? 0;
+  const totalItems = countResult!.count;
   const totalPages = Math.ceil(totalItems / pageSize);
 
-  // Build ORDER BY
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- Drizzle OrderByValue is union of sql/asc/desc returns, no exported union type
-  let orderByClause: any;
+  // The heading's "of m": companies matching the `tradeId` filter (the API's own; the Companies page sends none), ignoring the search
+  const scopeTotal = db
+    .select({ count: sql<number>`COUNT(*)` })
+    .from(vendors)
+    .where(query.tradeId ? eq(vendors.tradeId, query.tradeId) : undefined)
+    .get()!.count;
+
+  // Qualified by hand: drizzle renders ${vendors.id} unqualified inside a select-field subquery, where "id" would bind to vc.id.
+  const lastOnSiteExpr = sql`(
+    SELECT MAX(d.entry_date) FROM diary_entries d
+    WHERE ${dailyLogNamesVendor(sql.raw('"vendors"."id"'))}
+  )`;
+
+  // Build ORDER BY. `direction` comes only from the validated sortOrder enum, never user text.
+  // Every sort breaks ties by name ASC, then id ASC.
+  const direction = sql.raw(sortOrder === 'asc' ? 'ASC' : 'DESC');
+  const tieBreak = [asc(vendors.name), asc(vendors.id)];
+  let orderByClause: SQL[];
   if (sortBy === 'trade') {
-    // Sort by trade name via subquery
-    const sortDirection = sortOrder === 'asc' ? 'ASC' : 'DESC';
-    orderByClause = sql`(SELECT COALESCE(${trades.name}, '') FROM ${trades} WHERE ${trades.id} = ${vendors.tradeId}) ${sql.raw(sortDirection)}`;
+    orderByClause = [
+      sql`(SELECT COALESCE(${trades.name}, '') FROM ${trades} WHERE ${trades.id} = ${vendors.tradeId}) ${direction}`,
+      ...tieBreak,
+    ];
+  } else if (sortBy === 'last_on_site') {
+    // The expression is repeated (not a select alias): an ORDER BY alias is not reliable inside
+    // drizzle's .orderBy(). Companies without a daily log come last in both directions.
+    orderByClause = [
+      sql`(${lastOnSiteExpr}) IS NULL ASC`,
+      sql`(${lastOnSiteExpr}) ${direction}`,
+      ...tieBreak,
+    ];
   } else if (sortBy === 'created_at') {
-    orderByClause = sortOrder === 'asc' ? asc(vendors.createdAt) : desc(vendors.createdAt);
+    orderByClause = [
+      sortOrder === 'asc' ? asc(vendors.createdAt) : desc(vendors.createdAt),
+      ...tieBreak,
+    ];
   } else if (sortBy === 'updated_at') {
-    orderByClause = sortOrder === 'asc' ? asc(vendors.updatedAt) : desc(vendors.updatedAt);
+    orderByClause = [
+      sortOrder === 'asc' ? asc(vendors.updatedAt) : desc(vendors.updatedAt),
+      ...tieBreak,
+    ];
   } else {
-    orderByClause = sortOrder === 'asc' ? asc(vendors.name) : desc(vendors.name);
+    // 'name', and 'still_to_pay' (whose order is applied in memory below; the SQL order only
+    // fixes the tie-break order that the stable in-memory sort preserves).
+    orderByClause = [
+      sortBy === 'name' && sortOrder === 'desc' ? desc(vendors.name) : asc(vendors.name),
+      asc(vendors.id),
+    ];
   }
 
-  // Fetch paginated items
   const offset = (page - 1) * pageSize;
-  const rows = db
-    .select()
-    .from(vendors)
-    .where(whereClause)
-    .orderBy(orderByClause)
-    .limit(pageSize)
-    .offset(offset)
-    .all();
+  const firstContactPhone = sql<string | null>`(
+    SELECT vc.phone FROM vendor_contacts vc
+    WHERE vc.vendor_id = "vendors"."id" AND TRIM(COALESCE(vc.phone, '')) <> ''
+    ORDER BY vc.created_at ASC, vc.id ASC
+    LIMIT 1
+  )`;
+  const contactCount = sql<number>`(SELECT COUNT(*) FROM vendor_contacts vc WHERE vc.vendor_id = "vendors"."id")`;
+  const lastOnSite = sql<string | null>`${lastOnSiteExpr}`;
+  const rowSelect = { vendor: vendors, firstContactPhone, contactCount, lastOnSite };
 
-  const vendorList = rows.map((row) => toVendor(db, row));
+  let rows;
+  let moneyById: Map<string, VendorMoney>;
+  if (sortBy === 'still_to_pay') {
+    // ADR-039: the figure comes from the money engine only, so the sort runs in memory over every
+    // company matching the filter (dozens), then the page is hydrated in the sorted order.
+    const allIds = db
+      .select({ id: vendors.id })
+      .from(vendors)
+      .where(whereClause)
+      .orderBy(...orderByClause)
+      .all()
+      .map((r) => r.id);
+    const allMoney = loadVendorMoney(db, allIds);
+    const sign = sortOrder === 'asc' ? 1 : -1;
+    // Array.prototype.sort is stable: equal figures keep the name ASC, id ASC order of allIds.
+    const pageIds = [...allIds]
+      .sort((a, b) => sign * (allMoney.get(a)!.stillToPay - allMoney.get(b)!.stillToPay))
+      .slice(offset, offset + pageSize);
+    const hydrated = new Map(
+      db
+        .select(rowSelect)
+        .from(vendors)
+        .where(inArray(vendors.id, pageIds))
+        .all()
+        .map((r) => [r.vendor.id, r]),
+    );
+    rows = pageIds.map((id) => hydrated.get(id)!);
+    moneyById = allMoney;
+  } else {
+    rows = db
+      .select(rowSelect)
+      .from(vendors)
+      .where(whereClause)
+      .orderBy(...orderByClause)
+      .limit(pageSize)
+      .offset(offset)
+      .all();
+    moneyById = loadVendorMoney(
+      db,
+      rows.map((r) => r.vendor.id),
+    );
+  }
+
+  const vendorList: VendorListItem[] = rows.map((r) => ({
+    ...toVendor(db, r.vendor),
+    firstContactPhone: r.firstContactPhone ?? null,
+    contactCount: Number(r.contactCount),
+    lastOnSite: r.lastOnSite ?? null,
+    ...moneyById.get(r.vendor.id)!,
+  }));
 
   return {
     vendors: vendorList,
@@ -183,6 +323,7 @@ export function listVendors(
       totalItems,
       totalPages,
     },
+    scopeTotal,
   };
 }
 
@@ -326,7 +467,7 @@ export function deleteVendor(db: DbType, id: string): void {
     .from(invoices)
     .where(eq(invoices.vendorId, id))
     .get();
-  const invoiceCount = invoiceCountResult?.count ?? 0;
+  const invoiceCount = invoiceCountResult!.count;
 
   // Count budget line references (vendor_id FK on work_item_budgets)
   const budgetLineCountResult = db
@@ -334,7 +475,7 @@ export function deleteVendor(db: DbType, id: string): void {
     .from(workItemBudgets)
     .where(eq(workItemBudgets.vendorId, id))
     .get();
-  const budgetLineCount = budgetLineCountResult?.count ?? 0;
+  const budgetLineCount = budgetLineCountResult!.count;
 
   if (invoiceCount > 0 || budgetLineCount > 0) {
     throw new VendorInUseError('Vendor is in use and cannot be deleted', {

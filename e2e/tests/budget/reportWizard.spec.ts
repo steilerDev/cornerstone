@@ -41,6 +41,9 @@
  * - Scenario 16: Issue #1933 (AC 2.7) — the open-invoice affordance repeats at mobile viewport,
  *   proving the new-tab behavior holds regardless of viewport (there is no separate mobile card
  *   layout for the invoice row — the grid is unconditional).
+ * - Scenario 17: Story #2237 / #2243 — `?type=budget-overview` (the Money overview's ⋯ › "Budget
+ *   overview for the bank") lands past step 1: on step 2 with step 1 completed when several open
+ *   loans exist (sources mocked), Back shows the type chosen; an unknown `?type=` does nothing.
  *
  * NOTE ON CURRENT IMPLEMENTATION STATE: as of this story, `ReportWizardPage.tsx` calls
  * `setBudgetSources(sources)` with the raw `fetchBudgetSources()` response
@@ -60,8 +63,14 @@
 import { test, expect } from '../../fixtures/auth.js';
 import type { Page } from '@playwright/test';
 import { ReportWizardPage } from '../../pages/ReportWizardPage.js';
+import { BudgetOverviewPage } from '../../pages/BudgetOverviewPage.js';
 import { InvoicesPage, INVOICES_ROUTE } from '../../pages/InvoicesPage.js';
 import { API } from '../../fixtures/testData.js';
+import {
+  buildBudgetSource,
+  mockBudgetSources,
+  mockSourceReports,
+} from '../../fixtures/reportWizardMocks.js';
 import {
   createVendorViaApi,
   deleteVendorViaApi,
@@ -214,7 +223,7 @@ async function mockPaperlessNotConfigured(page: Page): Promise<void> {
 // ─────────────────────────────────────────────────────────────────────────────
 
 test.describe('Report wizard — claim walk (Scenario 1)', () => {
-  test('Full claim flow: select, exclude, preview, download, mark claimed', async ({
+  test('Full claim flow: select, exclude, preview, download, mark submitted', async ({
     page,
     testPrefix,
   }) => {
@@ -333,10 +342,13 @@ test.describe('Report wizard — claim walk (Scenario 1)', () => {
       const download = await wizard.download();
       expect(download.suggestedFilename()).toBe(`claim-${slug}-${today}.pdf`);
 
-      // Mark claimed: modal states pending count (1 pending2 + 1 paid = 2 included, 1 pending).
+      // Mark as submitted (#2243): the dialog names the count in its title, the selected total
+      // (pending2 + paid = 1,900) and the move; nothing about "still to pay" any more.
       await wizard.clickMarkClaimed();
+      await expect(wizard.claimConfirmModal).toBeVisible();
+      await expect(wizard.claimConfirmModalBody).toContainText(/Total: .*1,900\.00/);
       await expect(wizard.claimConfirmModalBody).toContainText(
-        'This will mark 2 invoice(s) as claimed (1 pending)',
+        `They move from To pay or Paid to Submitted for ${testPrefix} Source A.`,
       );
       await wizard.confirmClaim();
 
@@ -347,7 +359,7 @@ test.describe('Report wizard — claim walk (Scenario 1)', () => {
       // no deposits at all, so the deposit count is 0.
       await expect(wizard.claimSuccessBanner).toBeVisible();
       await expect(wizard.claimSuccessBanner).toContainText(
-        '2 invoice(s) and 0 deposit(s) marked as claimed',
+        '2 invoices and 0 progress payments marked as submitted',
       );
       await expect(wizard.claimSuccessInvoicesLink).toBeVisible();
       await wizard.claimSuccessInvoicesLink.click();
@@ -358,9 +370,9 @@ test.describe('Report wizard — claim walk (Scenario 1)', () => {
       const invoicesPage = new InvoicesPage(page);
       await invoicesPage.goto();
       await invoicesPage.search(pending2.invoiceNumber!);
-      await expect(page.getByText(/claimed/i).first()).toBeVisible();
+      await expect(page.getByText(/^Submitted$/).first()).toBeVisible();
       await invoicesPage.search(pending1.invoiceNumber!);
-      await expect(page.getByText(/^pending$/i).first()).toBeVisible();
+      await expect(page.getByText(/^To pay$/).first()).toBeVisible();
     } finally {
       if (workItemId) await deleteWorkItemViaApi(page, workItemId);
       if (sourceAId) await deleteBudgetSourceViaApi(page, sourceAId);
@@ -725,7 +737,7 @@ test.describe('Report wizard — route smoke (Scenario 8)', { tag: '@responsive'
   test('Heading and stepper render', { tag: '@smoke' }, async ({ page }) => {
     const wizard = new ReportWizardPage(page);
     await wizard.goto();
-    await expect(wizard.heading).toHaveText('Bank Reports');
+    await expect(wizard.heading).toHaveText('Bank report');
     await expect(wizard.useCaseRadioGroup).toBeVisible();
     // 5 steps as of Story #1899 (Settings inserted at position 4).
     await expect(wizard.stepItems).toHaveCount(5);
@@ -949,7 +961,7 @@ test.describe('Report wizard — German report language from English UI (Scenari
       // (ReportWizardPage.tsx).
       await expect(page.getByRole('heading', { name: 'Settings', level: 2 })).toBeVisible();
       await expect(wizard.stepItems.nth(3)).toContainText('Settings');
-      await expect(wizard.stepItems.nth(4)).toContainText('Preview & Export');
+      await expect(wizard.stepItems.nth(4)).toContainText('Preview and export');
       await expect(wizard.step4BackButton).toHaveText('Back');
       await expect(wizard.step4NextButton).toHaveText('Next');
 
@@ -968,9 +980,9 @@ test.describe('Report wizard — German report language from English UI (Scenari
       // switch, unlike the always-present-auto-regenerating-iframe design this replaced. The
       // Subject field's baseline value comes straight from
       // `reportT('sourceReports.coverLetter.subject.claim')` — the German translation for the
-      // 'claim' use case ("Abruf Kreditmittel" since Story #2159; NOT part of this story's new
+      // 'claim' use case ("Mittelabruf" since Story #2243, was "Abruf Kreditmittel"; NOT part of this story's new
       // `sourceReports.editable.*` namespace, which isn't localized into German yet).
-      await expect(wizard.letterField('subject')).toHaveValue('Abruf Kreditmittel');
+      await expect(wizard.letterField('subject')).toHaveValue('Mittelabruf');
       // Story #2159: read-only Opening row — label stays English, value is German + lang="de".
       const opening = wizard.letterReadOnlyValue('Opening');
       await expect(opening).toHaveText('Sehr geehrte Damen und Herren,');
@@ -980,8 +992,8 @@ test.describe('Report wizard — German report language from English UI (Scenari
       // and every other piece of wizard chrome stay English regardless of `reportLanguage` —
       // proven by having successfully located the field via its English label above, plus the
       // heading/stepper/button checks below.
-      await expect(wizard.heading).toHaveText('Bank Reports');
-      await expect(wizard.stepItems.nth(4)).toContainText('Preview & Export');
+      await expect(wizard.heading).toHaveText('Bank report');
+      await expect(wizard.stepItems.nth(4)).toContainText('Preview and export');
       await expect(wizard.step5BackButton).toHaveText('Back');
 
       // Download still succeeds via the on-demand generation path (Story #1900), with the
@@ -1349,3 +1361,132 @@ test.describe(
     });
   },
 );
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Story #2195 (AC6): the "mark as submitted" button counts the included invoices
+// ─────────────────────────────────────────────────────────────────────────────
+
+test.describe('Report wizard — mark-as-submitted button wording (Story #2195, AC6)', () => {
+  test('The step-5 button reads "Mark 2 invoices as submitted", then "Mark 1 invoice as submitted" after excluding one', async ({
+    page,
+    testPrefix,
+  }) => {
+    test.slow();
+    const wizard = new ReportWizardPage(page);
+    const vendorName = `${testPrefix} Submit Vendor`;
+
+    let vendorId = '';
+    let sourceId = '';
+    let workItemId = '';
+
+    try {
+      vendorId = await createVendorViaApi(page, { name: vendorName });
+      sourceId = await createBudgetSourceViaApi(page, {
+        name: `${testPrefix} Submit Source`,
+        totalAmount: 50000,
+      });
+      workItemId = await createWorkItemViaApi(page, { title: `${testPrefix} WI Submit` });
+
+      const first = await seedAllocatedInvoice(page, workItemId, vendorId, sourceId, {
+        invoiceNumber: `${testPrefix}-SUB-001`,
+        amount: 500,
+        date: '2026-02-01',
+        status: 'pending',
+      });
+      await seedAllocatedInvoice(page, workItemId, vendorId, sourceId, {
+        invoiceNumber: `${testPrefix}-SUB-002`,
+        amount: 700,
+        date: '2026-02-02',
+        status: 'paid',
+      });
+
+      const reachStep5 = async (excludeFirst: boolean): Promise<void> => {
+        await wizard.goto();
+        await wizard.selectUseCase('claim');
+        await wizard.goNextFromStep1();
+        await wizard.selectSource(sourceId);
+        await wizard.goNextFromStep2();
+        await expect(wizard.regularInvoiceRow(vendorName, first.invoiceNumber!)).toBeVisible();
+        if (excludeFirst) {
+          await wizard.toggleInvoiceExclusion(vendorName, first.invoiceNumber!);
+          await expect(
+            wizard.invoiceRowCheckbox(vendorName, first.invoiceNumber!),
+          ).not.toBeChecked();
+        }
+        await wizard.goNextFromStep3();
+        await wizard.step4NextButton.click();
+      };
+
+      await reachStep5(false);
+      await expect(
+        page.getByRole('button', { name: 'Mark 2 invoices as submitted', exact: true }),
+      ).toBeEnabled();
+
+      await reachStep5(true);
+      await expect(
+        page.getByRole('button', { name: 'Mark 1 invoice as submitted', exact: true }),
+      ).toBeEnabled();
+    } finally {
+      if (workItemId) await deleteWorkItemViaApi(page, workItemId);
+      if (sourceId) await deleteBudgetSourceViaApi(page, sourceId);
+      if (vendorId) await deleteVendorViaApi(page, vendorId);
+    }
+  });
+});
+
+test.describe('Report wizard — ?type= preset (Scenario 17)', { tag: '@responsive' }, () => {
+  // #2243 D1: a valid ?type= no longer stops on step 1. With no sourceId it lands on step 3 when
+  // exactly one open loan / credit line exists, else on step 2. The shared database holds other
+  // tests' loans, so the sources are mocked to make the landing deterministic.
+  test('?type=budget-overview with two open loans lands on step 2 with step 1 completed, and Back shows the type chosen', async ({
+    page,
+    testPrefix,
+  }) => {
+    const wizard = new ReportWizardPage(page);
+    const loanA = buildBudgetSource('mock-loan-a', `${testPrefix} Preset Loan A`);
+    const loanB = buildBudgetSource('mock-loan-b', `${testPrefix} Preset Loan B`);
+    await mockBudgetSources(page, [loanA, loanB]);
+    await mockSourceReports(page, [loanA, loanB], () => null);
+
+    await wizard.gotoWithType('budget-overview');
+    await wizard.expectOnStep(2, 'Funding source');
+    await expect(wizard.sourceRadioGroup).toBeVisible();
+    await expect(wizard.step2NextButton).toBeDisabled();
+
+    await wizard.goBack();
+    await expect(wizard.useCaseRadioGroup).toBeVisible();
+    await expect(wizard.useCaseCard('budget-overview')).toBeChecked();
+    await expect(wizard.useCaseCard('claim')).not.toBeChecked();
+  });
+
+  test('an unknown ?type= preselects nothing', async ({ page }) => {
+    const wizard = new ReportWizardPage(page);
+
+    await wizard.gotoWithType('not-a-report');
+    await expect(wizard.useCaseRadioGroup).toBeVisible();
+    await expect(wizard.useCaseCard('budget-overview')).not.toBeChecked();
+    await expect(wizard.useCaseCard('claim')).not.toBeChecked();
+    await expect(wizard.useCaseCard('proof-of-funds')).not.toBeChecked();
+  });
+
+  test('Money overview ⋯ › Budget overview for the bank opens the wizard past step 1', async ({
+    page,
+  }) => {
+    const overview = new BudgetOverviewPage(page);
+    const wizard = new ReportWizardPage(page);
+
+    await overview.goto();
+    await overview.waitForLoaded();
+    await overview.openPageActions();
+    await overview.bankOverviewAction.click();
+
+    await page.waitForURL(
+      (url) =>
+        url.pathname === '/budget/reports' && url.searchParams.get('type') === 'budget-overview',
+    );
+    await expect(wizard.heading).toBeVisible();
+    // Step 2 or 3 depending on the loans of the shared database; step 1 is completed either way.
+    await expect(wizard.stepItems.nth(0)).toHaveClass(/stepCompleted/);
+    await expect(wizard.useCaseRadioGroup).toHaveCount(0);
+  });
+});

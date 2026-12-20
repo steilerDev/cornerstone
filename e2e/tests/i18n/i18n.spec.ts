@@ -27,7 +27,7 @@
  * 06:35:35.49 and then found an English sidebar ('Main navigation', 'Schedule') at
  * 06:35:36.11 — the window in which the concurrently running "Language can be
  * switched back to English from German" (06:35:34.41–35.88, worker 1) PATCHed
- * locale='en'. `dashboard.spec.ts` was the mirror-image victim: its top-level
+ * locale='en'. `home.spec.ts` (then dashboard.spec.ts) was the mirror-image victim: its top-level
  * `beforeEach` PATCHed locale='en' on the same shared row.
  *
  * The isolation mechanism is now `isolatedUserPerWorker` (see
@@ -40,9 +40,22 @@
  * sequentially-executed tests, so locale state must not carry over between them.
  */
 
-import type { Page } from '@playwright/test';
+import { InvoicesPage } from '../../pages/InvoicesPage.js';
+import type { Page, Locator } from '@playwright/test';
 import { test, expect } from '../../fixtures/isolatedUser.js';
 import { ROUTES } from '../../fixtures/testData.js';
+import { routeUrl } from '../../../shared/src/routes/index.js';
+import { ReportWizardPage } from '../../pages/ReportWizardPage.js';
+import {
+  createHouseholdItemViaApi,
+  deleteHouseholdItemViaApi,
+  createVendorViaApi,
+  deleteVendorViaApi,
+  createBudgetSourceViaApi,
+  deleteBudgetSourceViaApi,
+  createWorkItemViaApi,
+  deleteWorkItemViaApi,
+} from '../../fixtures/apiHelpers.js';
 
 test.use({
   isolatedUserPerWorker: { emailPrefix: 'i18n-switch', displayName: 'E2E i18n User' },
@@ -120,7 +133,9 @@ test.describe('i18n: Language Switching', () => {
     // is guaranteed to show 'en' regardless of prior test state in this worker.
     await setLanguage(page, 'en');
     await page.goto(ROUTES.profile);
-    await page.getByRole('heading', { level: 1, name: 'Profile' }).waitFor({ state: 'visible' });
+    await page
+      .getByRole('heading', { level: 1, name: 'Account', exact: true })
+      .waitFor({ state: 'visible' });
 
     // Verify the current language select shows English
     await expect(page.locator('#languageSelect')).toHaveValue('en');
@@ -133,8 +148,8 @@ test.describe('i18n: Language Switching', () => {
     await responsePromise;
 
     // Then: The UI immediately updates to German
-    // The page heading changes from "Profile" to "Profil" (German translation)
-    await expect(page.getByRole('heading', { level: 1, name: 'Profil' })).toBeVisible();
+    // The page heading changes from "Account" to "Konto" (German translation)
+    await expect(page.getByRole('heading', { level: 1, name: 'Konto', exact: true })).toBeVisible();
 
     // And: The language select now shows Deutsch as selected
     await expect(page.locator('#languageSelect')).toHaveValue('de');
@@ -149,32 +164,62 @@ test.describe('i18n: Language Switching', () => {
     await page.getByRole('heading', { level: 1 }).waitFor({ state: 'visible' });
 
     // Then: The page is in German (localStorage sets locale before first render)
-    // Navigation sidebar links use German translation keys
-    const nav = page.getByRole('navigation', { name: /Main navigation|Hauptnavigation/ });
-    await expect(nav.getByRole('link', { name: 'Projekt', exact: true })).toBeVisible();
-    await expect(nav.getByRole('link', { name: 'Budget', exact: true })).toBeVisible();
-    await expect(nav.getByRole('link', { name: 'Zeitplan', exact: true })).toBeVisible();
-    await expect(nav.getByRole('link', { name: 'Tagebuch', exact: true })).toBeVisible();
+    // Navigation sidebar links use German translation keys (#2205: built from NavConfig)
+    const nav = page.getByRole('navigation', { name: 'Hauptnavigation' });
+    await expect(nav.locator('[data-testid^="sidebar-section-"]')).toHaveText([
+      'Start',
+      'Aufgaben',
+      'Anschaffungen',
+      'Bautagebuch',
+      'Fotos',
+      'Finanzen',
+      'Firmen',
+      'Bereiche',
+      'Verlauf',
+    ]);
+    // The footer Settings entry sits in its own landmark
+    await expect(
+      page
+        .getByRole('navigation', { name: 'Einstellungen', exact: true })
+        .getByRole('link', { name: 'Einstellungen', exact: true }),
+    ).toBeVisible();
+  });
+
+  test('Sidebar Settings group reads Einstellungen and Konto for a member (#2205)', async ({
+    page,
+  }) => {
+    // Given: German locale; the isolated user is a member, so Users/Backups are not offered
+    await setLanguage(page, 'de');
+    await page.goto(ROUTES.profile);
+    await page.reload();
+    await expect(page.getByRole('heading', { level: 1, name: 'Konto', exact: true })).toBeVisible();
+
+    // Then: both landmarks carry German names, and the Settings group lists only the two views
+    await expect(page.getByRole('navigation', { name: 'Hauptnavigation' })).toBeVisible();
+    const settingsNav = page.getByRole('navigation', { name: 'Einstellungen', exact: true });
+    await expect(settingsNav.getByRole('link')).toHaveText(['Einstellungen', 'Konto']);
+    await expect(page.getByTestId('sidebar-view-settingsUsers')).toHaveCount(0);
+    await expect(page.getByTestId('sidebar-view-settingsBackups')).toHaveCount(0);
   });
 
   test('Key page headings render in German after language switch', async ({ page }) => {
     // Given: Language is set to German
     await setLanguage(page, 'de');
 
-    // Then: Dashboard/project overview renders with German heading
+    // Then: Home renders with the German heading
     // Reload after setLanguage to ensure the app re-reads locale from localStorage.
-    // Wait for the network to be idle so the dashboard's data + translations are
+    // Wait for the network to be idle so Home's data + translations are
     // both resolved before asserting on the localized heading.
     await page.goto(ROUTES.home);
     await page.reload();
     await page.waitForLoadState('networkidle');
-    await expect(page.getByRole('heading', { level: 1, name: 'Projekt' })).toBeVisible({
+    await expect(page.getByRole('heading', { level: 1, name: 'Start', exact: true })).toBeVisible({
       timeout: 15000,
     });
 
-    // And: Budget page renders in German
+    // And: the Money overview (formerly Budget) renders in German
     await page.goto(ROUTES.budget);
-    await expect(page.getByRole('heading', { level: 1, name: 'Budget' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: 'Finanzen' })).toBeVisible();
 
     // And: Schedule/timeline page renders in German
     await page.goto(ROUTES.timeline);
@@ -182,9 +227,126 @@ test.describe('i18n: Language Switching', () => {
     await expect(page.getByRole('heading', { level: 1, name: 'Zeitplan' })).toBeVisible();
 
     // And: Diary page renders in German
-    // diary.json page.title = "Bautagebuch" (German for "Construction Diary")
+    // common.json navigation.siteDiary = "Bautagebuch" (German for "Site diary")
     await page.goto(ROUTES.diary);
     await expect(page.getByRole('heading', { level: 1, name: 'Bautagebuch' })).toBeVisible();
+  });
+
+  test('Page identity renders in German: h1 and tab title of Tasks, Calendar and Purchases (#2202)', async ({
+    page,
+  }) => {
+    // Given: Language is set to German
+    await setLanguage(page, 'de');
+
+    // Tasks list: h1 "Aufgaben", title "Aufgaben · <house name or Cornerstone>"
+    // (the house name is shared state, so only the page and section segments are asserted)
+    await page.goto(ROUTES.workItems);
+    await page.reload();
+    await page.waitForLoadState('networkidle');
+    await expect(page.getByRole('heading', { level: 1, name: 'Aufgaben' })).toBeVisible({
+      timeout: 15000,
+    });
+    await expect(page).toHaveTitle(/^Aufgaben · [^·]+$/);
+
+    // Calendar: h1 "Kalender", title "Kalender · Aufgaben · ..."
+    await page.goto('/schedule/calendar');
+    await expect(page.getByRole('heading', { level: 1, name: 'Kalender' })).toBeVisible();
+    await expect(page).toHaveTitle(/^Kalender · Aufgaben · [^·]+$/);
+
+    // Purchases list: h1 "Anschaffungen"
+    await page.goto(ROUTES.householdItems);
+    await expect(page.getByRole('heading', { level: 1, name: 'Anschaffungen' })).toBeVisible();
+    await expect(page).toHaveTitle(/^Anschaffungen · [^·]+$/);
+  });
+
+  test('Money page identity renders in German: h1 and tab title of the Money pages (#2203)', async ({
+    page,
+  }) => {
+    // Given: Language is set to German
+    await setLanguage(page, 'de');
+
+    // Money overview: h1 "Finanzen" (never "Budget"), title "Finanzen · <house name or Cornerstone>"
+    await page.goto(ROUTES.budget);
+    await page.reload();
+    await page.waitForLoadState('networkidle');
+    await expect(page.getByRole('heading', { level: 1, name: 'Finanzen' })).toBeVisible({
+      timeout: 15000,
+    });
+    await expect(page).toHaveTitle(/^Finanzen · [^·]+$/);
+
+    // Invoices: h1 "Rechnungen", title "Rechnungen · Finanzen · ..."
+    await page.goto(routeUrl('invoices'));
+    await expect(page.getByRole('heading', { level: 1, name: 'Rechnungen' })).toBeVisible();
+    await expect(page).toHaveTitle(/^Rechnungen · Finanzen · [^·]+$/);
+
+    // Unknown invoice: typed 404 h1 and title
+    await page.goto(routeUrl('invoice', { id: 'pi-missing-invoice-de' }));
+    await expect(
+      page.getByRole('heading', { level: 1, name: 'Rechnung nicht gefunden' }),
+    ).toBeVisible();
+    await expect(page).toHaveTitle(/^Rechnung nicht gefunden · Finanzen · [^·]+$/);
+
+    // Fixed-name pages: h1 and title carry the German label and the section
+    await page.goto(routeUrl('financing'));
+    await expect(page.getByRole('heading', { level: 1, name: 'Finanzierung' })).toBeVisible();
+    await expect(page).toHaveTitle(/^Finanzierung · Finanzen · [^·]+$/);
+
+    await page.goto(routeUrl('bankReport'));
+    await expect(page.getByRole('heading', { level: 1, name: 'Bankbericht' })).toBeVisible();
+    await expect(page).toHaveTitle(/^Bankbericht · Finanzen · [^·]+$/);
+
+    // The trail is translated too, and located without an English accessible name
+    await expect(page.getByTestId('breadcrumbs').getByRole('navigation')).toHaveText(/Finanzen/);
+  });
+
+  test('Diary, Photos, Settings and system page identity renders in German (#2204)', async ({
+    page,
+  }) => {
+    // Given: Language is set to German
+    await setLanguage(page, 'de');
+
+    // Site diary: h1 "Bautagebuch", title "Bautagebuch · <house name or Cornerstone>"
+    await page.goto(ROUTES.diary);
+    await page.reload();
+    await page.waitForLoadState('networkidle');
+    await expect(page.getByRole('heading', { level: 1, name: 'Bautagebuch' })).toBeVisible({
+      timeout: 15000,
+    });
+    await expect(page).toHaveTitle(/^Bautagebuch · [^·]+$/);
+
+    // New entry: h1 ("Neuer Tagebucheintrag · <Tag>") and a translated, locale-independent trail
+    await page.goto(routeUrl('diaryEntryNew'));
+    await expect(
+      page.getByRole('heading', { level: 1, name: /^Neuer Tagebucheintrag · [^·]+$/ }),
+    ).toBeVisible();
+    await expect(page).toHaveTitle(/^Neuer Tagebucheintrag · [^·]+ · Bautagebuch · [^·]+$/);
+    await expect(page.getByTestId('breadcrumbs').getByRole('navigation')).toHaveText(/Bautagebuch/);
+
+    // Photos
+    await page.goto(routeUrl('photos'));
+    await expect(page.getByRole('heading', { level: 1, name: 'Fotos' })).toBeVisible();
+    await expect(page).toHaveTitle(/^Fotos · [^·]+$/);
+
+    // Settings: Project setup (every user). This spec's dedicated user is a member, so the
+    // admin-only pages render "No access" (their German h1s are not reachable here).
+    await page.goto(routeUrl('settingsManage'));
+    await expect(
+      page.getByRole('heading', { level: 1, name: 'Projekteinrichtung', exact: true }),
+    ).toBeVisible();
+    await expect(page).toHaveTitle(/^Projekteinrichtung · Einstellungen · [^·]+$/);
+
+    await page.goto(ROUTES.userManagement);
+    await expect(
+      page.getByRole('heading', { level: 1, name: 'Kein Zugriff', exact: true }),
+    ).toBeVisible();
+    await expect(page).toHaveTitle(/^Kein Zugriff · [^·]+$/);
+
+    // Page not found
+    await page.goto('/pi-does-not-exist-de');
+    await expect(
+      page.getByRole('heading', { level: 1, name: 'Seite nicht gefunden' }),
+    ).toBeVisible();
+    await expect(page).toHaveTitle(/^Seite nicht gefunden · [^·]+$/);
   });
 
   test('Language can be switched back to English from German', async ({ page }) => {
@@ -196,7 +358,9 @@ test.describe('i18n: Language Switching', () => {
 
     // Then: Navigating to the Profile page shows the English heading
     await page.goto(ROUTES.profile);
-    await expect(page.getByRole('heading', { level: 1, name: 'Profile' })).toBeVisible();
+    await expect(
+      page.getByRole('heading', { level: 1, name: 'Account', exact: true }),
+    ).toBeVisible();
   });
 
   test('Profile preferences section shows language options in current language', async ({
@@ -204,7 +368,9 @@ test.describe('i18n: Language Switching', () => {
   }) => {
     // Given: User is on the Profile page in English
     await page.goto(ROUTES.profile);
-    await page.getByRole('heading', { level: 1, name: 'Profile' }).waitFor({ state: 'visible' });
+    await page
+      .getByRole('heading', { level: 1, name: 'Account', exact: true })
+      .waitFor({ state: 'visible' });
 
     // Then: The Preferences section heading is visible
     await expect(page.getByRole('heading', { level: 2, name: 'Preferences' })).toBeVisible();
@@ -214,7 +380,7 @@ test.describe('i18n: Language Switching', () => {
     await expect(languageSelect.locator('option[value="en"]')).toHaveText('English');
     await expect(languageSelect.locator('option[value="de"]')).toHaveText('Deutsch');
     await expect(languageSelect.locator('option[value="system"]')).toHaveText(
-      'System (auto-detect)',
+      'System (browser language)',
     );
   });
 });
@@ -235,46 +401,41 @@ test.describe('i18n: German Locale — Responsive Layout', () => {
     // Given: Language is set to German
     await setLanguage(page, 'de');
 
-    // When: User navigates to dashboard with a fresh full page load.
-    // setLanguage navigates to '/' (which redirects to /project/overview) and writes
+    // When: User navigates to Home with a fresh full page load.
+    // setLanguage navigates to '/' (Home) and writes
     // localStorage. A second goto to the same URL reuses the cached SPA state and
     // LocaleContext does not re-read localStorage, so a reload() is required to
     // force i18next to initialise with the new locale.
     await page.goto(ROUTES.home);
     await page.reload();
     // Wait for German page heading to confirm locale switch took effect
-    await expect(page.getByRole('heading', { level: 1, name: 'Projekt' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: 'Start', exact: true })).toBeVisible();
 
     // Then: All navigation links are visible and not overflowing
     const sidebar = page.locator('aside');
     await expect(sidebar).toBeVisible();
-    await expect(sidebar.getByText('Projekt', { exact: true })).toBeVisible();
-    await expect(sidebar.getByText('Budget', { exact: true })).toBeVisible();
-    await expect(sidebar.getByText('Zeitplan', { exact: true })).toBeVisible();
-    await expect(sidebar.getByText('Tagebuch', { exact: true })).toBeVisible();
+    for (const label of ['Start', 'Aufgaben', 'Finanzen', 'Bautagebuch', 'Firmen']) {
+      await expect(sidebar.getByText(label, { exact: true })).toBeVisible();
+    }
 
-    // And: The sidebar Settings button is visible
-    await expect(sidebar.getByText('Einstellungen')).toBeVisible();
+    // And: The sidebar Settings link is visible
+    await expect(sidebar.getByRole('link', { name: 'Einstellungen', exact: true })).toBeVisible();
   });
 
   test('German text renders on vendors page without breaking layout', async ({ page }) => {
     // Given: Language is set to German
     await setLanguage(page, 'de');
 
-    // When: User navigates to vendors (moved to Settings in Story #1283)
-    await page.goto(ROUTES.settingsVendors);
-    // German heading is "Auftragnehmer" (plural form of Vendor)
-    await page
-      .getByRole('heading', { level: 1, name: 'Auftragnehmer' })
-      .waitFor({ state: 'visible' });
+    // When: User navigates to the Companies list (/companies since #2213)
+    await page.goto(ROUTES.companies);
+    // German heading is "Firmen" (the glossary canon for Companies)
+    await page.getByRole('heading', { level: 1, name: 'Firmen' }).waitFor({ state: 'visible' });
 
-    // Then: The Settings sub-nav shows "Auftragnehmer" (German for Vendors/Contractors)
-    // Vendors moved from Budget section to Settings section (Story #1283).
-    // The Settings sub-nav link is the reliable indicator that the page is in German and loaded.
-    const subNav = page.getByRole('navigation', {
-      name: 'Navigation im Bereich Einstellungen',
-    });
-    await expect(subNav.getByRole('link', { name: 'Auftragnehmer' })).toBeVisible();
+    // Then: the sidebar's Companies entry ("Firmen") is the highlighted one (#2205: the Settings
+    // tab row is gone). It is the reliable indicator that the shell is in German and loaded.
+    const companies = page.getByTestId('sidebar-section-companies');
+    await expect(companies).toHaveText('Firmen');
+    await expect(companies).toHaveAttribute('aria-current', 'page');
   });
 
   test('German text renders on work items page', async ({ page }) => {
@@ -283,13 +444,16 @@ test.describe('i18n: German Locale — Responsive Layout', () => {
 
     // When: User navigates to work items
     await page.goto(ROUTES.workItems);
-    await page.getByRole('heading', { level: 1, name: 'Projekt' }).waitFor({ state: 'visible' });
+    await page.getByRole('heading', { level: 1, name: 'Aufgaben' }).waitFor({ state: 'visible' });
 
-    // Then: The page renders with the German h1 heading and the translated Project sub-nav name
-    await expect(page.getByRole('heading', { level: 1, name: 'Projekt' })).toBeVisible();
-    await expect(
-      page.getByRole('navigation', { name: 'Navigation im Bereich Projekt' }),
-    ).toBeVisible();
+    // Then: The page renders with the German h1 heading (#2202: "Aufgaben", the page's own name)
+    // and the translated Tasks views nested in the sidebar (#2205: the Project tab row is gone)
+    await expect(page.getByRole('heading', { level: 1, name: 'Aufgaben' })).toBeVisible();
+    await expect(page.locator('[data-testid^="sidebar-view-"]')).toHaveText([
+      'Zeitplan',
+      'Kalender',
+      'Meilensteine',
+    ]);
   });
 });
 
@@ -331,7 +495,7 @@ test.describe('i18n: Language Persistence via API', () => {
         },
         { timeout: 10000 },
       )
-      .toBe('Projekt');
+      .toBe('Start');
   });
 
   test('DELETE preference resets to system locale', async ({ page }) => {
@@ -351,7 +515,7 @@ test.describe('i18n: Language Persistence via API', () => {
     // wait needed, because those two happen in the same synchronous block, so a rendered
     // German heading cannot precede the removal.
     await page.goto(ROUTES.profile);
-    await expect(page.getByRole('heading', { level: 1, name: 'Profil' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: 'Konto', exact: true })).toBeVisible();
 
     // Assert that precondition instead of inferring it. The heading only proves the
     // server branch ran if the German render was driven by that branch; were the auth
@@ -373,6 +537,171 @@ test.describe('i18n: Language Persistence via API', () => {
     // Then: A full reload re-initialises LocaleContext with no localStorage key and no
     // server preference → 'system' → the CI browser locale, English.
     await page.reload();
-    await expect(page.getByRole('heading', { level: 1, name: 'Profile' })).toBeVisible();
+    await expect(
+      page.getByRole('heading', { level: 1, name: 'Account', exact: true }),
+    ).toBeVisible();
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Story #2195 — canonical status vocabulary in German
+// ─────────────────────────────────────────────────────────────────────────────
+
+test.describe('i18n: German status words (Story #2195)', () => {
+  test.beforeEach(async ({ page }) => {
+    // Locale switching is not viewport-specific; keep the German cold-start runs on desktop.
+    const viewport = page.viewportSize();
+    if (viewport !== null && viewport.width < 1200) {
+      test.skip();
+    }
+  });
+
+  test.afterEach(async ({ page }) => {
+    await resetToEnglish(page);
+  });
+
+  test('AC5: the Household Items list tells "Geplant" apart from "Lieferung geplant"', async ({
+    page,
+    testPrefix,
+  }) => {
+    const created: string[] = [];
+    try {
+      created.push(
+        await createHouseholdItemViaApi(page, {
+          name: `${testPrefix} HI De Planned`,
+          status: 'planned',
+        }),
+      );
+      created.push(
+        await createHouseholdItemViaApi(page, {
+          name: `${testPrefix} HI De Scheduled`,
+          status: 'scheduled',
+        }),
+      );
+
+      await setLanguage(page, 'de');
+      await page.goto(`/project/household-items?q=${encodeURIComponent(`${testPrefix} HI De`)}`);
+
+      const chip = (label: string): Locator =>
+        page.locator('[class*="badge"]').filter({ hasText: new RegExp(`^${label}$`) });
+      await expect(chip('Geplant').visible().first()).toBeVisible();
+      await expect(chip('Lieferung geplant').visible().first()).toBeVisible();
+    } finally {
+      for (const id of created) {
+        await deleteHouseholdItemViaApi(page, id);
+      }
+    }
+  });
+
+  test('AC7: a pending invoice is "Zu zahlen" in German, never "Ausstehend"', async ({
+    page,
+    testPrefix,
+  }) => {
+    let vendorId = '';
+    let invoiceId = '';
+    try {
+      vendorId = await createVendorViaApi(page, { name: `${testPrefix} De Vendor` });
+      const response = await page.request.post(`/api/vendors/${vendorId}/invoices`, {
+        data: {
+          invoiceNumber: `${testPrefix}-DE-PEND`,
+          amount: 250,
+          date: '2026-03-01',
+          status: 'pending',
+        },
+      });
+      expect(response.ok(), `POST invoice failed: ${response.status()}`).toBeTruthy();
+      invoiceId = ((await response.json()) as { invoice: { id: string } }).invoice.id;
+
+      await setLanguage(page, 'de');
+      await page.goto(`/budget/invoices?vendorId=${vendorId}`);
+
+      const chip = new InvoicesPage(page).statusBadge(invoiceId);
+      await expect(chip).toHaveText('Zu zahlen');
+      await expect(page.getByTestId('invoices-chip-pending')).not.toContainText(/Ausstehend/i);
+      await expect(page.locator('main')).not.toContainText(/Ausstehend/i);
+    } finally {
+      if (invoiceId) await page.request.delete(`/api/vendors/${vendorId}/invoices/${invoiceId}`);
+      if (vendorId) await deleteVendorViaApi(page, vendorId);
+    }
+  });
+});
+
+test.describe('i18n: German report wizard submit wording (Story #2195, AC6)', () => {
+  test.beforeEach(async ({ page }) => {
+    const viewport = page.viewportSize();
+    if (viewport !== null && viewport.width < 1200) {
+      test.skip();
+    }
+  });
+
+  test.afterEach(async ({ page }) => {
+    await resetToEnglish(page);
+  });
+
+  test('The step-5 button and the success banner say "eingereicht"', async ({
+    page,
+    testPrefix,
+  }) => {
+    test.slow();
+    const wizard = new ReportWizardPage(page);
+    let vendorId = '';
+    let invoiceId = '';
+    let sourceId = '';
+    let workItemId = '';
+    try {
+      vendorId = await createVendorViaApi(page, { name: `${testPrefix} DeWiz Vendor` });
+      sourceId = await createBudgetSourceViaApi(page, {
+        name: `${testPrefix} DeWiz Source`,
+        totalAmount: 10000,
+      });
+      workItemId = await createWorkItemViaApi(page, { title: `${testPrefix} WI DeWiz` });
+
+      const invoiceResp = await page.request.post(`/api/vendors/${vendorId}/invoices`, {
+        data: {
+          invoiceNumber: `${testPrefix}-DEWIZ-001`,
+          amount: 300,
+          date: '2026-02-01',
+          status: 'pending',
+        },
+      });
+      expect(invoiceResp.ok(), `POST invoice failed: ${invoiceResp.status()}`).toBeTruthy();
+      const invoice = ((await invoiceResp.json()) as { invoice: { id: string } }).invoice;
+      invoiceId = invoice.id;
+      const budgetResp = await page.request.post(`/api/work-items/${workItemId}/budgets`, {
+        data: { confidence: 'own_estimate', plannedAmount: 300, budgetSourceId: sourceId },
+      });
+      expect(budgetResp.ok(), `POST budget failed: ${budgetResp.status()}`).toBeTruthy();
+      const budgetId = ((await budgetResp.json()) as { budget: { id: string } }).budget.id;
+      const linkResp = await page.request.post(`/api/invoices/${invoiceId}/budget-lines`, {
+        data: { workItemBudgetId: budgetId, itemizedAmount: 300 },
+      });
+      expect(linkResp.ok(), `POST link failed: ${linkResp.status()}`).toBeTruthy();
+
+      await setLanguage(page, 'de');
+      await wizard.goto();
+      await wizard.selectUseCase('claim');
+      await wizard.goNextFromStep1();
+      await wizard.selectSource(sourceId);
+      await wizard.goNextFromStep2();
+      await wizard.goNextFromStep3();
+      await wizard.step4NextButton.click();
+
+      const markButton = page.getByRole('button', {
+        name: '1 Rechnung als eingereicht markieren',
+        exact: true,
+      });
+      await expect(markButton).toBeEnabled();
+      await markButton.click();
+
+      await page.getByTestId('report-mark-confirm').click();
+      await expect(wizard.claimSuccessBanner).toContainText(
+        '1 Rechnung und 0 Abschlagszahlungen als eingereicht markiert',
+      );
+    } finally {
+      if (workItemId) await deleteWorkItemViaApi(page, workItemId);
+      if (invoiceId) await page.request.delete(`/api/vendors/${vendorId}/invoices/${invoiceId}`);
+      if (sourceId) await deleteBudgetSourceViaApi(page, sourceId);
+      if (vendorId) await deleteVendorViaApi(page, vendorId);
+    }
   });
 });

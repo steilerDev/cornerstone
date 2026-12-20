@@ -22,6 +22,7 @@
   display: flex;
   flex-direction: column;
   gap: var(--spacing-1);
+  min-width: 0;
 }
 
 .label {
@@ -37,7 +38,7 @@
 
 .input {
   padding: var(--spacing-2) var(--spacing-3);
-  border: 1px solid var(--color-border-strong);
+  border: 1px solid var(--color-border-control);
   border-radius: var(--radius-md);
   font-size: var(--font-size-sm);
   color: var(--color-text-primary);
@@ -84,22 +85,6 @@
 
 .signerType {
   color: var(--color-text-muted);
-}
-
-.select {
-  padding: var(--spacing-2) var(--spacing-3);
-  border: 1px solid var(--color-border-strong);
-  border-radius: var(--radius-md);
-  font-size: var(--font-size-sm);
-  color: var(--color-text-primary);
-  background-color: var(--color-bg-primary);
-  width: 100%;
-}
-
-.select:focus-visible {
-  outline: none;
-  border-color: var(--color-primary);
-  box-shadow: var(--shadow-focus-subtle);
 }
 
 .readOnlyName {
@@ -210,7 +195,7 @@
 
 .clearButton:focus-visible {
   outline: none;
-  box-shadow: var(--shadow-focus-subtle);
+  box-shadow: var(--shadow-focus);
 }
 
 .clearButton:disabled {
@@ -253,7 +238,7 @@
 
 .removeButton:focus-visible {
   outline: none;
-  box-shadow: var(--shadow-focus-subtle);
+  box-shadow: var(--shadow-focus);
 }
 
 .removeButton:disabled {
@@ -276,6 +261,10 @@
  * ============================================================ */
 
 @media (max-width: 767px) {
+  .signerSection {
+    grid-template-columns: 1fr;
+  }
+
   .canvasWrapper {
     aspect-ratio: 2 / 1;
   }

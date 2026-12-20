@@ -1,6 +1,8 @@
 import { get, post, patch, del } from './apiClient.js';
+import type { RequestOptions } from './apiClient.js';
 import type {
   Vendor,
+  VendorListItem,
   VendorDetail,
   VendorListQuery,
   CreateVendorRequest,
@@ -8,19 +10,24 @@ import type {
 } from '@cornerstone/shared';
 
 export interface VendorListResponse {
-  vendors: Vendor[];
+  vendors: VendorListItem[];
   pagination: {
     page: number;
     pageSize: number;
     totalItems: number;
     totalPages: number;
   };
+  /** Companies matching the trade scope only (no search): the "of m" of the list heading. Always sent. */
+  scopeTotal?: number;
 }
 
 /**
  * Fetches a paginated list of vendors with optional search and sorting.
  */
-export function fetchVendors(params?: VendorListQuery): Promise<VendorListResponse> {
+export function fetchVendors(
+  params?: VendorListQuery,
+  options?: RequestOptions,
+): Promise<VendorListResponse> {
   const queryParams = new URLSearchParams();
 
   if (params?.page !== undefined) {
@@ -32,6 +39,12 @@ export function fetchVendors(params?: VendorListQuery): Promise<VendorListRespon
   if (params?.q) {
     queryParams.set('q', params.q);
   }
+  if (params?.tradeId) {
+    queryParams.set('tradeId', params.tradeId);
+  }
+  if (params?.tradeIds) {
+    queryParams.set('tradeIds', params.tradeIds);
+  }
   if (params?.sortBy) {
     queryParams.set('sortBy', params.sortBy);
   }
@@ -42,7 +55,19 @@ export function fetchVendors(params?: VendorListQuery): Promise<VendorListRespon
   const queryString = queryParams.toString();
   const path = queryString ? `/vendors?${queryString}` : '/vendors';
 
-  return get<VendorListResponse>(path);
+  return get<VendorListResponse>(path, options);
+}
+
+/** Page size of a company picker's server search (the API allows at most 100). */
+export const COMPANY_PICKER_PAGE_SIZE = 50;
+
+/** Server search for a company SearchPicker; '' lists the first page by name. */
+export function searchCompanies(query: string, signal?: AbortSignal): Promise<VendorListItem[]> {
+  const q = query.trim();
+  return fetchVendors(
+    { ...(q ? { q } : {}), pageSize: COMPANY_PICKER_PAGE_SIZE },
+    signal ? { signal } : undefined,
+  ).then((r) => r.vendors);
 }
 
 /**

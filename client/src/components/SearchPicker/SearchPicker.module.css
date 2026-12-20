@@ -6,13 +6,14 @@
 .input {
   width: 100%;
   padding: var(--spacing-2-5);
-  border: 1px solid var(--color-border-strong);
+  border: 1px solid var(--color-border-control);
   border-radius: var(--radius-md);
   font-size: var(--font-size-sm);
   font-family: inherit;
   background: var(--color-bg-primary);
   transition: var(--transition-input);
   box-sizing: border-box;
+  min-height: var(--touch-target-min);
 }
 
 .input:focus {
@@ -35,11 +36,10 @@
   align-items: center;
   gap: var(--spacing-2);
   padding: var(--spacing-2) var(--spacing-2-5);
-  border: 1px solid var(--color-border-strong);
-  border-left: 3px solid transparent;
+  border: 1px solid var(--color-border-control);
   border-radius: var(--radius-md);
   background: var(--color-bg-primary);
-  min-height: 2.5rem;
+  min-height: var(--touch-target-min);
 }
 
 .selectedTitle {
@@ -52,6 +52,7 @@
 }
 
 .clearButton {
+  position: relative;
   flex-shrink: 0;
   background: transparent;
   border: none;
@@ -62,6 +63,22 @@
   padding: var(--spacing-0-5) var(--spacing-1-5);
   border-radius: var(--radius-sm);
   transition: var(--transition-normal);
+}
+
+/* Visible size stays; the hit area grows to the touch target. */
+.clearButton::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: var(--touch-target-min);
+  height: var(--touch-target-min);
+  transform: translate(-50%, -50%);
+}
+
+.clearButton:focus-visible {
+  outline: none;
+  box-shadow: var(--shadow-focus);
 }
 
 .clearButton:hover:not(:disabled) {
@@ -109,6 +126,7 @@
   align-items: center;
   gap: var(--spacing-2);
   width: 100%;
+  min-height: var(--touch-target-min);
   padding: var(--spacing-2-5) var(--spacing-3);
   background: none;
   border: none;
@@ -116,6 +134,12 @@
   text-align: left;
   font-family: inherit;
   transition: var(--transition-normal);
+}
+
+/* Title plus secondary line: tighter vertical padding keeps the row at most 56px tall. */
+.resultOptionTwoLine {
+  padding-top: var(--spacing-1-5);
+  padding-bottom: var(--spacing-1-5);
 }
 
 .resultOption:hover {
@@ -129,6 +153,7 @@
 
 .resultTitle {
   flex: 1;
+  min-width: 0;
   font-size: var(--font-size-sm);
   color: var(--color-text-secondary);
   overflow: hidden;
@@ -152,6 +177,17 @@
   white-space: nowrap;
 }
 
+.resultTrailing {
+  flex-shrink: 0;
+  max-width: 50%;
+  margin-left: auto;
+  font-size: var(--font-size-sm);
+  color: var(--color-text-secondary);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
+}
+
 .stateMessage {
   padding: var(--spacing-4);
   text-align: center;
@@ -164,6 +200,21 @@
   text-align: center;
   font-size: var(--font-size-sm);
   color: var(--color-danger);
+}
+
+/* Group heading inside the results (not an option, not focusable) */
+.groupHeading {
+  padding: var(--spacing-2) var(--spacing-3) var(--spacing-1);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-text-muted);
+}
+
+/* Muted kind text after the selected title (Who: Company / Household member) */
+.selectedSuffix {
+  flex-shrink: 0;
+  font-size: var(--font-size-xs);
+  color: var(--color-text-muted);
 }
 
 /* Special options (e.g. "This item") */
@@ -206,7 +257,7 @@
 .createOption {
   position: sticky;
   bottom: 0;
-  min-height: 44px;
+  min-height: var(--touch-target-min);
   background: var(--color-bg-secondary);
   border-top: 1px solid var(--color-border);
 }
@@ -226,7 +277,11 @@
 }
 
 .createOptionLabel {
-  color: var(--color-text-primary);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--color-primary);
   font-weight: var(--font-weight-medium);
 }
 

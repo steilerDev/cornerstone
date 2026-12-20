@@ -56,25 +56,25 @@ import type {
 } from '@cornerstone/shared';
 import type { Formatters } from '../formatters.js';
 import { formatCurrency, formatDate } from '../formatters.js';
-import { buildReportContent, applyOverrides } from '../reportContent/index.js';
+import { buildReportContent, applyOverrides } from '@cornerstone/shared/reportPdf';
 import type {
   ReportContentOverrides,
   ReportContent,
   ReportContentRow,
   ReportSkipReason,
-} from '../reportContent/index.js';
+} from '@cornerstone/shared/reportPdf';
 import enBudget from '../../i18n/en/budget.json';
 import deBudget from '../../i18n/de/budget.json';
 import { loadPdfLibs } from './loader.js';
-import { PDF_STYLES, PDF_DEFAULT_STYLE } from './merge.js';
-import { buildPageHeader, buildPageFooter } from './shared.js';
+import { PDF_STYLES, PDF_DEFAULT_STYLE } from '@cornerstone/shared/reportPdf';
+import { buildPageHeader, buildPageFooter } from '@cornerstone/shared/reportPdf';
 import {
   PAGE_MARGIN_X,
   PAGE_TOP_MARGIN,
   PAGE_MARGIN_BOTTOM,
   tableOffsetsTotal,
   printableWidth,
-} from './pageGeometry.js';
+} from '@cornerstone/shared/reportPdf';
 import {
   USAGE_WIDTH_7COL,
   USAGE_WIDTH_6COL,
@@ -83,8 +83,8 @@ import {
   USAGE_SAFE_TOKEN_CHARS_7COL,
   USAGE_SAFE_TOKEN_CHARS_6COL,
   MIN_CONTINUATION_ROW_FLOOR_CHARS,
-} from './overviewPdf.js';
-import type { UsageCellSegment } from './overviewPdf.js';
+} from '@cornerstone/shared/reportPdf';
+import type { UsageCellSegment } from '@cornerstone/shared/reportPdf';
 
 // ─── Real i18next instance (NOT the app singleton — no localStorage/navigator dependency) ─────
 
@@ -557,6 +557,7 @@ async function makeMixedReport(): Promise<{
 const household: HouseholdSettings = {
   householdName: 'The Smiths',
   householdAddress: '123 Main St',
+  entriesLanguage: 'en',
 };
 
 describe('report PDF pipeline — real, unmocked end-to-end render', () => {
@@ -701,7 +702,7 @@ describe('report PDF pipeline — real, unmocked end-to-end render', () => {
     });
 
     it("excluding a previously-included invoice removes it from buildOverviewContent's rendered table body", async () => {
-      const { buildOverviewContent } = await import('./overviewPdf.js');
+      const { buildOverviewContent } = await import('@cornerstone/shared/reportPdf');
       const { report, includedIds } = await makeMixedReport();
       const formatters = formattersFor('en-US');
       const withoutNormal = new Set([...includedIds].filter((id) => id !== 'inv-normal'));
@@ -750,7 +751,7 @@ describe('report PDF pipeline — real, unmocked end-to-end render', () => {
     it.each([['de', 'de-DE', () => tDe] as const, ['en', 'en-US', () => tEn] as const])(
       'holds for the 6-column claim/proof-of-funds table in the %s locale',
       async (_label, localeStr, getT) => {
-        const { buildOverviewContent } = await import('./overviewPdf.js');
+        const { buildOverviewContent } = await import('@cornerstone/shared/reportPdf');
         const { report, includedIds } = await makeMixedReport();
         const formatters = formattersFor(localeStr as 'en-US' | 'de-DE');
         const t = getT();
@@ -771,7 +772,7 @@ describe('report PDF pipeline — real, unmocked end-to-end render', () => {
     it.each([['de', 'de-DE', () => tDe] as const, ['en', 'en-US', () => tEn] as const])(
       'holds for the 7-column budget-overview table (status column included) in the %s locale',
       async (_label, localeStr, getT) => {
-        const { buildOverviewContent } = await import('./overviewPdf.js');
+        const { buildOverviewContent } = await import('@cornerstone/shared/reportPdf');
         const { report, includedIds } = await makeMixedReport();
         const formatters = formattersFor(localeStr as 'en-US' | 'de-DE');
         const t = getT();
@@ -928,7 +929,7 @@ describe('report PDF pipeline — real, unmocked end-to-end render', () => {
       '[Scenario 23] generates a real, non-empty PDF for the %s locale from the Usage/attachment/deposit fixture, with no raw i18n keys leaked anywhere in the content tree',
       async (_label, localeStr, getT) => {
         const { generateReportPdf } = await import('./merge.js');
-        const { buildOverviewContent } = await import('./overviewPdf.js');
+        const { buildOverviewContent } = await import('@cornerstone/shared/reportPdf');
         const report = makeUsageFeatureReport();
         const includedIds = new Set(report.invoices.map((inv) => inv.invoiceId));
         const formatters = formattersFor(localeStr as 'en-US' | 'de-DE');
@@ -952,7 +953,7 @@ describe('report PDF pipeline — real, unmocked end-to-end render', () => {
     );
 
     it('[Scenario 4/5 real-render cross-check] renders comma-joined distinct linked-item names for the Usage column', async () => {
-      const { buildOverviewContent } = await import('./overviewPdf.js');
+      const { buildOverviewContent } = await import('@cornerstone/shared/reportPdf');
       const report = makeUsageFeatureReport();
       const includedIds = new Set(report.invoices.map((inv) => inv.invoiceId));
       const content = buildReportContent(
@@ -977,7 +978,7 @@ describe('report PDF pipeline — real, unmocked end-to-end render', () => {
     });
 
     it('[Scenario 25] plural selection: real i18next chooses attachmentsNote_one for 1 doc and attachmentsNote_other for 2+, in both locales', async () => {
-      const { buildOverviewContent } = await import('./overviewPdf.js');
+      const { buildOverviewContent } = await import('@cornerstone/shared/reportPdf');
       const report = makeUsageFeatureReport();
       const includedIds = new Set(report.invoices.map((inv) => inv.invoiceId));
 
@@ -985,7 +986,7 @@ describe('report PDF pipeline — real, unmocked end-to-end render', () => {
         [
           tEn,
           formattersFor('en-US'),
-          { single: '1 attachment: Invoice', multi: '2 attachments: Quotation, Invoice' },
+          { single: '1 attachment: Invoice', multi: '2 attachments: Offer, Invoice' },
         ],
         [
           tDe,
@@ -1022,7 +1023,7 @@ describe('report PDF pipeline — real, unmocked end-to-end render', () => {
     // now emits `footnotes: []` and the two cases render as inline grey labels appended to the same
     // allocated cell, from the real i18next `splitInlineLabel`/`depositReducedInlineLabel` keys.
     it('#1959: renders the real inline Deposit / split / deposit-reduced labels in the allocated cell — and emits NO † or ‡ footnote anywhere — in both locales', async () => {
-      const { buildOverviewContent } = await import('./overviewPdf.js');
+      const { buildOverviewContent } = await import('@cornerstone/shared/reportPdf');
       const report = makeUsageFeatureReport();
       const includedIds = new Set(report.invoices.map((inv) => inv.invoiceId));
 
@@ -1031,7 +1032,7 @@ describe('report PDF pipeline — real, unmocked end-to-end render', () => {
           tEn,
           formattersFor('en-US'),
           {
-            depositLabel: ' (Deposit)',
+            depositLabel: ' (Progress\u2011payment)',
             // NON-BREAKING SPACE, written as an escape ON PURPOSE. `depositReducedInlineLabel` is
             // the only inline label in either locale with an internal space, and at 8pt in the
             // narrow allocated-amount column it wrapped at that space — putting the opening and
@@ -1046,12 +1047,13 @@ describe('report PDF pipeline — real, unmocked end-to-end render', () => {
             // difference reviewable. See also the locale-level invariant in
             // client/src/i18n/i18n.parity.test.ts, which fails if any inline label regains a
             // breaking space.
-            depositReducedLabel: ' (less\u00A0deposit)',
+            depositReducedLabel: ' (less\u00A0part\u2011payment)',
             splitLabel: ' (partial)',
             // The footnote WORDINGS that must no longer appear anywhere in the tree.
             goneFootnotes: ['This is a deposit'],
-            depositFootnoteText: 'This position reflects deposits claimed separately.',
-            splitFootnoteText: 'Amount shown reflects only the portion allocated to this source.',
+            depositFootnoteText: 'This position reflects progress payments submitted separately.',
+            splitFootnoteText:
+              'Amount shown reflects only the portion allocated to this funding source.',
           },
         ],
         [
@@ -1067,7 +1069,7 @@ describe('report PDF pipeline — real, unmocked end-to-end render', () => {
             depositFootnoteText:
               'Diese Position berücksichtigt separat eingereichte Abschlagszahlungen.',
             splitFootnoteText:
-              'Der angezeigte Betrag umfasst nur den dieser Quelle zugeordneten Anteil.',
+              'Der angezeigte Betrag umfasst nur den dieser Finanzierungsquelle zugeordneten Anteil.',
           },
         ],
       ] as const) {
@@ -1141,7 +1143,7 @@ describe('report PDF pipeline — real, unmocked end-to-end render', () => {
     });
 
     it('#1959: a split invoice renders the inline split label in its allocated cell instead of a † marker (both locales)', async () => {
-      const { buildOverviewContent } = await import('./overviewPdf.js');
+      const { buildOverviewContent } = await import('@cornerstone/shared/reportPdf');
       const { report, includedIds } = await makeMixedReport();
 
       for (const [t, formatters, splitLabel] of [
@@ -1194,7 +1196,7 @@ describe('report PDF pipeline — real, unmocked end-to-end render', () => {
     it.each([['en', 'en-US', () => tEn] as const, ['de', 'de-DE', () => tDe] as const])(
       'a row-level usageText override reaches the real rendered overview table, replacing the baseline usage text (%s locale)',
       async (_label, localeStr, getT) => {
-        const { buildOverviewContent } = await import('./overviewPdf.js');
+        const { buildOverviewContent } = await import('@cornerstone/shared/reportPdf');
         const { report: baseReport, includedIds } = await makeMixedReport();
         const formatters = formattersFor(localeStr as 'en-US' | 'de-DE');
         const t = getT();
@@ -1257,7 +1259,7 @@ describe('report PDF pipeline — real, unmocked end-to-end render', () => {
     );
 
     it('a cover-letter body override reaches the real rendered cover-letter content, replacing the baseline body', async () => {
-      const { buildCoverLetterContent } = await import('./coverLetterPdf.js');
+      const { buildCoverLetterContent } = await import('@cornerstone/shared/reportPdf');
       const { report, includedIds } = await makeMixedReport();
       const formatters = formattersFor('en-US');
       const baseline = buildReportContent(report, includedIds, 'claim', tEn, formatters, {
@@ -1279,7 +1281,7 @@ describe('report PDF pipeline — real, unmocked end-to-end render', () => {
     });
 
     it('overriding coverLetter.sender changes the rendered signature too (recomputed by applyOverrides)', async () => {
-      const { buildCoverLetterContent } = await import('./coverLetterPdf.js');
+      const { buildCoverLetterContent } = await import('@cornerstone/shared/reportPdf');
       const { report, includedIds } = await makeMixedReport();
       const formatters = formattersFor('en-US');
       const baseline = buildReportContent(report, includedIds, 'claim', tEn, formatters, {
@@ -1323,7 +1325,7 @@ describe('report PDF pipeline — real, unmocked end-to-end render', () => {
     ])(
       'AC 2.6: an explicit signature override reaches the real rendered content even when the same overrides map also overrides sender (%s)',
       async (_label, overrides) => {
-        const { buildCoverLetterContent } = await import('./coverLetterPdf.js');
+        const { buildCoverLetterContent } = await import('@cornerstone/shared/reportPdf');
         const { report, includedIds } = await makeMixedReport();
         const formatters = formattersFor('en-US');
         const baseline = buildReportContent(report, includedIds, 'claim', tEn, formatters, {
@@ -1359,7 +1361,7 @@ describe('report PDF pipeline — real, unmocked end-to-end render', () => {
     // inline runs (the #1929 wordBreak technique used elsewhere in reportPdf/), which would
     // silently destroy \n handling if ever applied here.
     it('#1959 (supersedes AC 1.2/7.2 single-block shape): a body with a blank line becomes TWO separate paragraph blocks, in order, each keeping its own internal single-newline breaks', async () => {
-      const { buildCoverLetterContent } = await import('./coverLetterPdf.js');
+      const { buildCoverLetterContent } = await import('@cornerstone/shared/reportPdf');
       const { report, includedIds } = await makeMixedReport();
       const formatters = formattersFor('en-US');
       const baseline = buildReportContent(report, includedIds, 'claim', tEn, formatters, {
@@ -1423,7 +1425,7 @@ describe('report PDF pipeline — real, unmocked end-to-end render', () => {
     });
 
     it('#1959: a single-paragraph body (no blank line) still renders as exactly ONE block with the 32pt trailing margin', async () => {
-      const { buildCoverLetterContent } = await import('./coverLetterPdf.js');
+      const { buildCoverLetterContent } = await import('@cornerstone/shared/reportPdf');
       const { report, includedIds } = await makeMixedReport();
       const formatters = formattersFor('en-US');
       const baseline = buildReportContent(report, includedIds, 'claim', tEn, formatters, {
@@ -1454,7 +1456,7 @@ describe('report PDF pipeline — real, unmocked end-to-end render', () => {
 
     // ─── #1932 AC 1.3: markup-looking characters reach the real render literally, unparsed ─────
     it('AC 1.3: a body containing markdown/HTML-looking characters renders through the real pdfmake pipeline with those characters literal and unchanged', async () => {
-      const { buildCoverLetterContent } = await import('./coverLetterPdf.js');
+      const { buildCoverLetterContent } = await import('@cornerstone/shared/reportPdf');
       const { report, includedIds } = await makeMixedReport();
       const formatters = formattersFor('en-US');
       const baseline = buildReportContent(report, includedIds, 'claim', tEn, formatters, {
@@ -1490,7 +1492,7 @@ describe('report PDF pipeline — real, unmocked end-to-end render', () => {
     });
 
     it("an un-overridden field never picks up another field's override text (isolation, real render)", async () => {
-      const { buildOverviewContent } = await import('./overviewPdf.js');
+      const { buildOverviewContent } = await import('@cornerstone/shared/reportPdf');
       const { report, includedIds } = await makeMixedReport();
       const formatters = formattersFor('en-US');
       const baseline = buildReportContent(report, includedIds, 'claim', tEn, formatters, {
@@ -1610,7 +1612,7 @@ describe('report PDF pipeline — real, unmocked end-to-end render', () => {
 
     it('renders a real, valid, 3+ page PDF with long overridden usage descriptions, with no data loss and no pdfmake crash', async () => {
       const { generateReportPdf } = await import('./merge.js');
-      const { buildOverviewContent } = await import('./overviewPdf.js');
+      const { buildOverviewContent } = await import('@cornerstone/shared/reportPdf');
       const { report, includedIds, effective, longUsageText, overriddenIds } =
         buildLongUsageFixture();
 
@@ -1663,7 +1665,7 @@ describe('report PDF pipeline — real, unmocked end-to-end render', () => {
     });
 
     it('[scenario 18, regression #1929 round 2 / CRITICAL 1 for real] every overridden rows cells land on the SAME rendered page — reusing the exact fixture the ux-designer used to reproduce round 1s "orphaned cell" defect', async () => {
-      const { buildOverviewContent } = await import('./overviewPdf.js');
+      const { buildOverviewContent } = await import('@cornerstone/shared/reportPdf');
       const { effective, overriddenIds } = buildLongUsageFixture();
 
       // A FRESH buildOverviewContent() call, so this test holds its own live reference to render
@@ -1786,7 +1788,7 @@ describe('report PDF pipeline — real, unmocked end-to-end render', () => {
       localeStr: 'en-US' | 'de-DE',
       t: TFunction,
     ): Promise<{ table: RenderedTable; effective: ReturnType<typeof buildReportContent> }> {
-      const { buildOverviewContent } = await import('./overviewPdf.js');
+      const { buildOverviewContent } = await import('@cornerstone/shared/reportPdf');
       const report = makeWorstCaseReport();
       const includedIds = new Set(report.invoices.map((inv) => inv.invoiceId));
       const formatters = formattersFor(localeStr);
@@ -1897,7 +1899,7 @@ describe('report PDF pipeline — real, unmocked end-to-end render', () => {
       t: TFunction,
       usageOverrideText: string,
     ): Promise<{ table: RenderedTable; effective: ReturnType<typeof buildReportContent> }> {
-      const { buildOverviewContent } = await import('./overviewPdf.js');
+      const { buildOverviewContent } = await import('@cornerstone/shared/reportPdf');
       const report = makeWorstCaseReport();
       const includedIds = new Set(report.invoices.map((inv) => inv.invoiceId));
       const formatters = formattersFor(localeStr);
@@ -2010,7 +2012,7 @@ describe('report PDF pipeline — real, unmocked end-to-end render', () => {
     async function renderGermanHeaderRow(
       useCase: 'budget-overview' | 'claim',
     ): Promise<{ headerRow: unknown[] }> {
-      const { buildOverviewContent } = await import('./overviewPdf.js');
+      const { buildOverviewContent } = await import('@cornerstone/shared/reportPdf');
       const { report, includedIds } = await makeMixedReport();
       const formatters = formattersFor('de-DE');
       const content = buildReportContent(report, includedIds, useCase, tDe, formatters, {
@@ -2079,7 +2081,7 @@ describe('report PDF pipeline — real, unmocked end-to-end render', () => {
 
   describe('HEADER_ROW_HEIGHT_MAX: measuring the exported estimate against a real render (regression #1929 round 3)', () => {
     it('measures the actual rendered height of the table header row (repeating headerRows:1 band) and reports it against the exported HEADER_ROW_HEIGHT_MAX estimate', async () => {
-      const { buildOverviewContent } = await import('./overviewPdf.js');
+      const { buildOverviewContent } = await import('@cornerstone/shared/reportPdf');
       // Worst-case: German locale (longest header labels), budget-overview shape (narrowest
       // Vendor-adjacent columns, matching HEADER_ROW_HEIGHT_MAX's own derivation basis).
       const { report, includedIds } = await makeMixedReport();
@@ -2193,7 +2195,7 @@ describe('report PDF pipeline — real, unmocked end-to-end render', () => {
     async function renderWithUsageOverride(
       usageText: string,
     ): Promise<{ table: RenderedTable; effective: ReturnType<typeof buildReportContent> }> {
-      const { buildOverviewContent } = await import('./overviewPdf.js');
+      const { buildOverviewContent } = await import('@cornerstone/shared/reportPdf');
       const report = makeTwoInvoiceReport();
       const includedIds = new Set(report.invoices.map((inv) => inv.invoiceId));
       const formatters = formattersFor('en-US');
@@ -2271,7 +2273,7 @@ describe('report PDF pipeline — real, unmocked end-to-end render', () => {
     it(`[scenario 19c] a single Usage override of MAX_SAFE_USAGE_CHUNK_CHARS * 4 (${MAX_SAFE_USAGE_CHUNK_CHARS * 4}) characters renders as MULTIPLE rows, does not throw, produces a PDF pdf-lib can load, and the full original string is recoverable by concatenating that invoices Usage cells in table order (I1 holds even when the row spans pages)`, async () => {
       const usageText = proseOfLength(MAX_SAFE_USAGE_CHUNK_CHARS * 4);
       const { generateReportPdf } = await import('./merge.js');
-      const { buildOverviewContent } = await import('./overviewPdf.js');
+      const { buildOverviewContent } = await import('@cornerstone/shared/reportPdf');
       const report = makeTwoInvoiceReport();
       const includedIds = new Set(report.invoices.map((inv) => inv.invoiceId));
       const formatters = formattersFor('en-US');
@@ -2474,7 +2476,7 @@ describe('report PDF pipeline — real, unmocked end-to-end render', () => {
       pageCount: number;
     }> {
       const { buildOverviewContent, packUsageCellRowsWithMinimum } =
-        await import('./overviewPdf.js');
+        await import('@cornerstone/shared/reportPdf');
       const content = makeCellScopeContent(rowOverrides);
       const row = content.rows[0]!;
       const pdfContent = buildOverviewContent(content, new Map());
@@ -2924,7 +2926,7 @@ describe('production i18n singleton — getFixedT resolves a language independen
     // language — a fixed TFunction is a read, not a global language switch.
     expect(i18n.language).toBe('en');
     const fixedEn = i18n.getFixedT('en', 'budget');
-    expect(fixedEn('sourceReports.table.vendor')).toBe('Vendor');
+    expect(fixedEn('sourceReports.table.vendor')).toBe('Company');
   });
 
   // Story #1923 follow-up: the Deposit badge label moved into the shared content model
@@ -3010,12 +3012,12 @@ describe('production i18n singleton — getFixedT resolves a language independen
         household: null,
       },
     );
-    expect(contentEn.labels.deposit).toBe('Deposit');
+    expect(contentEn.labels.deposit).toBe('Progress\u2011payment');
 
     // Pipeline pin: the rendered PDF's inline deposit run for the constituted-deposit row carries
     // the same real German label sourced from content.labels.deposit — overviewPdf.ts never
     // re-derives it from its own `t` parameter.
-    const { buildOverviewContent } = await import('./overviewPdf.js');
+    const { buildOverviewContent } = await import('@cornerstone/shared/reportPdf');
     const pdfContent = buildOverviewContent(contentDe, new Map());
     const tableItem = pdfContent.find(
       (c) => typeof c === 'object' && c !== null && 'table' in c,
@@ -3075,10 +3077,10 @@ describe('#1937 AC7: DE header labels fit their narrow fixed-width columns (colu
 
   it('EN vendor and invoiceAmount labels are unchanged from their baseline values', () => {
     // EN labels are stable reference points: "Vendor" (6 chars, fits the 45pt column);
-    // "Invoice Amount" (14 chars) has an internal space so pdfmake wraps at the word boundary —
+    // "Invoice amount" (14 chars) has an internal space so pdfmake wraps at the word boundary —
     // it never needs break-all and is not subject to the single-token width constraint.
-    expect(tEn('sourceReports.table.vendor')).toBe('Vendor');
-    expect(tEn('sourceReports.table.invoiceAmount')).toBe('Invoice Amount');
+    expect(tEn('sourceReports.table.vendor')).toBe('Company');
+    expect(tEn('sourceReports.table.invoiceAmount')).toBe('Invoice amount');
   });
 });
 
@@ -3133,7 +3135,7 @@ describe('ADR-034 rule #1: horizontal-overflow via _minWidth <= _calcWidth (issu
   ])(
     '[#2003 usageText] %s/%s: usage cell _minWidth <= _calcWidth with 30-W usageText override',
     async (useCase, _label, localeStr, getT) => {
-      const { buildOverviewContent } = await import('./overviewPdf.js');
+      const { buildOverviewContent } = await import('@cornerstone/shared/reportPdf');
       const t = getT();
       const { report, includedIds } = await makeMixedReport();
       const baseline = buildReportContent(
@@ -3178,7 +3180,7 @@ describe('ADR-034 rule #1: horizontal-overflow via _minWidth <= _calcWidth (issu
   ])(
     '[#2003 areaText] %s/%s: usage cell _minWidth <= _calcWidth with 30-W areaName token',
     async (useCase, _label, localeStr, getT) => {
-      const { buildOverviewContent } = await import('./overviewPdf.js');
+      const { buildOverviewContent } = await import('@cornerstone/shared/reportPdf');
       const t = getT();
       const wideAreaInv = makeInvoice({
         invoiceId: 'inv-wide-area',
@@ -3329,7 +3331,7 @@ describe('#1940: continuation-row marker (AC5) and runt-avoidance (AC1/AC9), rea
     dataRows: unknown[][];
     tableItem: { table: RenderedTable };
   }> {
-    const { buildOverviewContent } = await import('./overviewPdf.js');
+    const { buildOverviewContent } = await import('@cornerstone/shared/reportPdf');
     const token = 'z'.repeat(MAX_SAFE_USAGE_CHUNK_CHARS * 2 + 1);
     const content = makeMarkerContent(token);
     const pdfContent = buildOverviewContent(content, new Map());
@@ -3475,7 +3477,7 @@ describe('legend sentence layout and occurrence count (#1980)', () => {
   it.each([['en', 'en-US', () => tEn] as const, ['de', 'de-DE', () => tDe] as const])(
     '[#1980 AC1] %s locale: both legend sentences in rendered content tree, page count >= 1',
     async (_label, localeStr, getT) => {
-      const { buildOverviewContent } = await import('./overviewPdf.js');
+      const { buildOverviewContent } = await import('@cornerstone/shared/reportPdf');
       const t = getT();
       const formatters = formattersFor(localeStr as 'en-US' | 'de-DE');
 
@@ -3554,7 +3556,7 @@ describe('legend sentence layout and occurrence count (#1980)', () => {
   );
 
   it('[#1980 AC2] two split invoices produce exactly ONE split-legend sentence in rendered PDF tree', async () => {
-    const { buildOverviewContent } = await import('./overviewPdf.js');
+    const { buildOverviewContent } = await import('@cornerstone/shared/reportPdf');
 
     // N = 2 split invoices: deduplication in buildReportContent must collapse them to one entry.
     const inv1 = makeInvoice({
@@ -3615,7 +3617,7 @@ describe('legend sentence layout and occurrence count (#1980)', () => {
   });
 
   it('[#1980 AC3] report with no split or deposit-reduced rows renders neither legend sentence', async () => {
-    const { buildOverviewContent } = await import('./overviewPdf.js');
+    const { buildOverviewContent } = await import('@cornerstone/shared/reportPdf');
 
     const normalInv = makeInvoice({
       invoiceId: 'inv-normal-ac3',
@@ -3687,7 +3689,7 @@ describe('#1911 AC 5.3: the AC 1.2 shape renders (less deposit)/depositReducedFo
   it.each([['en', 'en-US', () => tEn] as const, ['de', 'de-DE', () => tDe] as const])(
     '%s locale',
     async (_label, localeStr, getT) => {
-      const { buildOverviewContent } = await import('./overviewPdf.js');
+      const { buildOverviewContent } = await import('@cornerstone/shared/reportPdf');
       const t = getT();
       const formatters = formattersFor(localeStr as 'en-US' | 'de-DE');
 
@@ -3841,9 +3843,9 @@ describe('#1911 AC 4.5: maximal four-run allocated-amount row — real render, n
     positionsLength: number;
     pageCount: number;
   }> {
-    const { buildOverviewContent } = await import('./overviewPdf.js');
+    const { buildOverviewContent } = await import('@cornerstone/shared/reportPdf');
     const { reportColumnsForUseCase, REQUIRED_REPORT_COLUMN } =
-      await import('../reportContent/columns.js');
+      await import('@cornerstone/shared/reportPdf');
     const includedIds = new Set(report.invoices.map((inv) => inv.invoiceId));
     const content = buildReportContent(report, includedIds, useCase, t, formatters, {
       includeCoverLetter: false,
@@ -3963,6 +3965,82 @@ describe('#1911 AC 4.5: maximal four-run allocated-amount row — real render, n
     // No throw, at least one page, for the maximal shape.
     expect(maximal.pageCount).toBeGreaterThanOrEqual(1);
   });
+
+  // #2243 PO acceptance: the en inline labels ("Progress‑payment" with U+2011, "less part‑payment"
+  // with U+00A0 between the words) must fit the PINNED 75pt allocated-amount column. Read from
+  // pdfmake's own post-render `_minWidth` (the widest atom it could not break), per label alone.
+  describe('#2243 inline label widths in the 75pt allocated column (en)', () => {
+    async function measureAlone(
+      which: 'deposit' | 'reduced' | 'partial',
+      useCase: 'budget-overview' | 'claim',
+    ) {
+      const formatters = formattersFor('en-US');
+      const base = makeMaximalReport('both');
+      const inv = base.invoices[0]!;
+      const common = { lineKind: 'invoice' as const, allocatedAmount: 150 };
+      const invoice =
+        which === 'deposit'
+          ? { ...inv, ...common, splitKind: null }
+          : which === 'reduced'
+            ? {
+                ...inv,
+                ...common,
+                splitKind: 'deposits' as const,
+                depositsVisibleToSource: inv.depositsVisibleToSource.map((d) => ({
+                  ...d,
+                  budgetSourceId: 'other-src',
+                })),
+              }
+            : { ...inv, ...common, splitKind: 'lines' as const, depositsVisibleToSource: [] };
+      const report = { ...base, invoices: [invoice] };
+      const content = buildReportContent(
+        report,
+        new Set([inv.invoiceId]),
+        useCase,
+        tEn,
+        formatters,
+        {
+          includeCoverLetter: false,
+          household: null,
+        },
+      );
+      const row = content.rows[0]!;
+      return {
+        flags: { deposit: row.isDeposit, partial: row.isPartial, reduced: row.isDepositReduced },
+        ...(await renderAllocatedCell(report, useCase, tEn, formatters)),
+      };
+    }
+
+    it.each(['budget-overview', 'claim'] as const)(
+      'the "(Progress‑payment)" label alone fits the column and does not wrap mid-word (%s)',
+      async (useCase) => {
+        const m = await measureAlone('deposit', useCase);
+        expect(m.flags).toEqual({ deposit: true, partial: false, reduced: false });
+        // Measured 70.46pt of 75pt (4.54pt slack).
+        expect(m.minWidth).toBeLessThanOrEqual(m.calcWidth);
+      },
+    );
+
+    it.each(['budget-overview', 'claim'] as const)(
+      'the "(partial)" label alone fits the column (%s)',
+      async (useCase) => {
+        const m = await measureAlone('partial', useCase);
+        expect(m.flags).toEqual({ deposit: false, partial: true, reduced: false });
+        expect(m.minWidth).toBeLessThanOrEqual(m.calcWidth);
+      },
+    );
+
+    // The PO-ruled short form "less\u00a0part\u2011payment" is a single unbreakable atom, so it has to
+    // fit the pinned 75pt column by itself. Read from pdfmake's own post-render `_minWidth`.
+    it.each(['budget-overview', 'claim'] as const)(
+      'the "(less part‑payment)" label alone fits the column without wrapping (%s)',
+      async (useCase) => {
+        const m = await measureAlone('reduced', useCase);
+        expect(m.flags).toEqual({ deposit: false, partial: false, reduced: true });
+        expect(m.minWidth).toBeLessThanOrEqual(m.calcWidth);
+      },
+    );
+  });
 });
 
 // ─────────────────────────────────────────────────────────────────────────────────────────────
@@ -3981,7 +4059,7 @@ describe('#1973 AC2.7: single-column ({allocatedAmount} alone) real render', () 
     async (_label, useCase) => {
       const { generateReportPdf } = await import('./merge.js');
       const { reportColumnsForUseCase, REQUIRED_REPORT_COLUMN } =
-        await import('../reportContent/columns.js');
+        await import('@cornerstone/shared/reportPdf');
       const report = makeInvoice({ invoiceId: 'inv-solo', vendorName: 'Solo Vendor' });
       const fullReport: SourceReportResponse = {
         type: useCase === 'budget-overview' ? 'budget-overview' : 'claim',
@@ -4078,9 +4156,9 @@ describe('#2011: tier-3 summary block real render — measured from pdfmake post
     amountPositions: number;
     pageCount: number;
   }> {
-    const { buildOverviewContent } = await import('./overviewPdf.js');
+    const { buildOverviewContent } = await import('@cornerstone/shared/reportPdf');
     const { reportColumnsForUseCase, REQUIRED_REPORT_COLUMN } =
-      await import('../reportContent/columns.js');
+      await import('@cornerstone/shared/reportPdf');
     const report = makeBigTotalReport(useCase);
     const content = buildReportContent(
       report,
@@ -4190,7 +4268,7 @@ describe('#2159: cover-letter opening and German copy (real bundles, real pdfmak
     locale: 'en-US' | 'de-DE',
     overrides: ReportContentOverrides = {},
   ) {
-    const { buildCoverLetterContent } = await import('./coverLetterPdf.js');
+    const { buildCoverLetterContent } = await import('@cornerstone/shared/reportPdf');
     const { report, includedIds } = await makeMixedReport();
     const baseline = buildReportContent(
       report,
@@ -4221,25 +4299,25 @@ describe('#2159: cover-letter opening and German copy (real bundles, real pdfmak
     return positions[0]!;
   }
 
-  it('de claim letter: subject "Betreff: Abruf Kreditmittel", opening "Sehr geehrte Damen und Herren,", old subject gone', async () => {
+  it('de claim letter: subject "Betreff: Mittelabruf", opening "Sehr geehrte Damen und Herren,", old subject gone', async () => {
     const { baseline, strings } = await letterFor('claim', 'de-DE');
-    expect(baseline.coverLetter!.subject).toBe('Abruf Kreditmittel');
+    expect(baseline.coverLetter!.subject).toBe('Mittelabruf');
     expect(baseline.coverLetter!.opening).toBe('Sehr geehrte Damen und Herren,');
-    expect(strings).toContain('Betreff: Abruf Kreditmittel');
+    expect(strings).toContain('Betreff: Mittelabruf');
     expect(strings).toContain('Sehr geehrte Damen und Herren,');
     expect(strings.some((s) => s.includes('Einreichungsunterlagen'))).toBe(false);
   });
 
-  it('en claim letter: subject "Subject: Claim Documentation", opening "Dear Sir or Madam,"', async () => {
+  it('en claim letter: subject "Subject: Draw-down request", opening "Dear Sir or Madam,"', async () => {
     const { strings } = await letterFor('claim', 'en-US');
-    expect(strings).toContain('Subject: Claim Documentation');
+    expect(strings).toContain('Subject: Draw-down request');
     expect(strings).toContain('Dear Sir or Madam,');
   });
 
   it('de budget-overview and proof-of-funds letters: real subjects, real opening, lowercase-start default bodies', async () => {
     const overview = await letterFor('budget-overview', 'de-DE');
-    expect(overview.baseline.coverLetter!.subject).toBe('Budgetübersicht unseres Bauprojekts');
-    expect(overview.strings).toContain('Betreff: Budgetübersicht unseres Bauprojekts');
+    expect(overview.baseline.coverLetter!.subject).toBe('Kostenaufstellung unseres Bauprojekts');
+    expect(overview.strings).toContain('Betreff: Kostenaufstellung unseres Bauprojekts');
     expect(overview.strings).toContain('Sehr geehrte Damen und Herren,');
     expect(overview.baseline.coverLetter!.body.startsWith('anbei ')).toBe(true);
 
@@ -4265,7 +4343,7 @@ describe('#2159: cover-letter opening and German copy (real bundles, real pdfmak
 
     await renderCoverLetterPdfContent(pdfContent);
 
-    const subject = firstPosition(nodeWithText(pdfContent, 'Betreff: Abruf Kreditmittel'));
+    const subject = firstPosition(nodeWithText(pdfContent, 'Betreff: Mittelabruf'));
     const opening = firstPosition(nodeWithText(pdfContent, 'Sehr geehrte Damen und Herren,'));
     const firstBody = firstPosition(nodeWithText(pdfContent, paragraph(1)));
     const closing = firstPosition(nodeWithText(pdfContent, 'Mit freundlichen Grüßen'));

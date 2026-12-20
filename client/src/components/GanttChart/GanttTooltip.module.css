@@ -15,7 +15,13 @@
   font-size: var(--font-size-sm);
   pointer-events: none;
   /* Fade-in animation */
-  animation: tooltipFadeIn 0.1s ease forwards;
+  animation: tooltipFadeIn var(--transition-fast) forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tooltip {
+    animation: none;
+  }
 }
 
 @keyframes tooltipFadeIn {
@@ -37,6 +43,14 @@
   justify-content: space-between;
   gap: var(--spacing-2);
   margin-bottom: var(--spacing-2);
+}
+
+.headerChips {
+  display: inline-flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--spacing-1);
+  flex-shrink: 0;
 }
 
 .title {
@@ -84,6 +98,7 @@
 /* Late projected date value — shown in red */
 .detailValueLate {
   color: var(--color-red-200);
+  font-weight: var(--font-weight-medium);
 }
 
 /* Delay value — shown in red to indicate the item is behind schedule */
@@ -122,26 +137,6 @@
   font-weight: var(--font-weight-medium);
   white-space: nowrap;
   flex-shrink: 0;
-}
-
-.statusNotStarted {
-  background: var(--color-tooltip-status-not-started-bg);
-  color: var(--color-gray-200);
-}
-
-.statusInProgress {
-  background: var(--color-tooltip-status-in-progress-bg);
-  color: var(--color-blue-200);
-}
-
-.statusCompleted {
-  background: var(--color-tooltip-status-completed-bg);
-  color: var(--color-emerald-200);
-}
-
-.statusLate {
-  background: var(--color-tooltip-status-late-bg);
-  color: var(--color-red-200);
 }
 
 /* ---- Milestone linked items list ---- */
@@ -269,23 +264,18 @@
 }
 
 [data-theme='dark'] .detailValueLate {
-  color: var(--color-red-400);
+  color: var(--color-red-700);
 }
 
 [data-theme='dark'] .detailValueDelay {
-  color: var(--color-red-400);
-}
-
-.detailValueFloored {
-  color: var(--color-hi-status-scheduled-text);
-  font-weight: var(--font-weight-medium);
+  color: var(--color-red-700);
 }
 
 .viewItemButton {
   width: 100%;
   padding: var(--spacing-2);
   background: var(--color-primary);
-  color: white;
+  color: var(--color-primary-text);
   border: none;
   border-radius: var(--radius-sm);
   font-size: var(--font-size-sm);

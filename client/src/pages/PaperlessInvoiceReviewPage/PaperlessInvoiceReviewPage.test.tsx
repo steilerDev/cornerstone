@@ -3,8 +3,8 @@
  *
  * Integration tests for PaperlessInvoiceReviewPage (Story #1679).
  *
- * The component was reworked to mirror AutoItemizePage: full budget-line picker modal
- * with ParentPicker + inline BudgetLineForm, per-line category/source pickers,
+ * The component mirrors AutoItemizePage and uses the cost line grid:
+ * per-line category/source selects,
  * confidence indicator. Test patterns mirror AutoItemizePage.test.tsx.
  *
  * Covers:
@@ -14,14 +14,16 @@
  *   3. Confirm calls commitAutoItemizeCreate with correct payload (assign-existing /
  *      create-new line mapping) and navigates to /budget/invoices/:id on success.
  *   4. Cancel/abandon makes NO commit call.
- *   5. Include/exclude toggle and the assign button opening the picker.
+ *   5. Include/exclude toggle.
  *   6. Error states (preview failure, document fetch failure).
  *   7. Missing documentId guard.
  */
 
 import { render, screen, waitFor, fireEvent, act, within } from '@testing-library/react';
 import { jest, describe, it, expect, beforeEach, afterEach } from '@jest/globals';
+import { makeSearchCompanies } from '../../test/companySearchMock.js';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { RecordingRouter, createRouterLog } from '../../test/recordingRouter.js';
 import type * as PaperlessApiModule from '../../lib/paperlessApi.js';
 import type * as InvoiceAutoItemizeApiModule from '../../lib/invoiceAutoItemizeApi.js';
 import type * as VendorsApiModule from '../../lib/vendorsApi.js';
@@ -66,10 +68,12 @@ jest.unstable_mockModule('../../lib/invoiceAutoItemizeApi.js', () => ({
 // ─── Mock: vendorsApi ──────────────────────────────────────────────────────────
 
 const mockFetchVendors = jest.fn<typeof VendorsApiModule.fetchVendors>();
+const mockFetchVendor = jest.fn<typeof VendorsApiModule.fetchVendor>();
 
 jest.unstable_mockModule('../../lib/vendorsApi.js', () => ({
   fetchVendors: mockFetchVendors,
-  fetchVendor: jest.fn(),
+  searchCompanies: makeSearchCompanies(mockFetchVendors),
+  fetchVendor: mockFetchVendor,
   createVendor: jest.fn(),
   updateVendor: jest.fn(),
   deleteVendor: jest.fn(),
@@ -107,71 +111,6 @@ jest.unstable_mockModule('../../lib/householdItemBudgetsApi.js', () => ({
   createHouseholdItemBudget: mockCreateHouseholdItemBudget,
   updateHouseholdItemBudget: jest.fn(),
   deleteHouseholdItemBudget: jest.fn(),
-}));
-
-// ─── Mock: useBudgetLinePicker (to avoid cascading API mocks) ─────────────────
-// mockPickerStateOverride allows individual tests to inject picker state (e.g. isOpen=true)
-// without changing the global default. Reset to {} in beforeEach.
-// capturedOnLineCreated captures the onLineCreated callback so tests can invoke it
-// directly to simulate a budget line being created via the picker.
-
-let mockPickerStateOverride: Record<string, unknown> = {};
-
-const mockShowCreateBudgetLineForm = jest
-  .fn<(...args: unknown[]) => Promise<void>>()
-  .mockResolvedValue(undefined);
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-type OnLineCreatedFn = (...args: any[]) => void;
-let capturedOnLineCreated: OnLineCreatedFn | null = null;
-
-jest.unstable_mockModule('../../hooks/useBudgetLinePicker.js', () => ({
-  useBudgetLinePicker: ({ onLineCreated }: { onLineCreated: OnLineCreatedFn }) => {
-    capturedOnLineCreated = onLineCreated;
-    return {
-      pickerState: {
-        isOpen: false,
-        step: 1,
-        type: null,
-        itemId: null,
-        itemTitle: null,
-        isLoading: false,
-        error: null,
-        budgetLines: [],
-        budgetSources: null,
-        vendors: null,
-        categories: null,
-        showCreateForm: false,
-        createError: null,
-        ...mockPickerStateOverride,
-      },
-      openPicker: jest.fn(),
-      closePicker: jest.fn(),
-      handleSelectItem: jest.fn(),
-      showCreateBudgetLineForm: mockShowCreateBudgetLineForm,
-      handleCreateBudgetLine: jest.fn(),
-      setPickerState: jest.fn(),
-      initializeStaticData: jest.fn<() => Promise<void>>().mockResolvedValue(undefined),
-      createBudgetLineButtonRef: { current: null },
-    };
-  },
-}));
-
-// ─── Mock: BudgetLineForm ──────────────────────────────────────────────────────
-
-jest.unstable_mockModule('../../components/budget/BudgetLineForm.js', () => ({
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  BudgetLineForm: (props: any) => (
-    <div data-testid="budget-line-form">{props.form?.description ?? ''}</div>
-  ),
-}));
-
-// ─── Mock: ParentPicker ────────────────────────────────────────────────────────
-
-jest.unstable_mockModule('../../components/ParentPicker/ParentPicker.js', () => ({
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  ParentPicker: (props: any) => (
-    <div data-testid="parent-picker" data-selected-type={props.selectedType ?? ''} />
-  ),
 }));
 
 // ─── Mock: SuggestionBadge ────────────────────────────────────────────────────
@@ -275,12 +214,30 @@ beforeEach(async () => {
   ({ LocaleProvider } =
     (await import('../../contexts/LocaleContext.js')) as typeof LocaleContextModule);
 
+  // The cost line grid shows Undo toasts, so the page needs a ToastProvider.
+  const { ToastProvider } = await import('../../components/Toast/ToastContext.js');
+  const BaseLocaleProvider = LocaleProvider;
+  LocaleProvider = (({ children }: { children?: React.ReactNode }) =>
+    React.createElement(
+      BaseLocaleProvider,
+      null,
+      React.createElement(ToastProvider, null, children),
+    )) as typeof LocaleProvider;
+
   mockGetPaperlessDocument.mockReset();
   mockGetDocumentPreviewUrl.mockImplementation((id) => `/paperless/documents/${id}/preview`);
   mockPreviewAutoItemize.mockReset();
   mockCommitAutoItemizeCreate.mockReset();
   mockMergeLines.mockReset();
   mockFetchVendors.mockReset();
+  mockFetchVendor.mockReset();
+  // By default a company is found by id in whatever the vendor list mock serves.
+  mockFetchVendor.mockImplementation(async (id: string) => {
+    const res = await mockFetchVendors({});
+    const found = res.vendors.find((v) => v.id === id);
+    if (!found) throw new Error('not found');
+    return found as Awaited<ReturnType<typeof VendorsApiModule.fetchVendor>>;
+  });
   mockCreateWorkItemBudget.mockReset();
   mockCreateHouseholdItemBudget.mockReset();
   // Provide a safe default so the vendor-fetch effect (which runs regardless of documentId)
@@ -289,12 +246,6 @@ beforeEach(async () => {
     vendors: [],
     pagination: { page: 1, pageSize: 100, totalItems: 0, totalPages: 0 },
   });
-
-  // Reset picker mock overrides between tests
-  mockPickerStateOverride = {};
-  capturedOnLineCreated = null;
-  mockShowCreateBudgetLineForm.mockReset();
-  mockShowCreateBudgetLineForm.mockResolvedValue(undefined);
 });
 
 afterEach(() => {
@@ -388,12 +339,7 @@ function makeCommitResponse(): AutoItemizeCommitResponse {
 // ─── Render helper ─────────────────────────────────────────────────────────────
 // Wraps in LocaleProvider (matches AutoItemizePage.test.tsx pattern).
 
-function renderPage(
-  state: { documentId: number; documentTitle: string } = {
-    documentId: 42,
-    documentTitle: 'Test Invoice',
-  },
-) {
+function renderPage(documentId: number = 42) {
   return render(
     React.createElement(
       LocaleProvider,
@@ -401,12 +347,7 @@ function renderPage(
       React.createElement(
         MemoryRouter,
         {
-          initialEntries: [
-            {
-              pathname: '/budget/invoices/new/paperless',
-              state,
-            },
-          ],
+          initialEntries: [`/budget/invoices/new/paperless?documentId=${documentId}`],
         },
         React.createElement(
           Routes,
@@ -456,7 +397,7 @@ describe('PaperlessInvoiceReviewPage', () => {
       expect(screen.getAllByText(/Analyzing/i).length).toBeGreaterThan(0);
     });
 
-    it('previewAutoItemize is called on mount with the documentId from location state', async () => {
+    it('D-12: previewAutoItemize is called on mount with the documentId from the ?documentId= query', async () => {
       // Allow the document fetch to proceed so the preview call fires
       mockGetPaperlessDocument.mockResolvedValue(makePaperlessDoc());
       // Let vendors load
@@ -475,6 +416,7 @@ describe('PaperlessInvoiceReviewPage', () => {
         expect(mockPreviewAutoItemize).toHaveBeenCalledWith({ paperlessDocumentId: 42 });
       });
       expect(mockPreviewAutoItemize).toHaveBeenCalledTimes(1);
+      expect(mockGetPaperlessDocument).toHaveBeenCalledWith(42);
 
       // Clean up: resolve the pending preview to avoid act() warnings
       await act(async () => {
@@ -498,9 +440,9 @@ describe('PaperlessInvoiceReviewPage', () => {
         expect(screen.queryAllByText(/Analyzing/i).length).toBeGreaterThan(0);
       });
 
-      // The "Create Invoice & Itemize" button must not be visible yet
+      // The "Create invoice and split" button must not be visible yet
       expect(
-        screen.queryByRole('button', { name: 'Create Invoice & Itemize' }),
+        screen.queryByRole('button', { name: 'Create invoice and split' }),
       ).not.toBeInTheDocument();
     });
   });
@@ -508,7 +450,7 @@ describe('PaperlessInvoiceReviewPage', () => {
   // ─── 2. Ready state — vendor pre-fill + SuggestionBadge ─────────────────────
 
   describe('ready state — vendor pre-fill', () => {
-    it('shows cancel and "Create Invoice & Itemize" buttons when ready', async () => {
+    it('shows cancel and "Create invoice and split" buttons when ready', async () => {
       mockGetPaperlessDocument.mockResolvedValue(makePaperlessDoc());
       mockPreviewAutoItemize.mockResolvedValue(makePreviewResponse({ suggestedVendorId: null }));
       mockFetchVendors.mockResolvedValue(makeVendorsResponse([]));
@@ -531,7 +473,7 @@ describe('PaperlessInvoiceReviewPage', () => {
       );
 
       // The create button must be present (disabled when vendorId is empty)
-      const createBtn = await screen.findByRole('button', { name: 'Create Invoice & Itemize' });
+      const createBtn = await screen.findByRole('button', { name: 'Create invoice and split' });
       expect(createBtn).toBeInTheDocument();
     });
 
@@ -608,24 +550,6 @@ describe('PaperlessInvoiceReviewPage', () => {
       // Line descriptions are rendered as textarea values (aria-label: "Edit line item description")
       expect(await screen.findByDisplayValue('Tile work')).toBeInTheDocument();
     });
-
-    it('renders Assign… button for each unassigned line', async () => {
-      const previewLines = [
-        { description: 'Line A', totalAmount: 100, confidence: 0.9, budgetCategoryId: 'bc-a' },
-        { description: 'Line B', totalAmount: 200, confidence: 0.8, budgetCategoryId: 'bc-b' },
-      ];
-
-      mockGetPaperlessDocument.mockResolvedValue(makePaperlessDoc());
-      mockPreviewAutoItemize.mockResolvedValue(makePreviewResponse({ lines: previewLines }));
-      mockFetchVendors.mockResolvedValue(makeVendorsResponse([]));
-
-      renderPage();
-
-      await waitFor(() => {
-        const assignBtns = screen.queryAllByRole('button', { name: /Assign…/i });
-        expect(assignBtns.length).toBeGreaterThanOrEqual(1);
-      });
-    });
   });
 
   // ─── 3. Vendor required validation ──────────────────────────────────────────
@@ -646,7 +570,7 @@ describe('PaperlessInvoiceReviewPage', () => {
       });
 
       // Without a vendor the button must NOT be disabled (only disabled when saving)
-      const createBtn = await screen.findByRole('button', { name: 'Create Invoice & Itemize' });
+      const createBtn = await screen.findByRole('button', { name: 'Create invoice and split' });
 
       // The component disables the button via: disabled={pageStatus === 'saving'}
       // NOT via: disabled={!vendorId} — vendor validation is inside handleSave now
@@ -664,7 +588,7 @@ describe('PaperlessInvoiceReviewPage', () => {
         expect(screen.getByRole('button', { name: /cancel/i })).toBeInTheDocument();
       });
 
-      const createBtn = await screen.findByRole('button', { name: 'Create Invoice & Itemize' });
+      const createBtn = await screen.findByRole('button', { name: 'Create invoice and split' });
 
       // Button is NOT disabled without a vendor (only disabled when saving).
       // Vendor validation fires inside handleSave and renders an inline field error via
@@ -705,7 +629,7 @@ describe('PaperlessInvoiceReviewPage', () => {
         expect(screen.getByRole('button', { name: /cancel/i })).toBeInTheDocument();
       });
 
-      const createBtn = await screen.findByRole('button', { name: 'Create Invoice & Itemize' });
+      const createBtn = await screen.findByRole('button', { name: 'Create invoice and split' });
 
       expect(createBtn).not.toBeDisabled();
       await act(async () => {
@@ -751,7 +675,7 @@ describe('PaperlessInvoiceReviewPage', () => {
         expect(screen.getByRole('button', { name: /cancel/i })).toBeInTheDocument();
       });
 
-      const createBtn = await screen.findByRole('button', { name: 'Create Invoice & Itemize' });
+      const createBtn = await screen.findByRole('button', { name: 'Create invoice and split' });
 
       expect(createBtn).not.toBeDisabled();
       await act(async () => {
@@ -784,7 +708,7 @@ describe('PaperlessInvoiceReviewPage', () => {
         expect(screen.getByRole('button', { name: /cancel/i })).toBeInTheDocument();
       });
 
-      const createBtn = await screen.findByRole('button', { name: 'Create Invoice & Itemize' });
+      const createBtn = await screen.findByRole('button', { name: 'Create invoice and split' });
 
       expect(createBtn).not.toBeDisabled();
       await act(async () => {
@@ -931,152 +855,6 @@ describe('PaperlessInvoiceReviewPage', () => {
     });
   });
 
-  // ─── 7. Assign button — opens picker ────────────────────────────────────────
-
-  describe('assign button — opens picker modal', () => {
-    it('clicking the Assign… button does not crash and keeps the page mounted', async () => {
-      const previewLines = [
-        {
-          description: 'Tile work',
-          totalAmount: 300,
-          confidence: 0.9,
-          budgetCategoryId: 'bc-test',
-        },
-      ];
-
-      mockGetPaperlessDocument.mockResolvedValue(makePaperlessDoc());
-      mockPreviewAutoItemize.mockResolvedValue(makePreviewResponse({ lines: previewLines }));
-      mockFetchVendors.mockResolvedValue(makeVendorsResponse([]));
-
-      renderPage();
-
-      await waitFor(() => {
-        expect(screen.getByRole('button', { name: /Assign…/i })).toBeInTheDocument();
-      });
-
-      // Click the assign button — must not throw
-      fireEvent.click(screen.getByRole('button', { name: /Assign…/i }));
-
-      // Page stays mounted; cancel button still present
-      expect(screen.getByRole('button', { name: /cancel/i })).toBeInTheDocument();
-    });
-
-    it('renders no picker modal by default (isOpen=false)', async () => {
-      mockGetPaperlessDocument.mockResolvedValue(makePaperlessDoc());
-      mockPreviewAutoItemize.mockResolvedValue(makePreviewResponse({ suggestedVendorId: null }));
-      mockFetchVendors.mockResolvedValue(makeVendorsResponse([]));
-
-      renderPage();
-
-      await waitFor(() => {
-        expect(screen.getByRole('button', { name: /cancel/i })).toBeInTheDocument();
-      });
-
-      // Modal should not be present since isOpen=false
-      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-      expect(screen.queryByTestId('parent-picker')).not.toBeInTheDocument();
-    });
-
-    it('renders picker modal when mockPickerStateOverride sets isOpen=true step=1', async () => {
-      mockPickerStateOverride = {
-        isOpen: true,
-        step: 1,
-      };
-
-      mockGetPaperlessDocument.mockResolvedValue(makePaperlessDoc());
-      mockPreviewAutoItemize.mockResolvedValue(makePreviewResponse({ suggestedVendorId: null }));
-      mockFetchVendors.mockResolvedValue(makeVendorsResponse([]));
-
-      renderPage();
-
-      await waitFor(() => {
-        expect(screen.getByRole('button', { name: /cancel/i })).toBeInTheDocument();
-      });
-
-      // pickerState.isOpen=true from the mock opens the picker modal with the parent picker.
-      expect(screen.getByRole('dialog')).toBeInTheDocument();
-      expect(screen.getByTestId('parent-picker')).toBeInTheDocument();
-    });
-  });
-
-  // ─── 8. handleSelectBudgetLine — assigns a budget line to a row ──────────────
-
-  describe('handleSelectBudgetLine — assign existing budget line', () => {
-    it('renders the budget line list in picker step 2 when budgetLines are provided', async () => {
-      mockPickerStateOverride = {
-        isOpen: true,
-        step: 2,
-        itemTitle: 'Bathroom Renovation',
-        budgetLines: [
-          {
-            id: 'wib-1',
-            description: 'Tile budget',
-            plannedAmount: 500,
-            workItemId: 'wi-1',
-            budgetCategory: { id: 'bc-test', name: 'Tiles', translationKey: null },
-          },
-        ],
-        isLoading: false,
-        error: null,
-        showCreateForm: false,
-      };
-
-      mockGetPaperlessDocument.mockResolvedValue(makePaperlessDoc());
-      mockPreviewAutoItemize.mockResolvedValue(makePreviewResponse({ suggestedVendorId: null }));
-      mockFetchVendors.mockResolvedValue(makeVendorsResponse([]));
-
-      renderPage();
-
-      await waitFor(() => {
-        expect(screen.getByRole('button', { name: /cancel/i })).toBeInTheDocument();
-      });
-
-      // The picker modal renders the provided budget line
-      expect(screen.getByText('Tile budget')).toBeInTheDocument();
-    });
-  });
-
-  // ─── 9. handleCreateNewBudgetLine — creates a new budget line from extraction ─
-
-  describe('handleCreateNewBudgetLine — create new budget line from extraction', () => {
-    it('clicking Create Budget Line does not crash the page', async () => {
-      // Set picker to step 2 (showing the Create Budget Line button)
-      mockPickerStateOverride = {
-        isOpen: true,
-        step: 2,
-        itemTitle: 'Bathroom',
-        budgetLines: [],
-        isLoading: false,
-        error: null,
-        showCreateForm: false,
-        vendors: [{ id: 'v-builder', name: 'Builder Corp' }],
-        budgetSources: [{ id: 'src-1', name: 'Discretionary', isDiscretionary: true }],
-        categories: [],
-      };
-
-      mockGetPaperlessDocument.mockResolvedValue(makePaperlessDoc());
-      mockPreviewAutoItemize.mockResolvedValue(makePreviewResponse({ suggestedVendorId: null }));
-      mockFetchVendors.mockResolvedValue(makeVendorsResponse([]));
-
-      renderPage();
-
-      await waitFor(() => {
-        expect(screen.getByRole('button', { name: /cancel/i })).toBeInTheDocument();
-      });
-
-      // Set activeRowId by clicking Assign…, then click the picker's Create Budget Line button
-      await act(async () => {
-        fireEvent.click(screen.getByRole('button', { name: /Assign…/i }));
-      });
-      await act(async () => {
-        fireEvent.click(screen.getByRole('button', { name: /Create Budget Line/i }));
-      });
-
-      // No crash — the normal page (not the error screen) is still rendered
-      expect(screen.getByRole('button', { name: 'Create Invoice & Itemize' })).toBeInTheDocument();
-    });
-  });
-
   // ─── 10. Error states ────────────────────────────────────────────────────────
 
   describe('error state', () => {
@@ -1139,17 +917,15 @@ describe('PaperlessInvoiceReviewPage', () => {
 
   // ─── 11. Missing documentId guard ───────────────────────────────────────────
 
-  describe('missing documentId guard', () => {
-    it('renders an error / fallback when no documentId in location state', async () => {
-      render(
+  describe('D-12: missing documentId guard', () => {
+    function renderAt(entry: string | { pathname: string; state: unknown }) {
+      return render(
         React.createElement(
           LocaleProvider,
           null,
           React.createElement(
             MemoryRouter,
-            {
-              initialEntries: [{ pathname: '/budget/invoices/new/paperless', state: {} }],
-            },
+            { initialEntries: [entry as string] },
             React.createElement(
               Routes,
               null,
@@ -1157,76 +933,79 @@ describe('PaperlessInvoiceReviewPage', () => {
                 path: '/budget/invoices/new/paperless',
                 element: React.createElement(PaperlessInvoiceReviewPage),
               }),
+              React.createElement(Route, {
+                path: '/budget/invoices',
+                element: React.createElement('div', { 'data-testid': 'invoices-list-page' }),
+              }),
             ),
           ),
         ),
       );
+    }
 
-      await waitFor(() => {
-        // The guard renders a simple <div> with the error translation key
-        // or an error page — either way the body is non-empty
-        const body = document.body.textContent ?? '';
-        expect(body.length).toBeGreaterThan(0);
+    const MISSING_URLS = [
+      '/budget/invoices/new/paperless',
+      '/budget/invoices/new/paperless?documentId=abc',
+      '/budget/invoices/new/paperless?documentId=0',
+      '/budget/invoices/new/paperless?documentId=-3',
+      '/budget/invoices/new/paperless?documentId=1.5',
+      '/budget/invoices/new/paperless?documentId=',
+      '/budget/invoices/new/paperless?documentId=99999999999999999999',
+    ];
+
+    it.each(MISSING_URLS)(
+      'shows the "No document chosen" layout for %s and makes no API call',
+      async (url) => {
+        renderAt(url);
+
+        expect(
+          await screen.findByRole('heading', { level: 1, name: 'New invoice' }),
+        ).toBeInTheDocument();
+        expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+        expect(
+          screen.getByText(
+            'Go back to Invoices and choose a document to start a new invoice from it.',
+          ),
+        ).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Back to Invoices' })).toBeInTheDocument();
+        expect(screen.queryByRole('status')).not.toBeInTheDocument();
+        expect(
+          screen.queryByRole('button', { name: 'Create invoice and split' }),
+        ).not.toBeInTheDocument();
+        expect(mockGetPaperlessDocument).not.toHaveBeenCalled();
+        expect(mockPreviewAutoItemize).not.toHaveBeenCalled();
+      },
+    );
+
+    it('D-12: treats history state alone (no query) as a missing document', async () => {
+      renderAt({
+        pathname: '/budget/invoices/new/paperless',
+        state: { documentId: 42, documentTitle: 'Test Invoice' },
       });
 
-      // The loading spinner should NOT be present (no async fetch started)
-      // and no create invoice button should render
       expect(
-        screen.queryByRole('button', { name: 'Create Invoice & Itemize' }),
-      ).not.toBeInTheDocument();
+        await screen.findByRole('heading', { level: 1, name: 'New invoice' }),
+      ).toBeInTheDocument();
+      expect(screen.getByRole('alert')).toHaveTextContent(
+        'Go back to Invoices and choose a document to start a new invoice from it.',
+      );
+      expect(mockGetPaperlessDocument).not.toHaveBeenCalled();
+      expect(mockPreviewAutoItemize).not.toHaveBeenCalled();
     });
 
-    it('does not call previewAutoItemize when no documentId', async () => {
-      render(
-        React.createElement(
-          LocaleProvider,
-          null,
-          React.createElement(
-            MemoryRouter,
-            {
-              initialEntries: [{ pathname: '/budget/invoices/new/paperless', state: {} }],
-            },
-            React.createElement(
-              Routes,
-              null,
-              React.createElement(Route, {
-                path: '/budget/invoices/new/paperless',
-                element: React.createElement(PaperlessInvoiceReviewPage),
-              }),
-            ),
-          ),
-        ),
-      );
+    it('navigates to the invoices list when "Back to Invoices" is clicked', async () => {
+      renderAt('/budget/invoices/new/paperless');
 
-      // Allow effects to settle
-      await waitFor(() => {
-        expect(document.body.textContent?.length ?? 0).toBeGreaterThan(0);
-      });
+      fireEvent.click(await screen.findByRole('button', { name: 'Back to Invoices' }));
 
-      expect(mockPreviewAutoItemize).not.toHaveBeenCalled();
+      expect(await screen.findByTestId('invoices-list-page')).toBeInTheDocument();
     });
   });
 
   // ─── 12. onLineCreated callback — auto-created badge ───────────────────────
 
-  describe('onLineCreated callback — auto-created badge (Story #1613 regression)', () => {
-    it('capturedOnLineCreated is set when the component renders', async () => {
-      mockGetPaperlessDocument.mockResolvedValue(makePaperlessDoc());
-      mockPreviewAutoItemize.mockResolvedValue(makePreviewResponse({ suggestedVendorId: null }));
-      mockFetchVendors.mockResolvedValue(makeVendorsResponse([]));
-
-      renderPage();
-
-      await waitFor(() => {
-        expect(screen.getByRole('button', { name: /cancel/i })).toBeInTheDocument();
-      });
-
-      expect(typeof capturedOnLineCreated).toBe('function');
-    });
-  });
-
   // ─── 13. Silent failure fix — vendor field error (Story #1703/#1704) ────────
-  // QA Spec scenario 10: clicking "Create Invoice & Itemize" with no vendor renders
+  // QA Spec scenario 10: clicking "Create invoice and split" with no vendor renders
   // a visible FormError with variant="field" and does NOT navigate.
 
   describe('silent failure fix — vendor field error on save with no vendor', () => {
@@ -1251,7 +1030,7 @@ describe('PaperlessInvoiceReviewPage', () => {
       );
 
       // The Create Invoice button is not disabled when no vendor (only disabled when saving)
-      const createBtn = await screen.findByRole('button', { name: 'Create Invoice & Itemize' });
+      const createBtn = await screen.findByRole('button', { name: 'Create invoice and split' });
 
       // Click even if it looks disabled — vendor validation fires in handleSave
       await act(async () => {
@@ -1292,7 +1071,7 @@ describe('PaperlessInvoiceReviewPage', () => {
         { timeout: 5000 },
       );
 
-      const createBtn = await screen.findByRole('button', { name: 'Create Invoice & Itemize' });
+      const createBtn = await screen.findByRole('button', { name: 'Create invoice and split' });
 
       await act(async () => {
         fireEvent.click(createBtn);
@@ -1331,7 +1110,7 @@ describe('PaperlessInvoiceReviewPage', () => {
         { timeout: 5000 },
       );
 
-      const createBtn = await screen.findByRole('button', { name: 'Create Invoice & Itemize' });
+      const createBtn = await screen.findByRole('button', { name: 'Create invoice and split' });
 
       expect(createBtn).not.toBeDisabled();
       await act(async () => {
@@ -1345,7 +1124,7 @@ describe('PaperlessInvoiceReviewPage', () => {
       });
 
       // Still the normal page (inline banner), not the fatal error screen
-      expect(screen.getByRole('button', { name: 'Create Invoice & Itemize' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Create invoice and split' })).toBeInTheDocument();
       expect(screen.queryByRole('button', { name: /Back to Invoices/i })).not.toBeInTheDocument();
     });
 
@@ -1363,7 +1142,7 @@ describe('PaperlessInvoiceReviewPage', () => {
 
       renderPage();
 
-      const createBtn = await screen.findByRole('button', { name: 'Create Invoice & Itemize' });
+      const createBtn = await screen.findByRole('button', { name: 'Create invoice and split' });
       await waitFor(() => expect(createBtn).not.toBeDisabled());
       await act(async () => {
         fireEvent.click(createBtn);
@@ -1372,7 +1151,7 @@ describe('PaperlessInvoiceReviewPage', () => {
       await waitFor(() => {
         expect(screen.getByRole('alert')).toHaveTextContent('Translated error message');
       });
-      expect(screen.getByRole('button', { name: 'Create Invoice & Itemize' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Create invoice and split' })).toBeInTheDocument();
     });
   });
 
@@ -1403,12 +1182,12 @@ describe('PaperlessInvoiceReviewPage', () => {
       expect(iframe!.getAttribute('title')).toBe('Invoice PDF preview');
     });
 
-    it('iframe src contains the documentId from location state', async () => {
+    it('iframe src contains the documentId from the query string', async () => {
       mockGetPaperlessDocument.mockResolvedValue(makePaperlessDoc());
       mockPreviewAutoItemize.mockResolvedValue(makePreviewResponse({ suggestedVendorId: null }));
       mockFetchVendors.mockResolvedValue(makeVendorsResponse([]));
 
-      renderPage({ documentId: 42, documentTitle: 'Test Invoice' });
+      renderPage(42);
 
       await waitFor(
         () => {
@@ -1484,7 +1263,7 @@ describe('PaperlessInvoiceReviewPage', () => {
 
       // The Create Invoice button should be clickable (not disabled) even without a vendor.
       // disabled is only set when pageStatus === 'saving'.
-      const createBtn = await screen.findByRole('button', { name: 'Create Invoice & Itemize' });
+      const createBtn = await screen.findByRole('button', { name: 'Create invoice and split' });
 
       // Button must NOT have the disabled attribute
       expect(createBtn).not.toBeDisabled();
@@ -1492,116 +1271,6 @@ describe('PaperlessInvoiceReviewPage', () => {
   });
 
   // ─── Story #1797: merge line items — announceMessage live region ────────────
-
-  describe('merge line items — live-region announcements', () => {
-    it('renders a live region (role="status") that updates on merge start and success', async () => {
-      mockGetPaperlessDocument.mockResolvedValue(makePaperlessDoc());
-      mockFetchVendors.mockResolvedValue(
-        makeVendorsResponse([{ id: 'vendor-1', name: 'Builder Corp' }]),
-      );
-      mockPreviewAutoItemize.mockResolvedValue(
-        makePreviewResponse({
-          suggestedVendorId: 'vendor-1',
-          lines: [
-            {
-              description: 'Tile work',
-              totalAmount: 300,
-              confidence: 0.9,
-              budgetCategoryId: 'bc-test',
-              budgetSourceId: null,
-            },
-            {
-              description: 'Grout',
-              totalAmount: 100,
-              confidence: 0.85,
-              budgetCategoryId: 'bc-test',
-              budgetSourceId: null,
-            },
-          ],
-        }),
-      );
-
-      renderPage();
-
-      await waitFor(() => {
-        expect(screen.getByDisplayValue('Tile work')).toBeInTheDocument();
-      });
-
-      // A role="status" live region always exists on the page (even before any merge)
-      const region = document.querySelector('[role="status"]');
-      expect(region).not.toBeNull();
-
-      mockMergeLines.mockReturnValue(new Promise(() => {}));
-
-      const cardTile = screen.getByDisplayValue('Tile work').closest('li')!;
-      const cardGrout = screen.getByDisplayValue('Grout').closest('li')!;
-      fireEvent.click(within(cardTile).getAllByRole('checkbox')[0]!);
-      fireEvent.click(within(cardGrout).getAllByRole('checkbox')[0]!);
-
-      const mergeBtn = await screen.findByRole('button', { name: /Merge/i });
-      await act(async () => {
-        fireEvent.click(mergeBtn);
-      });
-
-      await waitFor(() => {
-        expect(document.querySelector('[role="status"]')?.textContent).toMatch(
-          /Merging 2 line items/i,
-        );
-      });
-    });
-
-    it('passes extractedNotes (metadataEdits.notes) as documentSummary to mergeLines', async () => {
-      mockGetPaperlessDocument.mockResolvedValue(makePaperlessDoc());
-      mockFetchVendors.mockResolvedValue(
-        makeVendorsResponse([{ id: 'vendor-1', name: 'Builder Corp' }]),
-      );
-      mockPreviewAutoItemize.mockResolvedValue(
-        makePreviewResponse({
-          suggestedVendorId: 'vendor-1',
-          extractedNotes: 'Bathroom renovation quote',
-          lines: [
-            {
-              description: 'Tile work',
-              totalAmount: 300,
-              confidence: 0.9,
-              budgetCategoryId: 'bc-test',
-              budgetSourceId: null,
-            },
-            {
-              description: 'Grout',
-              totalAmount: 100,
-              confidence: 0.85,
-              budgetCategoryId: 'bc-test',
-              budgetSourceId: null,
-            },
-          ],
-        }),
-      );
-      mockMergeLines.mockReturnValue(new Promise(() => {}));
-
-      renderPage();
-
-      await waitFor(() => {
-        expect(screen.getByDisplayValue('Tile work')).toBeInTheDocument();
-      });
-
-      const cardTile = screen.getByDisplayValue('Tile work').closest('li')!;
-      const cardGrout = screen.getByDisplayValue('Grout').closest('li')!;
-      fireEvent.click(within(cardTile).getAllByRole('checkbox')[0]!);
-      fireEvent.click(within(cardGrout).getAllByRole('checkbox')[0]!);
-
-      const mergeBtn = await screen.findByRole('button', { name: /Merge/i });
-      await act(async () => {
-        fireEvent.click(mergeBtn);
-      });
-
-      await waitFor(() => {
-        expect(mockMergeLines).toHaveBeenCalledTimes(1);
-      });
-      const callArg = mockMergeLines.mock.calls[0]![0] as { documentSummary?: string | null };
-      expect(callArg.documentSummary).toBe('Bathroom renovation quote');
-    });
-  });
 
   // ─── Bug #1833 — retry safety: no duplicate budget lines on commit retry ─────
   //
@@ -1615,260 +1284,162 @@ describe('PaperlessInvoiceReviewPage', () => {
   // The fix: MaterializeErr now carries `lines` and handleSave writes it back via
   // `setLines(prev => mergeMaterializedLines(prev, materialized.lines))` on both the
   // failure and success branches, so a retry only re-attempts lines still in draft.
-  describe('retry safety — no duplicate budget lines on commit failure (#1833)', () => {
-    function findCreateButton() {
-      return screen.queryByRole('button', { name: 'Create Invoice & Itemize' });
-    }
-
-    /**
-     * Queues an inline draft on the next row that still shows an "Assign…" button
-     * by clicking it, then the picker's "Create Budget Line" button, and asserts the
-     * draft was actually queued (inline form stub or creating-new badge).
-     */
-    async function queueNextDraft(): Promise<void> {
-      const assignBtn = screen.getAllByRole('button', { name: /Assign…/i })[0];
-      expect(assignBtn).toBeDefined();
-
-      await act(async () => {
-        fireEvent.click(assignBtn!);
-      });
-
-      const createBtn = screen.getByRole('button', { name: /Create Budget Line/i });
-
-      await act(async () => {
-        fireEvent.click(createBtn);
-      });
-
-      expect(screen.getAllByTestId('creating-new-badge').length).toBeGreaterThan(0);
-    }
-
-    it('commit failure then retry does not re-create the budget line', async () => {
-      mockGetPaperlessDocument.mockResolvedValue(makePaperlessDoc());
-      mockPreviewAutoItemize.mockResolvedValue(
-        makePreviewResponse({
-          suggestedVendorId: 'vendor-1',
-          lines: [
-            {
-              description: 'Tile work',
-              totalAmount: 300,
-              confidence: 0.9,
-              budgetCategoryId: 'bc-test',
-              budgetSourceId: null,
-            },
-          ],
-        }),
-      );
-      mockFetchVendors.mockResolvedValue(
-        makeVendorsResponse([{ id: 'vendor-1', name: 'Builder Corp' }]),
-      );
-
-      // Picker pre-opened at step 2 with non-empty vendors/budgetSources so the
-      // "Create Budget Line" button is reliably clickable (mirrors the
-      // AutoItemizePage.queueSave.test.tsx setup).
-      mockPickerStateOverride = {
-        isOpen: true,
-        step: 2,
-        type: 'work_item',
-        itemId: 'wi-1',
-        itemTitle: 'Kitchen tiles',
-        isLoading: false,
-        error: null,
-        budgetLines: [],
-        showCreateForm: false,
-        createError: null,
-        vendors: [{ id: 'v-1', name: 'Builder Co' }],
-        budgetSources: [{ id: 'src-1', name: 'Main Fund', isDiscretionary: true }],
-        categories: [],
-      };
-
-      renderPage();
-
-      await waitFor(
-        () => {
-          const cancelBtn = screen.queryByRole('button', { name: /cancel/i });
-          const hasSpinner =
-            document.querySelectorAll('[role="img"][aria-label="Loading"]').length > 0;
-          expect(cancelBtn).toBeInTheDocument();
-          expect(hasSpinner).toBe(false);
-        },
-        { timeout: 5000 },
-      );
-
-      await queueNextDraft();
-
-      mockCreateWorkItemBudget.mockResolvedValue({
-        id: 'new-wib-1',
-        description: 'Created',
-        plannedAmount: 300,
-        includesVat: true,
-        budgetCategory: null,
-        budgetSource: null,
-      });
-      // First commit attempt fails; second (retry) succeeds.
-      mockCommitAutoItemizeCreate.mockRejectedValueOnce(new Error('Commit failed'));
-      mockCommitAutoItemizeCreate.mockResolvedValueOnce(makeCommitResponse());
-
-      const createBtn = findCreateButton();
-      expect(createBtn).not.toBeNull();
-
-      await act(async () => {
-        fireEvent.click(createBtn!);
-      });
-
-      await waitFor(() => {
-        expect(screen.getByRole('alert')).toBeInTheDocument();
-      });
-
-      // Materialization succeeded before the commit call failed — exactly one create call.
-      expect(mockCreateWorkItemBudget).toHaveBeenCalledTimes(1);
-
-      // Retry: click the create/save button again. The row is already assign-existing
-      // in state, so materializeInlineDrafts must skip it — no second create call.
-      await act(async () => {
-        fireEvent.click(findCreateButton()!);
-      });
-
-      expect(mockCreateWorkItemBudget).toHaveBeenCalledTimes(1);
-
-      await waitFor(() => {
-        expect(screen.queryByTestId('invoice-detail-page')).toBeInTheDocument();
-      });
-
-      // Both commit attempts must carry assign-existing with the materialized
-      // budget line id — not 'create-new'.
-      expect(mockCommitAutoItemizeCreate).toHaveBeenCalledTimes(2);
-      const secondCallArg = mockCommitAutoItemizeCreate.mock.calls[1]![0] as unknown as {
-        lines: Array<{ assignmentMode: string; assignedBudgetLineId?: string }>;
-      };
-      expect(secondCallArg.lines[0]).toMatchObject({
-        assignmentMode: 'assign-existing',
-        assignedBudgetLineId: 'new-wib-1',
-      });
-    });
-  });
   // ─── #2149 — linking an existing budget line commits the gross itemized amount ──
 
-  describe('linking an existing budget line (#2149)', () => {
-    async function renderAndLink(previewLine: Record<string, unknown>) {
+  // ─── 13. Page identity (#2203) ─────────────────────────────────────────────
+
+  describe('page identity (#2203)', () => {
+    function renderRouted(
+      entry:
+        string | { url: string; state?: unknown } = '/budget/invoices/new/paperless?documentId=42',
+    ) {
+      const log = createRouterLog();
+      render(
+        <LocaleProvider>
+          <RecordingRouter entries={[entry]} log={log}>
+            <Routes>
+              <Route
+                path="/budget/invoices/new/paperless"
+                element={<PaperlessInvoiceReviewPage />}
+              />
+              <Route path="*" element={<div data-testid="elsewhere" />} />
+            </Routes>
+          </RecordingRouter>
+        </LocaleProvider>,
+      );
+      return log;
+    }
+
+    function trail(): string[] {
+      const nav = screen.getByRole('navigation', { name: 'You are here' });
+      return within(nav)
+        .getAllByRole('link')
+        .map((a) => (a.textContent ?? '').replace('‹', ''));
+    }
+
+    function mockReady() {
       mockGetPaperlessDocument.mockResolvedValue(makePaperlessDoc());
       mockPreviewAutoItemize.mockResolvedValue(
-        makePreviewResponse({
-          suggestedVendorId: 'vendor-1',
-          lines: [
-            {
-              description: 'Sofa delivery',
-              totalAmount: 100,
-              confidence: 0.9,
-              budgetCategoryId: 'bc-test',
-              budgetSourceId: null,
-              ...previewLine,
-            },
-          ],
-        }),
+        makePreviewResponse({ suggestedVendorId: 'vendor-1' }),
       );
       mockFetchVendors.mockResolvedValue(
         makeVendorsResponse([{ id: 'vendor-1', name: 'Builder Corp' }]),
       );
-      mockPickerStateOverride = {
-        isOpen: true,
-        step: 2,
-        type: 'household_item',
-        itemId: 'hi-1',
-        itemTitle: 'Sofa',
-        isLoading: false,
-        error: null,
-        budgetLines: [
-          {
-            id: 'hib-1',
-            householdItemId: 'hi-1',
-            description: 'Existing HI line',
-            plannedAmount: 800,
-            confidence: 'quote',
-            confidenceMargin: 0,
-            includesVat: false,
-            quantity: null,
-            unit: null,
-            unitPrice: null,
-            budgetCategory: { id: 'cat-9', name: 'Furniture', translationKey: null },
-            budgetSource: null,
-            vendor: null,
-            actualCost: 0,
-            actualCostPaid: 0,
-            invoiceLink: null,
-          },
-        ],
-        showCreateForm: false,
-        createError: null,
-        vendors: [],
-        budgetSources: [],
-        categories: [],
-      };
-
-      renderPage();
-
-      await waitFor(
-        () => {
-          expect(screen.queryByRole('button', { name: /cancel/i })).toBeInTheDocument();
-          expect(document.querySelectorAll('[role="img"][aria-label="Loading"]')).toHaveLength(0);
-        },
-        { timeout: 5000 },
-      );
-
-      await act(async () => {
-        fireEvent.click(screen.getAllByRole('button', { name: /Assign…/i })[0]!);
-      });
-      await act(async () => {
-        fireEvent.click(screen.getByRole('button', { name: /Existing HI line/i }));
-      });
     }
 
-    async function commit() {
-      mockCommitAutoItemizeCreate.mockResolvedValueOnce(makeCommitResponse());
-      const createBtn =
-        screen.queryByRole('button', { name: /Create Invoice/i }) ||
-        screen.queryByRole('button', { name: /createAndItemize/i }) ||
-        screen.queryByRole('button', { name: /Itemize/i });
-      expect(createBtn).not.toBeNull();
-      await act(async () => {
-        fireEvent.click(createBtn!);
-      });
-      await waitFor(() => {
-        expect(mockCommitAutoItemizeCreate).toHaveBeenCalledTimes(1);
-      });
-      return mockCommitAutoItemizeCreate.mock.calls[0]![0] as unknown as {
-        lines: Array<Record<string, unknown>>;
-      };
-    }
+    it('loading: one "New invoice" h1, a role=status line, the trail and the tab title', async () => {
+      document.title = 'initial';
+      mockGetPaperlessDocument.mockReturnValue(new Promise(() => {}));
+      mockPreviewAutoItemize.mockReturnValue(new Promise(() => {}));
+      mockFetchVendors.mockReturnValue(new Promise(() => {}));
+      renderRouted();
 
-    it('shows the original values read-only and commits the edited gross amount with includesVat=true', async () => {
-      await renderAndLink({ includesVat: false });
-
-      expect(screen.getByTestId('linked-line-category')).toHaveTextContent('Furniture');
-      expect(screen.getByTestId('linked-line-source')).toHaveTextContent(/not set/i);
-      expect(screen.getByTestId('linked-line-planned')).toHaveTextContent(/800/);
-      expect(screen.queryByDisplayValue('Sofa delivery')).toBeNull();
-
-      const amount = screen.getByTestId('linked-line-itemized-amount') as HTMLInputElement;
-      expect(amount.value).toBe('119'); // 100 net -> gross
-      fireEvent.change(amount, { target: { value: '250' } });
-
-      const payload = await commit();
-
-      expect(payload.lines[0]).toMatchObject({
-        assignmentMode: 'assign-existing',
-        assignedBudgetLineId: 'hib-1',
-        assignedBudgetLineType: 'household_item',
-        totalAmount: 250,
-        includesVat: true,
-      });
+      expect(
+        await screen.findByRole('heading', { level: 1, name: 'New invoice' }),
+      ).toBeInTheDocument();
+      expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+      expect(screen.getByRole('status')).toHaveTextContent('Analyzing document with AI…');
+      expect(trail()).toEqual(['Money', 'Invoices']);
+      expect(document.title).toBe('New invoice · Money · Cornerstone');
     });
 
-    it('commits the default gross amount when the user does not edit it', async () => {
-      await renderAndLink({ includesVat: false });
+    it('ready: the same h1, and the extraction note is a plain line without role=status', async () => {
+      mockReady();
+      renderRouted();
 
-      const payload = await commit();
+      await screen.findByRole('button', { name: 'Create invoice and split' });
+      expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+      expect(screen.getByRole('heading', { level: 1, name: 'New invoice' })).toBeInTheDocument();
+      const note = screen.getByText(/^Extraction complete/);
+      expect(note.tagName).not.toBe('H1');
+      expect(note).not.toHaveAttribute('role');
+      expect(trail()).toEqual(['Money', 'Invoices']);
+      expect(document.title).toBe('New invoice · Money · Cornerstone');
+    });
 
-      expect(payload.lines[0]).toMatchObject({ totalAmount: 119, includesVat: true });
+    it('error: the same h1 and a "Back to Invoices" button that replaces history', async () => {
+      mockGetPaperlessDocument.mockResolvedValue(makePaperlessDoc());
+      mockPreviewAutoItemize.mockRejectedValue(new Error('LLM error'));
+      mockFetchVendors.mockResolvedValue(makeVendorsResponse([]));
+      const log = renderRouted({
+        url: '/budget/invoices/new/paperless?documentId=42',
+        state: { origin: { to: '/budget/overview' } },
+      });
+
+      await screen.findByRole('alert');
+      expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+      expect(screen.getByRole('heading', { level: 1, name: 'New invoice' })).toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole('button', { name: 'Back to Invoices' }));
+
+      expect(log.actions).toEqual(['REPLACE /budget/invoices']);
+    });
+
+    it('Cancel replaces history with the origin the page was opened from', async () => {
+      mockReady();
+      const log = renderRouted({
+        url: '/budget/invoices/new/paperless?documentId=42',
+        state: { origin: { to: '/budget/invoices?status=pending' } },
+      });
+      await screen.findByRole('button', { name: 'Create invoice and split' });
+
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: /cancel/i }));
+      });
+
+      expect(log.actions).toEqual(['REPLACE /budget/invoices?status=pending']);
+    });
+
+    it('Cancel without an origin replaces history with the Invoices list', async () => {
+      mockReady();
+      const log = renderRouted();
+      await screen.findByRole('button', { name: 'Create invoice and split' });
+
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: /cancel/i }));
+      });
+
+      expect(log.actions).toEqual(['REPLACE /budget/invoices']);
+    });
+
+    it('create success replaces history with the new invoice and forwards the origin', async () => {
+      mockReady();
+      mockCommitAutoItemizeCreate.mockResolvedValue(makeCommitResponse());
+      const log = renderRouted({
+        url: '/budget/invoices/new/paperless?documentId=42',
+        state: { origin: { to: '/project/overview' }, documentId: 99 },
+      });
+      const create = await screen.findByRole('button', { name: 'Create invoice and split' });
+
+      await act(async () => {
+        fireEvent.click(create);
+      });
+
+      await waitFor(() => expect(log.actions).toEqual(['REPLACE /budget/invoices/inv-new-1']));
+      expect(log.states).toEqual([{ origin: { to: '/project/overview' } }]);
+      expect(log.entries).toEqual(['/budget/invoices/inv-new-1']);
+    });
+
+    it('create success without an origin forwards no state', async () => {
+      mockReady();
+      mockCommitAutoItemizeCreate.mockResolvedValue(makeCommitResponse());
+      const log = renderRouted();
+      const create = await screen.findByRole('button', { name: 'Create invoice and split' });
+
+      await act(async () => {
+        fireEvent.click(create);
+      });
+
+      await waitFor(() => expect(log.actions).toEqual(['REPLACE /budget/invoices/inv-new-1']));
+      expect(log.states).toEqual([undefined]);
+    });
+
+    it('does not navigate on mount', async () => {
+      mockReady();
+      const log = renderRouted();
+
+      await screen.findByRole('button', { name: 'Create invoice and split' });
+      expect(log.actions).toEqual([]);
     });
   });
 });

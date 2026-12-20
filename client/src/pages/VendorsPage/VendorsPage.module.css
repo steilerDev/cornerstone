@@ -1,166 +1,40 @@
-.sectionTitle {
-  font-size: var(--font-size-2xl);
-  font-weight: var(--font-weight-semibold);
-  color: var(--color-text-primary);
-  margin: 0 0 var(--spacing-4) 0;
+/* ---- Row cells ---- */
+
+.amount {
+  font-variant-numeric: tabular-nums;
 }
 
-/* ---- Actions menu ---- */
-
-.actionsMenu {
-  position: relative;
-  display: inline-block;
-}
-
-.menuButton {
-  background: none;
-  border: none;
+.muted {
   color: var(--color-text-muted);
-  font-size: var(--font-size-xl);
-  font-weight: var(--font-weight-bold);
-  cursor: pointer;
-  padding: var(--spacing-1) var(--spacing-2);
-  border-radius: var(--radius-sm);
-  transition: var(--transition-normal);
 }
 
-.menuButton:hover {
-  background-color: var(--color-bg-tertiary);
-  color: var(--color-text-primary);
-}
-
-.menuButton:focus-visible {
-  outline: none;
-  box-shadow: var(--shadow-focus);
-}
-
-.menuDropdown {
-  position: absolute;
-  right: 0;
-  top: 100%;
-  margin-top: var(--spacing-1);
-  background-color: var(--color-bg-primary);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  box-shadow: var(--shadow-lg);
-  min-width: 120px;
-  z-index: var(--z-dropdown);
-}
-
-.menuItem {
+.subline {
   display: block;
-  width: 100%;
-  padding: var(--spacing-2-5) var(--spacing-4);
-  text-align: left;
-  background: none;
-  border: none;
-  color: var(--color-text-secondary);
   font-size: var(--font-size-sm);
-  cursor: pointer;
-  transition: var(--transition-normal);
+  color: var(--color-text-secondary);
 }
 
-.menuItem:hover {
-  background-color: var(--color-bg-tertiary);
+.phoneRow {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--spacing-2);
+  white-space: nowrap;
 }
 
-.menuItem:focus-visible {
-  outline: none;
-  box-shadow: inset 0 0 0 2px var(--color-primary);
+.phoneText {
+  color: var(--color-text-secondary);
 }
 
-.menuItem:first-child {
-  border-radius: var(--radius-md) var(--radius-md) 0 0;
+/* The Call button sits above the row's stretched title link. */
+.raised {
+  position: relative;
+  z-index: var(--z-raised);
 }
 
-.menuItem:last-child {
-  border-radius: 0 0 var(--radius-md) var(--radius-md);
-}
-
-.menuItemDanger {
-  color: var(--color-danger);
-}
-
-.menuItemDanger:hover {
-  background-color: var(--color-danger-bg-strong);
-}
-
-/* ---- Vendor link ---- */
-
-.vendorLink {
-  color: var(--color-primary);
-  text-decoration: none;
-  font-weight: var(--font-weight-medium);
-}
-
-.vendorLink:hover {
-  color: var(--color-primary-hover);
-  text-decoration: underline;
-  text-underline-offset: 2px;
-}
-
-.vendorLink:focus-visible {
-  outline: none;
-  box-shadow: var(--shadow-focus);
-  border-radius: var(--radius-sm);
-}
-
-.contactLink {
-  color: var(--color-primary);
-  text-decoration: none;
-}
-
-.contactLink:hover {
-  text-decoration: underline;
-  text-underline-offset: 2px;
-}
-
-.contactLink:focus-visible {
-  outline: none;
-  box-shadow: var(--shadow-focus);
-  border-radius: var(--radius-sm);
-}
-
-/* ============================================================
- * RESPONSIVE — Mobile (max 767px)
- * ============================================================ */
-
-@media (max-width: 767px) {
-  .container {
-    padding: var(--spacing-4);
-  }
-
-  .header {
-    flex-direction: column;
-    align-items: stretch;
-    gap: var(--spacing-4);
-  }
-
-  .pageTitle {
-    font-size: var(--font-size-2xl);
-  }
-}
-
-/* ============================================================
- * RESPONSIVE — Tablet (768px – 1024px)
- * ============================================================ */
-
-@media (min-width: 768px) and (max-width: 1023px) {
-  .container {
-    padding: var(--spacing-6);
-  }
-}
-
-/* ============================================================
- * REDUCED MOTION
- * ============================================================ */
-
-@media (prefers-reduced-motion: reduce) {
-  .menuButton {
-    transition: none;
-  }
-
-  .menuItem {
-    transition: none;
-  }
+.notes {
+  display: block;
+  max-width: 20rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }

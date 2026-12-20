@@ -16,7 +16,7 @@ import {
   primaryKey,
   foreignKey,
 } from 'drizzle-orm/sqlite-core';
-import { isNotNull } from 'drizzle-orm';
+import { isNotNull, sql } from 'drizzle-orm';
 
 /**
  * Users table - stores user accounts for authentication.
@@ -71,6 +71,114 @@ export const sessions = sqliteTable(
   (table) => ({
     userIdIdx: index('idx_sessions_user_id').on(table.userId),
     expiresAtIdx: index('idx_sessions_expires_at').on(table.expiresAt),
+  }),
+);
+
+/**
+ * Personal API tokens (ADR-041). Only the SHA-256 of the secret is stored;
+ * token_hint holds its last 4 characters.
+ */
+export const apiTokens = sqliteTable(
+  'api_tokens',
+  {
+    id: text('id').primaryKey(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    tokenHash: text('token_hash').notNull().unique(),
+    tokenHint: text('token_hint').notNull(),
+    createdAt: text('created_at').notNull(),
+    expiresAt: text('expires_at'),
+    lastUsedAt: text('last_used_at'),
+  },
+  (table) => ({
+    userIdIdx: index('idx_api_tokens_user_id').on(table.userId),
+  }),
+);
+
+/**
+ * OAuth authorization server (ADR-043). Only SHA-256 hashes of codes and tokens are stored.
+ * CHECK constraints live in migration 0051 only.
+ */
+export const oauthClients = sqliteTable('oauth_clients', {
+  id: text('id').primaryKey(),
+  clientName: text('client_name'),
+  redirectUris: text('redirect_uris').notNull(),
+  grantTypes: text('grant_types').notNull(),
+  applicationType: text('application_type').notNull().default('native'),
+  registrationType: text('registration_type').notNull().default('dynamic'),
+  createdAt: text('created_at').notNull(),
+  lastUsedAt: text('last_used_at'),
+});
+
+export const oauthAuthorizationRequests = sqliteTable(
+  'oauth_authorization_requests',
+  {
+    id: text('id').primaryKey(),
+    clientId: text('client_id')
+      .notNull()
+      .references(() => oauthClients.id, { onDelete: 'cascade' }),
+    userId: text('user_id').references(() => users.id, { onDelete: 'cascade' }),
+    redirectUri: text('redirect_uri').notNull(),
+    redirectUriGiven: integer('redirect_uri_given', { mode: 'boolean' }).notNull(),
+    scope: text('scope').notNull(),
+    state: text('state'),
+    codeChallenge: text('code_challenge').notNull(),
+    resource: text('resource').notNull(),
+    createdAt: text('created_at').notNull(),
+    expiresAt: text('expires_at').notNull(),
+  },
+  (table) => ({
+    expiresAtIdx: index('idx_oauth_authorization_requests_expires_at').on(table.expiresAt),
+  }),
+);
+
+export const oauthGrants = sqliteTable(
+  'oauth_grants',
+  {
+    id: text('id').primaryKey(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    clientId: text('client_id')
+      .notNull()
+      .references(() => oauthClients.id, { onDelete: 'cascade' }),
+    scope: text('scope').notNull(),
+    resource: text('resource').notNull(),
+    redirectUri: text('redirect_uri').notNull(),
+    redirectUriGiven: integer('redirect_uri_given', { mode: 'boolean' }).notNull(),
+    codeChallenge: text('code_challenge').notNull(),
+    createdAt: text('created_at').notNull(),
+    activatedAt: text('activated_at'),
+    lastUsedAt: text('last_used_at'),
+  },
+  (table) => ({
+    userIdIdx: index('idx_oauth_grants_user_id').on(table.userId),
+    clientIdIdx: index('idx_oauth_grants_client_id').on(table.clientId),
+  }),
+);
+
+export const oauthTokens = sqliteTable(
+  'oauth_tokens',
+  {
+    id: text('id').primaryKey(),
+    grantId: text('grant_id')
+      .notNull()
+      .references(() => oauthGrants.id, { onDelete: 'cascade' }),
+    kind: text('kind').notNull(),
+    tokenHash: text('token_hash').notNull().unique(),
+    scope: text('scope').notNull(),
+    createdAt: text('created_at').notNull(),
+    expiresAt: text('expires_at'),
+    usedAt: text('used_at'),
+  },
+  (table) => ({
+    grantIdIdx: index('idx_oauth_tokens_grant_id').on(table.grantId),
+    expiresAtIdx: index('idx_oauth_tokens_expires_at').on(table.expiresAt),
+    usedAtIdx: index('idx_oauth_tokens_used_at')
+      .on(table.usedAt)
+      .where(sql`kind = 'refresh' AND used_at IS NOT NULL`),
   }),
 );
 

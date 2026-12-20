@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach } from '@jest/globals';
+import { describe, it, expect, beforeEach, afterEach, jest } from '@jest/globals';
 import { randomUUID } from 'node:crypto';
 import Database from 'better-sqlite3';
 import { drizzle } from 'drizzle-orm/better-sqlite3';
@@ -14,6 +14,35 @@ import {
 } from '../errors/AppError.js';
 import type { CreateBudgetSourceRequest, UpdateBudgetSourceRequest } from '@cornerstone/shared';
 import { CONFIDENCE_MARGINS } from '@cornerstone/shared';
+
+// Only Date is faked: timers, microtasks and nextTick stay real so async hooks (app.close) still run.
+const DO_NOT_FAKE_TIMERS: Array<
+  | 'setTimeout'
+  | 'clearTimeout'
+  | 'setInterval'
+  | 'clearInterval'
+  | 'setImmediate'
+  | 'clearImmediate'
+  | 'nextTick'
+  | 'queueMicrotask'
+  | 'performance'
+  | 'hrtime'
+> = [
+  'setTimeout',
+  'clearTimeout',
+  'setInterval',
+  'clearInterval',
+  'setImmediate',
+  'clearImmediate',
+  'nextTick',
+  'queueMicrotask',
+  'performance',
+  'hrtime',
+];
+
+afterEach(() => {
+  jest.useRealTimers();
+});
 
 describe('Budget Source Service', () => {
   let sqlite: Database.Database;
@@ -912,7 +941,34 @@ describe('Budget Source Service', () => {
       }).toThrow(ValidationError);
       expect(() => {
         budgetSourceService.createBudgetSource(db, data, TEST_USER_ID, 0.19);
-      }).toThrow('Total amount must be a positive number');
+      }).toThrow('Total amount must be at least 0.01');
+    });
+
+    it('throws ValidationError for a sub-cent totalAmount (0.001)', () => {
+      const data: CreateBudgetSourceRequest = {
+        name: 'Sub Cent',
+        sourceType: 'bank_loan',
+        totalAmount: 0.001,
+      };
+
+      expect(() => {
+        budgetSourceService.createBudgetSource(db, data, TEST_USER_ID, 0.19);
+      }).toThrow(ValidationError);
+      expect(() => {
+        budgetSourceService.createBudgetSource(db, data, TEST_USER_ID, 0.19);
+      }).toThrow('Total amount must be at least 0.01');
+    });
+
+    it('accepts the boundary totalAmount of 0.01', () => {
+      const data: CreateBudgetSourceRequest = {
+        name: 'One Cent',
+        sourceType: 'bank_loan',
+        totalAmount: 0.01,
+      };
+
+      const created = budgetSourceService.createBudgetSource(db, data, TEST_USER_ID, 0.19);
+
+      expect(created.totalAmount).toBe(0.01);
     });
 
     it('throws ValidationError for negative totalAmount', () => {
@@ -1256,7 +1312,11 @@ describe('Budget Source Service', () => {
         totalAmount: 100,
       });
 
-      await new Promise((resolve) => setTimeout(resolve, 1));
+      // Deterministic clock: ms-precision ISO timestamps can collide on a fast runner, so jump the
+
+      // system time forward instead of sleeping (restored by the file-level afterEach).
+
+      jest.useFakeTimers({ now: Date.now() + 60_000, doNotFake: DO_NOT_FAKE_TIMERS });
 
       const data: UpdateBudgetSourceRequest = { name: 'Updated Timestamp' };
       const result = budgetSourceService.updateBudgetSource(db, raw.id, data, 0.19);
@@ -1361,6 +1421,15 @@ describe('Budget Source Service', () => {
       expect(() => {
         budgetSourceService.updateBudgetSource(db, raw.id, data, 0.19);
       }).toThrow(ValidationError);
+    });
+    it('throws ValidationError with minimum-amount message for sub-cent totalAmount on update', () => {
+      const raw = insertRawSource({ name: 'Valid', sourceType: 'bank_loan', totalAmount: 1000 });
+
+      const data: UpdateBudgetSourceRequest = { totalAmount: 0.005 };
+
+      expect(() => {
+        budgetSourceService.updateBudgetSource(db, raw.id, data, 0.19);
+      }).toThrow('Total amount must be at least 0.01');
     });
 
     it('throws ValidationError for negative totalAmount on update', () => {
@@ -3812,6 +3881,174 @@ describe('Budget Source Service', () => {
       const disc = budgetSourceService.getBudgetSourceById(db, 'discretionary-system', 0.19);
       expect(disc.unclaimedAmount).toBeCloseTo(depositAmount);
       expect(disc.claimedAmount).toBe(0);
+    });
+  });
+  // ─── getSourcePaidAndSubmitted (ADR-039 money service helper, #2228) ───────
+
+  describe('getSourcePaidAndSubmitted()', () => {
+    function insertInvoiceWithoutLines(amount: number, status: 'pending' | 'paid' | 'claimed') {
+      const ts = new Date(Date.now() + ++workItemCounter).toISOString();
+      const vendorId = `vendor-paid-${workItemCounter}`;
+      db.insert(schema.vendors)
+        .values({ id: vendorId, name: `Vendor ${vendorId}`, createdAt: ts, updatedAt: ts })
+        .run();
+      const invoiceId = `inv-paid-${workItemCounter}`;
+      db.insert(schema.invoices)
+        .values({
+          id: invoiceId,
+          vendorId,
+          amount,
+          date: '2026-01-01',
+          status,
+          createdAt: ts,
+          updatedAt: ts,
+        })
+        .run();
+      return invoiceId;
+    }
+
+    it('is { 0, 0 } for a source without invoices', () => {
+      const source = insertRawSource({ name: 'Quiet Source' });
+      expect(
+        budgetSourceService.getSourcePaidAndSubmitted(db, {
+          id: source.id,
+          isDiscretionary: false,
+        }),
+      ).toEqual({ paid: 0, submitted: 0 });
+    });
+
+    it('reports paid = claimed + unclaimed and submitted = claimed, as the source list does', () => {
+      const source = insertRawSource({ name: 'Loan', totalAmount: 100000 });
+      const { budgetId: claimedLine } = insertRawWorkItemWithSource(source.id, 5000);
+      const { budgetId: paidLine } = insertRawWorkItemWithSource(source.id, 5000);
+      insertClaimedInvoice(claimedLine, 300);
+      insertPaidInvoice(paidLine, 200);
+
+      const result = budgetSourceService.getSourcePaidAndSubmitted(db, {
+        id: source.id,
+        isDiscretionary: false,
+      });
+
+      expect(result).toEqual({ paid: 500, submitted: 300 });
+      const listed = budgetSourceService.getBudgetSourceById(db, source.id, 0.19);
+      expect(result.paid).toBe(listed.paidAmount);
+      expect(result.submitted).toBe(listed.claimedAmount);
+    });
+
+    it('counts a deposit tagged to the source (Rail B) as paid', () => {
+      const source = insertRawSource({ name: 'Loan' });
+      const ts = new Date().toISOString();
+      const invoiceId = insertInvoiceWithoutLines(1000, 'pending');
+      db.insert(schema.invoiceDeposits)
+        .values({
+          id: 'dep-tagged',
+          invoiceId,
+          amount: 100,
+          dueDate: '2026-03-01',
+          status: 'paid',
+          entryType: 'deposit',
+          budgetSourceId: source.id,
+          createdAt: ts,
+          updatedAt: ts,
+        })
+        .run();
+
+      expect(
+        budgetSourceService.getSourcePaidAndSubmitted(db, {
+          id: source.id,
+          isDiscretionary: false,
+        }),
+      ).toEqual({ paid: 100, submitted: 0 });
+    });
+
+    describe('own-funds lines assigned by id (rule: step 2 includes discretionary-system as well as NULL)', () => {
+      it('counts a paid invoice on a line assigned to discretionary-system in paidAmount only', () => {
+        const { budgetId } = insertRawWorkItemWithSource('discretionary-system', 500);
+        insertPaidInvoice(budgetId, 500);
+
+        const own = getDiscretionarySource();
+        expect(own.paidAmount).toBe(500);
+        expect(own.claimedAmount).toBe(0);
+        expect(
+          budgetSourceService.getSourcePaidAndSubmitted(db, {
+            id: 'discretionary-system',
+            isDiscretionary: true,
+          }),
+        ).toEqual({ paid: 500, submitted: 0 });
+      });
+
+      it('counts a claimed invoice on such a line in claimedAmount (and paidAmount)', () => {
+        const { budgetId } = insertRawWorkItemWithSource('discretionary-system', 300);
+        insertClaimedInvoice(budgetId, 300);
+
+        const own = getDiscretionarySource();
+        expect(own.claimedAmount).toBe(300);
+        expect(own.paidAmount).toBe(300);
+      });
+
+      it('does not count the same money twice with the remainder rail', () => {
+        // invoice 1,000 itemized 600 on an own-funds line: 600 via the line, 400 via the remainder
+        const { budgetId } = insertRawWorkItemWithSource('discretionary-system', 600);
+        insertPaidInvoice(budgetId, 600);
+        insertInvoiceWithoutLines(400, 'paid');
+
+        expect(getDiscretionarySource().paidAmount).toBe(1000);
+      });
+
+      it('leaves other sources unaffected', () => {
+        const loan = insertRawSource({ name: 'Loan' });
+        const { budgetId: loanLine } = insertRawWorkItemWithSource(loan.id, 700);
+        insertPaidInvoice(loanLine, 700);
+        const { budgetId: ownLine } = insertRawWorkItemWithSource('discretionary-system', 200);
+        insertPaidInvoice(ownLine, 200);
+
+        expect(budgetSourceService.getBudgetSourceById(db, loan.id, 0.19).paidAmount).toBe(700);
+        expect(getDiscretionarySource().paidAmount).toBe(200);
+      });
+
+      it('counts household-item lines assigned to own funds as well', () => {
+        const { budgetId } = insertRawHouseholdItemWithSource('discretionary-system', 250);
+        insertPaidInvoiceForHouseholdItem(budgetId, 250);
+
+        expect(getDiscretionarySource().paidAmount).toBe(250);
+      });
+
+      it('falls back to NULL-source lines only when no own-funds row exists', () => {
+        const { budgetId: nullLine } = insertRawWorkItemWithSource('discretionary-system', 100);
+        sqlite.pragma('foreign_keys = OFF');
+        sqlite
+          .prepare('UPDATE work_item_budgets SET budget_source_id = NULL WHERE id = ?')
+          .run(nullLine);
+        const loan = insertRawSource({ name: 'Loan' });
+        const { budgetId: loanLine } = insertRawWorkItemWithSource(loan.id, 900);
+        insertPaidInvoice(nullLine, 100);
+        insertPaidInvoice(loanLine, 900);
+        sqlite.prepare("DELETE FROM budget_sources WHERE id = 'discretionary-system'").run();
+        sqlite.pragma('foreign_keys = ON');
+
+        const result = budgetSourceService.getSourcePaidAndSubmitted(db, {
+          id: 'discretionary-system',
+          isDiscretionary: true,
+        });
+
+        // the NULL-source line still counts; the loan-assigned line does not
+        expect(result).toEqual({ paid: 100, submitted: 0 });
+      });
+    });
+
+    it('uses the discretionary rails for the own-funds source (unitemized remainders)', () => {
+      insertInvoiceWithoutLines(400, 'paid');
+      insertInvoiceWithoutLines(150, 'claimed');
+
+      const result = budgetSourceService.getSourcePaidAndSubmitted(db, {
+        id: 'discretionary-system',
+        isDiscretionary: true,
+      });
+
+      expect(result).toEqual({ paid: 550, submitted: 150 });
+      const listed = getDiscretionarySource();
+      expect(result.paid).toBe(listed.paidAmount);
+      expect(result.submitted).toBe(listed.claimedAmount);
     });
   });
 });

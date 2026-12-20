@@ -86,6 +86,8 @@ When you add required fields to a shared interface (e.g., `WorkItemDetail`, `Dep
 
 Worktrees have no `node_modules/`. TypeScript resolves `@cornerstone/shared` from the main repo's `node_modules/`, which points to the main repo's older `shared/`. Typecheck errors for types that exist in the worktree's `shared/` but not main repo's `shared/` are **false positives**. CI is authoritative — it runs `npm ci` which correctly resolves the worktree's shared package.
 
+Fresh worktree with no `node_modules`: `npm ci --ignore-scripts` (8s, no native build) then `npx tsc -p shared/tsconfig.json` (emits shared/dist, gitignored) makes `tsc --noEmit -p server/tsconfig.json` and lint work. better-sqlite3 binary is not built, so no DB runtime smoke tests.
+
 ## Formatting Gotcha
 
 CI runs `prettier --check` before typecheck. Always run Prettier from within the worktree directory to use the correct `.prettierrc`:
@@ -108,3 +110,10 @@ Running from the parent project root uses a different config and may not format 
 - `sandbox-git.md` — open when git add/commit/push fails in a sandbox worktree: sharedRepository object-write workarounds, ALTDIR commit workflow
 - `story_1030.md` — areas & trades rework story notes (migration 0028)
 - `completed-work.md` — historical log of completed stories/PRs
+- [money-service.md](money-service.md) — ADR-039 integer-cent money engine/service (#2228): layout, scenario semantics, consumers
+- [system-events.md](system-events.md) — system event writer/context, R1/R2 display SQL, migration 0047, pitfalls (#2223)
+- [attention-service.md](attention-service.md) — #2229 attention rules/snooze entry points; holds-up single definition in shared/holdsUp.ts
+- [home-service.md](home-service.md) — #2230 /api/home/_, heldUpCauseOf, stillToPayCount, home._ prefs, migration 0048
+- [relation-unlink-undo.md](relation-unlink-undo.md) — #2236 snapshot/restore for relation DELETEs, helper locations
+- [financing-pages.md](financing-pages.md) — #2242 financing/grant backend entry points, contract 2a POST deviation, history budget_source
+- [mcp-tool-registry.md](mcp-tool-registry.md) — #2423 server/src/mcp layout, parity sanity check, hint facts

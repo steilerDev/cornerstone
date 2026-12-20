@@ -11,7 +11,11 @@ import {
   deleteBackup,
   restoreBackup,
   getSchedulerStatus,
+  backupDownloadUrl,
+  uploadBackup,
 } from './backupsApi.js';
+import { ApiClientError, NetworkError, setBaseUrl } from './apiClient.js';
+import { FakeXhr } from '../test/fakeXhr.js';
 import type {
   BackupListResponse,
   BackupResponse,
@@ -35,7 +39,7 @@ describe('backupsApi', () => {
 
   describe('listBackups()', () => {
     it('calls GET /api/backups', async () => {
-      const mockResponse: BackupListResponse = { backups: [] };
+      const mockResponse: BackupListResponse = { backups: [], upload: { maxBytes: 1024 } };
 
       mockFetch.mockResolvedValueOnce({
         ok: true,
@@ -48,7 +52,7 @@ describe('backupsApi', () => {
     });
 
     it('returns the response body with empty backups array', async () => {
-      const mockResponse: BackupListResponse = { backups: [] };
+      const mockResponse: BackupListResponse = { backups: [], upload: { maxBytes: 1024 } };
 
       mockFetch.mockResolvedValueOnce({
         ok: true,
@@ -68,13 +72,18 @@ describe('backupsApi', () => {
             filename: 'cornerstone-backup-2026-03-22T020000Z.tar.gz',
             createdAt: '2026-03-22T02:00:00.000Z',
             sizeBytes: 102400,
+            source: 'local',
+            uploadedAt: null,
           },
           {
             filename: 'cornerstone-backup-2026-01-01T000000Z.tar.gz',
             createdAt: '2026-01-01T00:00:00.000Z',
             sizeBytes: 81920,
+            source: 'upload',
+            uploadedAt: '2026-03-01T10:00:00.000Z',
           },
         ],
+        upload: { maxBytes: 21474836480 },
       };
 
       mockFetch.mockResolvedValueOnce({
@@ -126,6 +135,8 @@ describe('backupsApi', () => {
           filename: 'cornerstone-backup-2026-03-22T020000Z.tar.gz',
           createdAt: '2026-03-22T02:00:00.000Z',
           sizeBytes: 102400,
+          source: 'local',
+          uploadedAt: null,
         },
       };
 
@@ -149,6 +160,8 @@ describe('backupsApi', () => {
           filename: 'cornerstone-backup-2026-03-22T020000Z.tar.gz',
           createdAt: '2026-03-22T02:00:00.000Z',
           sizeBytes: 204800,
+          source: 'local',
+          uploadedAt: null,
         },
       };
 
@@ -442,6 +455,188 @@ describe('backupsApi', () => {
       } as Response);
 
       await expect(getSchedulerStatus()).rejects.toThrow();
+    });
+  });
+
+  // ─── backupDownloadUrl (#2405) ────────────────────────────────────────────
+
+  describe('backupDownloadUrl()', () => {
+    afterEach(() => setBaseUrl('/api'));
+
+    it('builds the download endpoint under the API base URL', () => {
+      expect(backupDownloadUrl('cornerstone-backup-2026-03-22T020000Z.tar.gz')).toBe(
+        '/api/backups/cornerstone-backup-2026-03-22T020000Z.tar.gz/download',
+      );
+    });
+
+    it('percent-encodes the file name', () => {
+      expect(backupDownloadUrl('a b/c?d#e.tar.gz')).toBe(
+        '/api/backups/a%20b%2Fc%3Fd%23e.tar.gz/download',
+      );
+    });
+
+    it('follows a changed base URL', () => {
+      setBaseUrl('/proxy/api');
+      expect(backupDownloadUrl('x.tar.gz')).toBe('/proxy/api/backups/x.tar.gz/download');
+    });
+  });
+
+  // ─── uploadBackup (#2405) ─────────────────────────────────────────────────
+
+  describe('uploadBackup()', () => {
+    const file = new File([new Uint8Array([0x1f, 0x8b, 1, 2])], 'mine.tar.gz', {
+      type: 'application/gzip',
+    });
+    const stored = {
+      backup: {
+        filename: 'cornerstone-backup-2026-03-22T020000Z.tar.gz',
+        createdAt: '2026-03-22T02:00:00.000Z',
+        sizeBytes: 4,
+        source: 'upload',
+        uploadedAt: '2026-03-22T02:00:00.000Z',
+      },
+    };
+
+    beforeEach(() => FakeXhr.install());
+    afterEach(() => {
+      FakeXhr.uninstall();
+      setBaseUrl('/api');
+    });
+
+    it('POSTs the file itself as an application/gzip body to /backups/upload', () => {
+      void uploadBackup(file);
+      const xhr = FakeXhr.last;
+      expect(xhr.method).toBe('POST');
+      expect(xhr.url).toBe('/api/backups/upload');
+      expect(xhr.headers['Content-Type']).toBe('application/gzip');
+      expect(xhr.responseType).toBe('text');
+      expect(xhr.body).toBe(file);
+    });
+
+    it('resolves with the parsed body on 201', async () => {
+      const promise = uploadBackup(file);
+      FakeXhr.last.respond(201, stored);
+      await expect(promise).resolves.toEqual(stored);
+    });
+
+    it('reports whole percents, never above 100, and ignores progress without a length', () => {
+      const onProgress = jest.fn();
+      void uploadBackup(file, { onProgress });
+      const xhr = FakeXhr.last;
+      xhr.progress(1, 3);
+      xhr.progress(2, 3);
+      xhr.progress(5, 3);
+      xhr.progress(1, 3, false);
+      xhr.progress(0, 0);
+      expect(onProgress.mock.calls.map((c) => c[0])).toEqual([33, 66, 100]);
+    });
+
+    it('reports 100 percent and onSent when the last byte has been sent', () => {
+      const onProgress = jest.fn();
+      const onSent = jest.fn();
+      void uploadBackup(file, { onProgress, onSent });
+      FakeXhr.last.finishSending();
+      expect(onProgress).toHaveBeenCalledWith(100);
+      expect(onSent).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not fail when no callbacks are given', () => {
+      void uploadBackup(file);
+      FakeXhr.last.progress(1, 2);
+      expect(() => FakeXhr.last.finishSending()).not.toThrow();
+    });
+
+    it('rejects with the ApiClientError of a structured error body', async () => {
+      const promise = uploadBackup(file);
+      FakeXhr.last.respond(400, {
+        error: { code: 'BACKUP_INVALID', message: 'not a backup' },
+      });
+      const error = await promise.catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(ApiClientError);
+      expect((error as ApiClientError).statusCode).toBe(400);
+      expect((error as ApiClientError).error.code).toBe('BACKUP_INVALID');
+    });
+
+    it('keeps the details of a structured error body', async () => {
+      const promise = uploadBackup(file);
+      FakeXhr.last.respond(409, {
+        error: {
+          code: 'BACKUP_NEWER_VERSION',
+          message: 'newer',
+          details: { backupVersion: '9.0.0', currentVersion: '1.0.0' },
+        },
+      });
+      const error = (await promise.catch((e: unknown) => e)) as ApiClientError;
+      expect(error.error.details).toEqual({ backupVersion: '9.0.0', currentVersion: '1.0.0' });
+    });
+
+    it('turns a 413 without our error body (a reverse proxy) into PAYLOAD_TOO_LARGE', async () => {
+      const promise = uploadBackup(file);
+      FakeXhr.last.respond(413, '<html>Request Entity Too Large</html>');
+      const error = (await promise.catch((e: unknown) => e)) as ApiClientError;
+      expect(error).toBeInstanceOf(ApiClientError);
+      expect(error.error.code).toBe('PAYLOAD_TOO_LARGE');
+    });
+
+    it.each([
+      [401, 'UNAUTHORIZED'],
+      [403, 'FORBIDDEN'],
+      [500, 'INTERNAL_ERROR'],
+    ])('maps an unparseable %i response to %s', async (status, code) => {
+      const promise = uploadBackup(file);
+      FakeXhr.last.respond(status, '');
+      const error = (await promise.catch((e: unknown) => e)) as ApiClientError;
+      expect(error.error.code).toBe(code);
+    });
+
+    it('rejects with a NetworkError when the request fails', async () => {
+      const promise = uploadBackup(file);
+      FakeXhr.last.fail();
+      await expect(promise).rejects.toBeInstanceOf(NetworkError);
+    });
+
+    it('aborts the request and rejects with an AbortError when the signal aborts', async () => {
+      const controller = new AbortController();
+      const promise = uploadBackup(file, { signal: controller.signal });
+      controller.abort();
+      expect(FakeXhr.last.aborted).toBe(true);
+      const error = (await promise.catch((e: unknown) => e)) as DOMException;
+      expect(error).toBeInstanceOf(DOMException);
+      expect(error.name).toBe('AbortError');
+    });
+
+    it('rejects at once, without a request, when the signal is already aborted', async () => {
+      const controller = new AbortController();
+      controller.abort();
+      const error = (await uploadBackup(file, { signal: controller.signal }).catch(
+        (e: unknown) => e,
+      )) as DOMException;
+      expect(error.name).toBe('AbortError');
+      expect(FakeXhr.instances).toHaveLength(0);
+    });
+
+    it('stops listening to the signal once the request has finished', async () => {
+      const controller = new AbortController();
+      const promise = uploadBackup(file, { signal: controller.signal });
+      FakeXhr.last.respond(201, stored);
+      await promise;
+      controller.abort();
+      expect(FakeXhr.last.aborted).toBe(false);
+    });
+
+    it('stops listening to the signal after a network failure', async () => {
+      const controller = new AbortController();
+      const promise = uploadBackup(file, { signal: controller.signal });
+      FakeXhr.last.fail();
+      await promise.catch(() => undefined);
+      controller.abort();
+      expect(FakeXhr.last.aborted).toBe(false);
+    });
+
+    it('uses the changed base URL', () => {
+      setBaseUrl('/proxy/api');
+      void uploadBackup(file);
+      expect(FakeXhr.last.url).toBe('/proxy/api/backups/upload');
     });
   });
 });

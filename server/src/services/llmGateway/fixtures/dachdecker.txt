@@ -1,11 +1,11 @@
 Dachdeckerei Weber
-Auf der Flur 15
-75015 Pforzheim
+Am Musterhof 15
+D-12345 Musterstadt
 
 Rechnung
 Rechnungsnummer: DA-2024-547
 Rechnungsdatum: 18.04.2024
-Baustelle: Wohnhaus Musterstraße 7, 70000 Stuttgart
+Baustelle: Wohnhaus Am Beispielhof 7, D-12345 Musterstadt
 
 LEISTUNG: Dachdeckarbeiten Sanierung Giebeldach
 

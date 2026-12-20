@@ -1,18 +1,6 @@
-import { get, post, del } from './apiClient.js';
-import type {
-  HouseholdItemDepDetail,
-  HouseholdItemDepsResponse,
-  CreateHouseholdItemDepRequest,
-} from '@cornerstone/shared';
-
-/**
- * Fetches all dependencies for a household item.
- */
-export function fetchHouseholdItemDeps(householdItemId: string): Promise<HouseholdItemDepDetail[]> {
-  return get<HouseholdItemDepsResponse>(`/household-items/${householdItemId}/dependencies`).then(
-    (r) => r.dependencies,
-  );
-}
+import { post, del } from './apiClient.js';
+import type { UndoableDeleteResponse } from '@cornerstone/shared';
+import type { HouseholdItemDepDetail, CreateHouseholdItemDepRequest } from '@cornerstone/shared';
 
 /**
  * Creates a new dependency for a household item.
@@ -34,8 +22,8 @@ export function deleteHouseholdItemDep(
   householdItemId: string,
   predecessorType: 'work_item' | 'milestone',
   predecessorId: string,
-): Promise<void> {
-  return del<void>(
+): Promise<UndoableDeleteResponse> {
+  return del<UndoableDeleteResponse>(
     `/household-items/${householdItemId}/dependencies/${predecessorType}/${predecessorId}`,
   );
 }

@@ -9,10 +9,18 @@
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
+    },
+    "./reportPdf": {
+      "types": "./dist/reportPdf/index.d.ts",
+      "import": "./dist/reportPdf/index.js"
     }
   },
   "scripts": {
     "build": "tsc",
     "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@types/pdfmake": "0.3.6",
+    "pdf-lib": "1.17.1"
   }
 }

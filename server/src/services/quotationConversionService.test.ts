@@ -14,11 +14,11 @@ import type { ConvertQuotationRequest } from '@cornerstone/shared';
 import { runMigrations } from '../db/migrate.js';
 import * as schema from '../db/schema.js';
 import { convertQuotation } from './quotationConversionService.js';
+import { onInvoiceStatusChanged } from './diaryAutoEventService.js';
 import { listAllInvoices } from './invoiceService.js';
 import { getSourceReport } from './sourceReportService.js';
 import {
   AppError,
-  DepositsExceedInvoiceTotalError,
   InvoiceNotQuotationError,
   ItemizedSumExceedsInvoiceError,
   NotFoundError,
@@ -350,46 +350,68 @@ describe('quotationConversionService', () => {
   // ─── Diary ──────────────────────────────────────────────────────────────────
 
   describe('diary event', () => {
-    it('scenario 3a: fires quotation -> new status after commit when enabled', () => {
+    it('scenario 3a: writes a v1 quotation -> new status event after commit, with amount and creator', () => {
       const { userId, invoiceId } = setup();
 
-      convertQuotation(db, invoiceId, request({ status: 'paid' }), userId, true);
+      convertQuotation(db, invoiceId, request({ status: 'paid' }), userId);
 
       const entries = diaryEntries();
       expect(entries).toHaveLength(1);
-      expect(entries[0]!.entryType).toBe('invoice_status');
-      expect(entries[0]!.title).toBe('Status changed from Quotation to Paid');
-      expect(entries[0]!.sourceEntityId).toBe(invoiceId);
+      const entry = entries[0]!;
+      expect(entry.entryType).toBe('invoice_status');
+      expect(entry.title).toBeNull();
+      expect(entry.body).toBe('');
+      expect(entry.sourceEntityType).toBe('invoice');
+      expect(entry.sourceEntityId).toBe(invoiceId);
+      expect(entry.createdBy).toBe(userId);
+      expect(JSON.parse(entry.metadata!)).toEqual({
+        v: 1,
+        event: 'status_changed',
+        from: 'quotation',
+        to: 'paid',
+        subjectLabel: getInvoiceRow(invoiceId).invoiceNumber,
+        amount: 10500,
+      });
     });
 
-    it('scenario 3b: does not fire when disabled', () => {
+    it('scenario 3b: records quotation -> pending for the default conversion', () => {
       const { userId, invoiceId } = setup();
 
-      convertQuotation(db, invoiceId, request(), userId, false);
+      convertQuotation(db, invoiceId, request(), userId);
 
-      expect(diaryEntries()).toHaveLength(0);
+      expect(diaryEntries()).toHaveLength(1);
+    });
+
+    it('is never retracted by a reverse change (conversion is not undoable)', () => {
+      const { userId, invoiceId } = setup();
+
+      convertQuotation(db, invoiceId, request({ status: 'paid' }), userId);
+      onInvoiceStatusChanged(db, invoiceId, 'X', 'paid', 'quotation', { userId, undoable: true });
+
+      expect(diaryEntries()).toHaveLength(2);
     });
 
     it('does not fire when the conversion is rejected', () => {
       const { userId, invoiceId } = setup();
 
-      expect(() => convertQuotation(db, invoiceId, request({ amount: 100 }), userId, true)).toThrow(
+      expect(() => convertQuotation(db, invoiceId, request({ amount: 100 }), userId)).toThrow(
         ItemizedSumExceedsInvoiceError,
       );
 
       expect(diaryEntries()).toHaveLength(0);
     });
 
-    it('uses N/A in the diary body when the invoice has no number', () => {
+    it('stores subjectLabel null when the invoice has no number', () => {
       const userId = insertUser();
       const invoiceId = insertInvoice(insertVendor(), { invoiceNumber: null });
 
-      convertQuotation(db, invoiceId, request(), userId, true);
+      convertQuotation(db, invoiceId, request(), userId);
 
-      expect(diaryEntries()[0]!.body).toContain('N/A');
+      const meta = JSON.parse(diaryEntries()[0]!.metadata!) as { subjectLabel: string | null };
+      expect(meta.subjectLabel).toBeNull();
+      expect(diaryEntries()[0]!.body).toBe('');
     });
   });
-
   // ─── Notes ──────────────────────────────────────────────────────────────────
 
   describe('notes', () => {
@@ -745,43 +767,47 @@ describe('quotationConversionService', () => {
   // ─── Deposits ───────────────────────────────────────────────────────────────
 
   describe('deposits', () => {
-    it('scenario 11: paid deposit 6,000 with final 5,000 is blocked with shortfall 1000; a refund clears it and deposit rows stay byte-identical', () => {
+    it('scenario 11: paid deposit 6,000 with final 5,000 converts successfully and deposit rows stay byte-identical (#2188)', () => {
       const userId = insertUser();
       const invoiceId = insertInvoice(insertVendor());
       insertDeposit(invoiceId, { amount: 6000, status: 'paid', paidDate: '2026-01-20' });
       const before = getDepositRows(invoiceId);
 
-      let caught: unknown;
-      try {
-        convertQuotation(db, invoiceId, request({ amount: 5000 }), userId);
-      } catch (e) {
-        caught = e;
-      }
-
-      expect(caught).toBeInstanceOf(DepositsExceedInvoiceTotalError);
-      const err = caught as DepositsExceedInvoiceTotalError;
-      expect(err.code).toBe('DEPOSITS_EXCEED_INVOICE_TOTAL');
-      expect(err.details).toEqual({
-        invoiceTotal: 5000,
-        depositTotal: 6000,
-        refundTotal: 0,
-        netDeposits: 6000,
-        shortfall: 1000,
-      });
-      expect(getInvoiceRow(invoiceId).status).toBe('quotation');
-      expect(getInvoiceRow(invoiceId).amount).toBe(10000);
-
-      // Add a pending refund of 1,000 -> net 5,000 -> allowed
-      insertDeposit(invoiceId, { amount: 1000, entryType: 'refund', status: 'pending' });
-      const beforeWithRefund = getDepositRows(invoiceId);
-
       const result = convertQuotation(db, invoiceId, request({ amount: 5000 }), userId);
 
       expect(result.status).toBe('pending');
       expect(result.amount).toBe(5000);
-      expect(getDepositRows(invoiceId)).toEqual(beforeWithRefund);
+      expect(result.finalPaymentAmount).toBe(0);
+      expect(getInvoiceRow(invoiceId).status).toBe('pending');
+      expect(getInvoiceRow(invoiceId).amount).toBe(5000);
+      expect(getDepositRows(invoiceId)).toEqual(before);
       expect(before).toHaveLength(1);
-      expect(getDepositRows(invoiceId).find((d) => d.entryType === 'deposit')).toEqual(before[0]);
+      expect(before[0]!.amount).toBe(6000);
+    });
+
+    it('over-deposit with a refund present also converts and leaves both rows unchanged', () => {
+      const userId = insertUser();
+      const invoiceId = insertInvoice(insertVendor());
+      insertDeposit(invoiceId, { amount: 6000, status: 'paid', paidDate: '2026-01-20' });
+      insertDeposit(invoiceId, { amount: 500, entryType: 'refund', status: 'pending' });
+      const before = getDepositRows(invoiceId);
+
+      const result = convertQuotation(db, invoiceId, request({ amount: 5000 }), userId);
+
+      expect(result.amount).toBe(5000);
+      expect(getDepositRows(invoiceId)).toEqual(before);
+    });
+
+    it('over-deposit does not mask the itemized-sum check (itemized over the final amount still rejects)', () => {
+      const userId = insertUser();
+      const invoiceId = insertInvoice(insertVendor());
+      insertLine(invoiceId, 9000);
+      insertDeposit(invoiceId, { amount: 6000, status: 'paid', paidDate: '2026-01-20' });
+
+      expect(() => convertQuotation(db, invoiceId, request({ amount: 8000 }), userId)).toThrow(
+        ItemizedSumExceedsInvoiceError,
+      );
+      expect(getInvoiceRow(invoiceId).status).toBe('quotation');
     });
 
     it('accepts net deposits exactly equal to the final amount', () => {
@@ -876,7 +902,6 @@ describe('quotationConversionService', () => {
               budgetLines: [{ id: line6k, itemizedAmount: 6300 }],
             }),
             userId,
-            true,
           );
         } catch (e) {
           caught = e;

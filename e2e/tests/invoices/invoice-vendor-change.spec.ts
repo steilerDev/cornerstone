@@ -156,8 +156,7 @@ test.describe(
         await detailPage.goto(invoiceId);
 
         // Verify original vendor is shown on the detail page
-        const fieldsBefore = await detailPage.getDetailFields();
-        expect(fieldsBefore['Vendor']).toBe(originalVendorName);
+        await expect(detailPage.companyLink).toHaveText(originalVendorName);
 
         // Open edit modal and reassign vendor
         await detailPage.openEditModal();
@@ -167,33 +166,22 @@ test.describe(
         await detailPage.saveEdit();
 
         // Detail page now shows the new vendor name
-        const fieldsAfter = await detailPage.getDetailFields();
-        expect(fieldsAfter['Vendor']).toBe(newVendorName);
+        await expect(detailPage.companyLink).toHaveText(newVendorName);
 
-        // Vendor link in the detail card should point to the new vendor
-        const vendorLink = detailPage.infoList.getByRole('link', { name: newVendorName });
-        await expect(vendorLink).toBeVisible();
-        const href = await vendorLink.getAttribute('href');
-        expect(href).toContain(newVendorId);
+        // The company link in the header description should point to the new vendor
+        await expect(detailPage.companyLink).toHaveAttribute('href', new RegExp(newVendorId));
 
         // Invoice no longer shows up when filtered to the old vendor on the invoices list
         // (filter by vendorId via the URL query)
-        await page.goto(`/budget/invoices?vendorId=${originalVendorId}`);
-        await invoicesPage.heading.waitFor({ state: 'visible' });
-        // The invoice number should NOT appear under the original vendor.
-        // DataTable renders both a desktop <table> and mobile cards container in the DOM
-        // simultaneously (one is CSS-hidden per viewport). Scoping to [class*="invoiceLink"]
-        // with { hasText } and then filtering to visible ensures strict-mode safety regardless
-        // of viewport: when the invoice is absent the locator resolves to 0 visible elements.
+        await invoicesPage.gotoChip('all', `vendorId=${originalVendorId}`);
+        // The invoice number should NOT appear under the original company. The list mounts both
+        // surfaces; titleLinks is the visible one, so the locator resolves to 0 when it is absent.
         const invoiceNumber = `${testPrefix}-VCHG-001`;
-        const visibleInvoiceLink = page
-          .locator('[class*="invoiceLink"]', { hasText: invoiceNumber })
-          .visible();
+        const visibleInvoiceLink = invoicesPage.titleLinks.filter({ hasText: invoiceNumber });
         await expect(visibleInvoiceLink).toHaveCount(0);
 
-        // It DOES appear when filtered to the new vendor — exactly 1 visible link.
-        await page.goto(`/budget/invoices?vendorId=${newVendorId}`);
-        await invoicesPage.heading.waitFor({ state: 'visible' });
+        // It DOES appear when filtered to the new company — exactly 1 visible link.
+        await invoicesPage.gotoChip('all', `vendorId=${newVendorId}`);
         await expect(visibleInvoiceLink).toHaveCount(1);
         await expect(visibleInvoiceLink).toBeVisible();
       } finally {
@@ -249,12 +237,11 @@ test.describe(
         await detailPage.saveEdit();
 
         // Both vendor and notes are updated on the detail page
-        const fields = await detailPage.getDetailFields();
-        expect(fields['Vendor']).toBe(vendorB);
-        expect(fields['Notes']).toBe(`${testPrefix} reassigned note`);
+        await expect(detailPage.companyLink).toHaveText(vendorB);
+        await expect(detailPage.header.description).toContainText(`${testPrefix} reassigned note`);
 
-        // Amount and invoice number are unchanged
-        expect(fields['Invoice #']).toBe(`${testPrefix}-FIELDS`);
+        // The invoice number (part of the h1) is unchanged
+        await expect(detailPage.heading).toContainText(`${testPrefix}-FIELDS`);
       } finally {
         // After reassignment invoice lives under vendorB
         if (invoiceId && vendorBId)
@@ -306,7 +293,7 @@ test.describe(
 
         // Vendor validation error message is displayed
         await expect(detailPage.editVendorError).toBeVisible();
-        await expect(detailPage.editVendorError).toContainText('Please select a vendor');
+        await expect(detailPage.editVendorError).toContainText('Choose a company.');
 
         await detailPage.closeEditModal();
       } finally {
@@ -428,8 +415,7 @@ test.describe(
         // Save and verify the reassignment persisted
         await detailPage.saveEdit();
 
-        const fields = await detailPage.getDetailFields();
-        expect(fields['Vendor']).toBe(newVendor);
+        await expect(detailPage.companyLink).toHaveText(newVendor);
       } finally {
         // After reassignment invoice lives under newId
         if (invoiceId && newId) await deleteInvoiceViaApi(page, newId, invoiceId).catch(() => {});

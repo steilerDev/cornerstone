@@ -1,370 +1,267 @@
 {
   "list": {
-    "pageTitle": "Project",
-    "sectionTitle": "Work Items",
-    "newWorkItem": "New Work Item",
-    "loading": "Loading work items...",
-    "search": {
-      "placeholder": "Search work items...",
-      "ariaLabel": "Search work items"
+    "search": "Search tasks",
+    "resultCount_one": "{{count}} task",
+    "resultCount_other": "{{count}} tasks",
+    "selectAll": "Select all tasks",
+    "empty": "No tasks yet",
+    "emptyDescription": "Create a task to plan its dates, who does it and what it costs.",
+    "noMatch": "No tasks match.",
+    "loadFailed": "Couldn't load the tasks.",
+    "newTask": "New task",
+    "titleHeader": "Task",
+    "statusHeader": "Status",
+    "columns": {
+      "dates": "Dates",
+      "who": "Who",
+      "expectedCost": "Expected cost",
+      "relations": "Waits for / Holds up"
+    },
+    "groupBy": {
+      "time": "Time",
+      "area": "Area",
+      "company": "Company",
+      "status": "Status"
+    },
+    "window": {
+      "late": "Late",
+      "this_week": "This week",
+      "next_two_weeks": "Next 2 weeks",
+      "later": "Later",
+      "done": "Done"
+    },
+    "group": {
+      "noArea": "No area",
+      "noCompany": "No company"
+    },
+    "sort": {
+      "startDate": "Start date",
+      "endDate": "End date",
+      "title": "Title",
+      "status": "Status",
+      "expectedCost": "Expected cost",
+      "created": "Created"
     },
     "filters": {
-      "status": "Status:",
-      "allStatuses": "All Statuses",
-      "assignedTo": "Assigned to:",
-      "allUsers": "All Users",
-      "tag": "Tag:",
-      "allTags": "All Tags",
-      "area": "Area:",
-      "allAreas": "All Areas",
-      "assignedVendor": "Vendor:",
-      "allVendors": "All Vendors",
-      "sortBy": "Sort by:",
-      "sortAscending": "↑ Asc",
-      "sortDescending": "↓ Desc",
-      "toggleSortOrder": "Toggle sort order"
-    },
-    "sortOptions": {
-      "title": "Title",
-      "status": "Status",
-      "startDate": "Start Date",
-      "endDate": "End Date",
-      "createdAt": "Created",
-      "updatedAt": "Updated"
-    },
-    "empty": {
-      "noMatchTitle": "No work items match your filters",
-      "noMatchText": "Try adjusting your search or filter criteria.",
-      "clearFilters": "Clear All Filters",
-      "noItemsTitle": "No work items yet",
-      "noItemsText": "Get started by creating your first work item to track construction tasks.",
-      "createFirst": "Create First Work Item"
-    },
-    "table": {
-      "title": "Title",
-      "status": "Status",
-      "assignedTo": "Assigned To",
-      "vendor": "Vendor",
       "area": "Area",
-      "startDate": "Start Date",
-      "endDate": "End Date",
-      "tags": "Tags",
-      "budgetLines": "Budget Lines",
-      "budgetLinesAriaLabel": "{{count}} budget lines",
-      "actions": "Actions"
+      "who": "Who",
+      "company": "Company",
+      "member": "Household member",
+      "anyone": "Anyone",
+      "milestone": "Milestone",
+      "anyMilestone": "Any milestone",
+      "startDate": "Start date",
+      "endDate": "End date",
+      "costLines": "Cost lines",
+      "from": "From",
+      "to": "To",
+      "min": "Min",
+      "max": "Max",
+      "optionsFailed": "Couldn't load the choices."
     },
-    "card": {
-      "status": "Status:",
-      "assigned": "Assigned:",
-      "start": "Start:",
-      "end": "End:",
-      "tags": "Tags:",
-      "budgetLines": "Budget Lines:"
+    "row": {
+      "waitsFor": "Waits for",
+      "more": "+{{count}}",
+      "notSet": "Not set",
+      "open": "Open",
+      "reopen": "Reopen"
     },
-    "actions": {
-      "actionsMenu": "Actions menu",
-      "edit": "Edit",
-      "delete": "Delete"
+    "announce": {
+      "started": "{{title}} started.",
+      "markedDone": "{{title}} marked done.",
+      "reopened": "{{title}} reopened.",
+      "lateNow": "Late now {{count}}."
     },
-    "pagination": {
-      "showing": "Showing {{from}} to {{to}} of {{total}} items",
-      "previous": "← Previous",
-      "next": "Next →",
-      "previousAriaLabel": "Previous page",
-      "nextAriaLabel": "Next page"
-    },
-    "deleteModal": {
-      "title": "Delete Work Item",
-      "confirmation": "Are you sure you want to delete \"{{title}}\"?",
-      "warning": "This will also delete all associated subtasks, dependencies, and comments. This action cannot be undone.",
-      "cancel": "Cancel",
-      "deletingLabel": "Deleting...",
-      "deleteLabel": "Delete Work Item"
-    },
-    "errors": {
-      "loadFailed": "Failed to load work items. Please try again.",
-      "deleteFailed": "Failed to delete work item. Please try again."
-    },
-    "shortcuts": {
-      "newWorkItem": "New work item",
-      "focusSearch": "Focus search",
-      "selectNext": "Select next item",
-      "selectPrevious": "Select previous item",
-      "openSelected": "Open selected item",
-      "showShortcuts": "Show keyboard shortcuts",
-      "closeOrCancel": "Close dialog or cancel"
+    "bulk": {
+      "setStatus": "Set status",
+      "setArea": "Set area",
+      "setAreaTitle_one": "Set area for {{count}} task",
+      "setAreaTitle_other": "Set area for {{count}} tasks",
+      "updated": "{{count}} of {{total}} updated.",
+      "partial": "{{count}} of {{total}} updated. The others couldn't be changed."
     }
   },
   "create": {
-    "backToWorkItems": "← Back to Work Items",
-    "pageTitle": "Create Work Item",
-    "loading": "Loading...",
-    "thisItemLabel": "This item",
     "fields": {
       "title": "Title",
-      "titleRequired": "*",
-      "titlePlaceholder": "Enter work item title",
+      "titlePlaceholder": "What needs doing?",
       "titleRequiredError": "Title is required",
       "description": "Description",
       "descriptionPlaceholder": "Describe the work to be done",
       "status": "Status",
-      "statusOptions": {
-        "notStarted": "Not Started",
-        "inProgress": "In Progress",
-        "completed": "Completed"
-      },
-      "assignedTo": "Assigned To",
-      "unassigned": "Unassigned",
+      "assignedTo": "Who",
       "area": "Area",
       "durationDays": "Duration (days)",
-      "durationError": "Duration must be a positive number",
-      "startAfter": "Start After",
-      "startBefore": "Start Before",
-      "constraintsError": "Start after date must be before or equal to start before date",
-      "tags": "Tags",
-      "dependencies": "Dependencies"
-    },
-    "pendingDeps": {
-      "ariaLabel": "Pending dependencies",
-      "thisItemPredecessor": "This item must {{predecessorVerb}} before \"{{otherItemTitle}}\" can {{successorVerb}}",
-      "otherItemPredecessor": "\"{{otherItemTitle}}\" must {{predecessorVerb}} before this item can {{successorVerb}}",
-      "removeAriaLabel": "Remove dependency involving {{otherItemTitle}}"
-    },
-    "actions": {
-      "cancel": "Cancel",
-      "creating": "Creating...",
-      "create": "Create Work Item"
+      "durationError": "Duration must be 0 or more days.",
+      "startAfter": "Not before",
+      "startBefore": "Start by",
+      "constraintsError": "Start by can't be before Not before.",
+      "dependencies": "Waits for",
+      "plannedCost": "Planned cost",
+      "plannedCostHint": "Creates the first cost line. Add more on the task page."
     },
     "errors": {
       "loadFailed": "Failed to load form data. Please try again.",
-      "createFailed": "Failed to create work item. Please try again."
+      "costLineFailed": "Task created, but its planned cost couldn't be saved. Add it on the Cost tab."
+    },
+    "added": "Task ‘{{title}}’ added.",
+    "waitsFor": {
+      "remove": "Remove {{title}}",
+      "count_one": "{{count}} selected",
+      "count_other": "{{count}} selected"
     }
   },
-  "picker": {
-    "placeholder": "Search work items...",
-    "emptyHint": "Type to search work items",
-    "noResults": "No matching work items found",
-    "loadError": "Failed to load work items",
-    "searchError": "Failed to search work items"
-  },
-  "detail": {
-    "loading": "Loading work item...",
-    "notFound": {
-      "title": "Work Item Not Found",
-      "back": "Back to Work Items"
+  "taskPage": {
+    "typeLabel": "Task",
+    "strip": {
+      "when": "When",
+      "where": "Where",
+      "who": "Who",
+      "cost": "Expected cost",
+      "waitsFor": "Waits for",
+      "holdsUp": "Holds up",
+      "noDates": "No dates yet",
+      "dateRange": "{{start}} – {{end}}",
+      "nothing": "Nothing",
+      "taskCount_one": "{{count}} task",
+      "taskCount_other": "{{count}} tasks",
+      "grantsMore_one": "{{name}} and {{count}} more",
+      "grantsMore_other": "{{name}} and {{count}} more"
     },
-    "error": {
-      "title": "Error",
-      "fallback": "An error occurred while loading the work item.",
-      "back": "Back to Work Items",
-      "retry": "Retry"
-    },
-    "nav": {
-      "backToSchedule": "← Back to Schedule",
-      "toWorkItems": "To Work Items",
-      "backToWorkItems": "← Back to Work Items",
-      "toSchedule": "To Schedule"
-    },
-    "titleEdit": {
-      "save": "Save",
-      "cancel": "Cancel"
-    },
-    "statusOptions": {
-      "notStarted": "Not Started",
-      "inProgress": "In Progress",
-      "completed": "Completed"
-    },
-    "sections": {
-      "description": "Description",
-      "schedule": "Schedule",
-      "scheduleDescription": "Start and end dates are computed by the scheduling engine based on constraints and dependencies.",
-      "assignment": "Assignment",
+    "loading": "Loading the task…",
+    "overview": {
+      "details": "Details",
+      "noDescription": "No description yet",
+      "whoWhere": "Who and where",
+      "who": "Who",
       "area": "Area",
-      "tags": "Tags",
-      "notes": "Notes",
-      "subtasks": "Subtasks",
-      "constraints": "Constraints",
-      "dependentHouseholdItems": "Dependent Household Items"
+      "saveError": "Couldn't save the task.",
+      "add": "Add",
+      "addMenu": "Add to this task",
+      "addChecklistItem": "Checklist item",
+      "addNote": "Note",
+      "usersLoadError": "Couldn't load the household members."
     },
-    "description": {
-      "noDescription": "No description",
-      "clickToEdit": "Click to edit",
-      "save": "Save",
-      "cancel": "Cancel"
-    },
-    "schedule": {
-      "startDate": "Start Date",
-      "endDate": "End Date",
-      "notScheduled": "Not scheduled",
-      "delayed": "Delayed by {{count}} {{unit}}",
-      "day": "day",
-      "days": "days"
-    },
-    "assignment": {
-      "assignedTo": "Assigned To",
-      "unassigned": "Unassigned"
-    },
-    "area": {
-      "label": "Area"
+    "checklist": {
+      "title": "Checklist",
+      "newItem": "New checklist item",
+      "add": "Add",
+      "actions": "Actions for {{title}}",
+      "rename": "Rename",
+      "moveUp": "Move up",
+      "moveDown": "Move down",
+      "delete": "Delete",
+      "renameTitle": "Rename checklist item",
+      "name": "Name",
+      "nameRequired": "Enter a name.",
+      "addError": "Couldn't add the checklist item.",
+      "updateError": "Couldn't update the checklist item.",
+      "deleteError": "Couldn't delete the checklist item.",
+      "position": "{{title}} moved to position {{position}} of {{count}}."
     },
     "notes": {
-      "placeholder": "Add a note...",
-      "adding": "Adding...",
-      "addNote": "Add Note",
-      "noNotes": "No notes yet. Use the form above to add one.",
-      "save": "Save",
-      "cancel": "Cancel",
+      "title": "Notes",
+      "add": "Add note",
+      "addTitle": "Add note",
+      "editTitle": "Edit note",
+      "note": "Note",
+      "noteRequired": "Write the note first.",
+      "byline": "{{name}} · {{date}}",
+      "unknownAuthor": "Unknown",
+      "actions": "Actions for the note from {{date}}",
       "edit": "Edit",
       "delete": "Delete",
-      "unknown": "Unknown"
+      "deleteTitle": "Delete this note?",
+      "deleteError": "Couldn't delete the note.",
+      "loadError": "Couldn't load the notes."
     },
-    "subtasks": {
-      "placeholder": "Add a subtask...",
-      "adding": "Adding...",
-      "add": "Add",
-      "noSubtasks": "No subtasks yet. Add one above.",
-      "save": "Save",
-      "cancel": "Cancel",
-      "moveUp": "Move up",
-      "moveDown": "Move down"
-    },
-    "constraints": {
+    "timing": {
+      "dates": "Dates",
+      "start": "Start",
+      "end": "End",
+      "planned": "Planned: {{range}}",
+      "started": "Started",
+      "finished": "Finished",
       "duration": "Duration",
-      "durationDays": "Duration (days)",
-      "dateConstraints": "Date Constraints",
-      "startAfter": "Start After",
-      "startBefore": "Start Before",
-      "actualStart": "Actual Start",
-      "actualEnd": "Actual End",
-      "clearStartAfter": "Clear start after date",
-      "clearStartBefore": "Clear start before date",
-      "clearActualStart": "Clear actual start date",
-      "clearActualEnd": "Clear actual end date",
-      "dependencies": "Dependencies",
-      "dependencyBuilder": {
-        "searchPlaceholder": "Search work items...",
-        "finish": "finish",
-        "start": "start",
-        "before": "before",
-        "can": "can",
-        "must": "must",
-        "predecessorVerbAriaLabel": "Predecessor verb",
-        "successorVerbAriaLabel": "Successor verb"
-      },
-      "requiredMilestones": "Required Milestones",
-      "requiredMilestonesDesc": "Milestones that must be completed before this work item can start.",
-      "noRequiredMilestones": "No required milestones",
-      "linkedMilestones": "Linked Milestones",
-      "linkedMilestonesDesc": "Milestones this work item contributes to.",
-      "noLinkedMilestones": "No linked milestones",
-      "selectMilestone": "Select milestone...",
-      "selectMilestonePlaceholder": "Select milestone...",
-      "selectRequiredMilestoneAriaLabel": "Select required milestone to add",
-      "selectLinkedMilestoneAriaLabel": "Select milestone to link",
-      "addMilestone": "Add",
-      "adding": "Adding...",
-      "linkMilestone": "Link",
-      "linking": "Linking...",
-      "removeRequiredMilestoneAriaLabel": "Remove required milestone: {{name}}",
-      "removeLinkedMilestoneAriaLabel": "Remove linked milestone: {{name}}"
+      "durationDays_one": "{{count}} day",
+      "durationDays_other": "{{count}} days",
+      "finishedBeforeStarted": "Finished can't be before Started.",
+      "notScheduled": "Not scheduled",
+      "reschedule": "Reschedule…",
+      "constraints": "Constraints",
+      "notBefore": "Not before",
+      "startBy": "Start by",
+      "saveError": "Couldn't save the dates.",
+      "waitsFor": "Waits for",
+      "waitsForEmpty": "This task doesn't wait for another task.",
+      "waitingForThis": "Waiting for this task",
+      "waitingForThisEmpty": "No task waits for this one.",
+      "add": "Add",
+      "lag_one": "{{count}} day later",
+      "lag_other": "{{count}} days later",
+      "lead_one": "{{count}} day earlier",
+      "lead_other": "{{count}} days earlier",
+      "milestones": "Milestones",
+      "milestonesEmpty": "Not linked to a milestone.",
+      "linkMilestone": "Link milestone",
+      "relationRequired": "Waits for",
+      "relationLinked": "Counts toward",
+      "purchases": "Purchases waiting for this task",
+      "depError": "Couldn't add these dependencies: {{titles}}",
+      "loadError": "Couldn't load the links."
     },
-    "householdItems": {
-      "noItems": "No household items depend on this work item.",
-      "categories": {
-        "furniture": "Furniture",
-        "appliances": "Appliances",
-        "fixtures": "Fixtures",
-        "decor": "Decor",
-        "electronics": "Electronics",
-        "outdoor": "Outdoor",
-        "storage": "Storage",
-        "other": "Other"
-      },
-      "statuses": {
-        "planned": "Planned",
-        "purchased": "Purchased",
-        "scheduled": "Scheduled",
-        "arrived": "Arrived"
-      }
+    "dependencyDialog": {
+      "addWaitsForTitle": "Add a task this one waits for",
+      "addWaitingTitle": "Add a task that waits for this one",
+      "editTitle": "Dependency: {{title}}",
+      "task": "Task",
+      "taskRequired": "Choose a task.",
+      "type": "How they connect",
+      "lag": "Lag in days",
+      "lagHint": "A negative number lets them overlap.",
+      "lagError": "Enter a whole number of days."
     },
-    "footer": {
-      "createdBy": "Created by {{name}} on {{date}}",
-      "lastUpdated": "Last updated {{date}}",
-      "deleteWorkItem": "Delete Work Item"
+    "milestoneDialog": {
+      "title": "Link milestone",
+      "relation": "Relation",
+      "relationRequired": "This task waits for the milestone",
+      "relationLinked": "This task counts toward the milestone",
+      "milestone": "Milestone",
+      "milestoneRequired": "Choose a milestone."
     },
-    "modals": {
-      "deleteWorkItem": {
-        "title": "Delete Work Item?",
-        "text": "Are you sure you want to delete \"{{title}}\"? This action cannot be undone.",
-        "cancel": "Cancel",
-        "deleting": "Deleting...",
-        "delete": "Delete"
-      },
-      "deleteNote": {
-        "title": "Delete Note?",
-        "text": "Are you sure you want to delete this note? This action cannot be undone.",
-        "cancel": "Cancel",
-        "delete": "Delete"
-      },
-      "deleteSubtask": {
-        "title": "Delete Subtask?",
-        "text": "Are you sure you want to delete this subtask? This action cannot be undone.",
-        "cancel": "Cancel",
-        "delete": "Delete"
-      },
-      "removeDependency": {
-        "title": "Remove Dependency?",
-        "textPredecessor": "This item will no longer depend on \"{{title}}\". This action cannot be undone.",
-        "textSuccessor": "This item will no longer block \"{{title}}\". This action cannot be undone.",
-        "cancel": "Cancel",
-        "remove": "Remove"
-      },
-      "deleteBudgetLine": {
-        "title": "Delete Budget Line?",
-        "text": "Are you sure you want to delete this budget line? This action cannot be undone.",
-        "cancel": "Cancel",
-        "delete": "Delete"
-      }
+    "cost": {
+      "grants": "Grants",
+      "grantsEmpty": "No grant covers this task.",
+      "add": "Add",
+      "loadError": "Couldn't load the list.",
+      "linkError": "Couldn't add it. Try again."
     },
-    "inlineErrors": {
-      "updateTitle": "Failed to update title",
-      "updateDescription": "Failed to update description",
-      "updateStatus": "Failed to update status",
-      "updateAssignment": "Failed to update assignment",
-      "updateArea": "Failed to update area",
-      "updateDuration": "Failed to update duration",
-      "updateStartAfter": "Failed to update startAfter",
-      "updateStartBefore": "Failed to update startBefore",
-      "updateActualStartDate": "Failed to update actual start date",
-      "updateActualEndDate": "Failed to update actual end date",
-      "addNote": "Failed to add note",
-      "updateNote": "Failed to update note",
-      "deleteNote": "Failed to delete note",
-      "addSubtask": "Failed to add subtask",
-      "updateSubtask": "Failed to update subtask",
-      "deleteSubtask": "Failed to delete subtask",
-      "reorderSubtasks": "Failed to reorder subtasks",
-      "addDependency": "Failed to add dependency",
-      "removeDependency": "Failed to remove dependency",
-      "addRequiredMilestone": "Failed to add required milestone",
-      "requiredMilestoneAlreadyLinked": "This milestone is already a required dependency",
-      "removeRequiredMilestone": "Failed to remove required milestone",
-      "addLinkedMilestone": "Failed to add linked milestone",
-      "linkedMilestoneAlreadyLinked": "This milestone is already linked",
-      "removeLinkedMilestone": "Failed to remove linked milestone",
-      "loadFailed": "Failed to load work item. Please try again.",
-      "linkSubsidy": "Failed to link subsidy program",
-      "unlinkSubsidy": "Failed to unlink subsidy program",
-      "alreadyLinkedSubsidy": "This subsidy program is already linked",
-      "unlinkInvoice": "Failed to unlink budget line from invoice",
-      "deleteWorkItem": "Failed to delete work item"
+    "diary": {
+      "title": "Site diary",
+      "logForTask": "Log for this task",
+      "forCompany": "Entries for {{company}}",
+      "forTask": "Entries for this task",
+      "otherEntries": "Other entries",
+      "fromPhotoTags": "from photo tags and dates",
+      "empty": "No entries for this task yet.",
+      "loadError": "Couldn't load the entries.",
+      "showAll": "Show all in the Site diary",
+      "srCount_one": "{{count}} entry",
+      "srCount_other": "{{count}} entries"
     },
-    "dismissError": "Dismiss error",
+    "history": {
+      "title": "History",
+      "empty": "Nothing has happened to this task yet.",
+      "loadError": "Couldn't load the history.",
+      "showAll": "Show all in History",
+      "created": "Created by {{name}} on {{date}}",
+      "createdUnknown": "Created on {{date}}",
+      "updated": "Last updated {{date}}"
+    },
+    "deleteError": "Couldn't delete the task.",
     "shortcuts": {
-      "editTitle": "Edit title",
-      "deleteWorkItem": "Delete work item (Delete / Backspace)",
-      "cancelOrClose": "Cancel edit or close dialog",
-      "showShortcuts": "Show keyboard shortcuts"
+      "edit": "Edit the task details",
+      "delete": "Delete the task"
     }
   }
 }

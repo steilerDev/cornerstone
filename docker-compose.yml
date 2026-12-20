@@ -11,6 +11,7 @@ services:
     # Optional configuration — add to your .env file:
     # environment:
     #   - EXTERNAL_URL=https://myhouse.example.com               # Public-facing base URL (required behind reverse proxy)
+    #   - MCP_ENABLED=true                                       # MCP + OAuth for AI agents (needs EXTERNAL_URL; default true)
     #   - CURRENCY=EUR                                          # ISO 4217 currency code for display (default: EUR)
     #   - PAPERLESS_URL=http://paperless:8000          # Internal URL used by the server for API calls
     #   - PAPERLESS_API_TOKEN=your-paperless-api-token
@@ -18,7 +19,8 @@ services:
     #   - PAPERLESS_FILTER_TAG=cornerstone                      # Optional: only show documents with this Paperless-ngx tag
     #   - BACKUP_DIR=/backups                                   # Backup destination directory (default: /backups)
     #   - BACKUP_CADENCE=0 2 * * *                              # Cron expression for scheduled backups (e.g., daily at 2 AM)
-    #   - BACKUP_RETENTION=7                                    # Maximum number of backup archives to retain
+    #   - BACKUP_RETENTION=7                                    # Maximum number of local backup archives to retain (uploaded backups are kept)
+    #   - BACKUP_UPLOAD_MAX_SIZE_MB=20480                       # Maximum size of an uploaded backup in MB (default: 20480 = 20 GB)
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://localhost:3000/api/health').then(r=>{if(!r.ok)throw r.status}).catch(()=>process.exit(1))"]

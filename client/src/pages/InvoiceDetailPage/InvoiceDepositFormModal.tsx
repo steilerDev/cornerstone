@@ -1,11 +1,14 @@
 import { useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
+import { INVOICE_DEPOSIT_STATUSES } from '@cornerstone/shared';
+import { useStatusBadgeVariants } from '../../hooks/useStatusBadgeVariants.js';
 import type {
   BudgetSource,
   InvoiceDeposit,
   InvoiceDepositStatus,
   InvoiceDepositEntryType,
 } from '@cornerstone/shared';
+import { parseAmount, computeDepositExcess } from '../../lib/quotationConversion.js';
 import { createDeposit, updateDeposit } from '../../lib/invoiceDepositsApi.js';
 import { ApiClientError } from '../../lib/apiClient.js';
 import { useFormatters } from '../../lib/formatters.js';
@@ -13,7 +16,7 @@ import { translateApiError } from '../../lib/errorTranslation.js';
 import { Modal } from '../../components/Modal/Modal.js';
 import { FormError } from '../../components/FormError/FormError.js';
 import sharedStyles from '../../styles/shared.module.css';
-import styles from './InvoiceDepositsSection.module.css';
+import styles from './InvoiceDepositFormModal.module.css';
 
 export interface DepositFormState {
   amount: string;
@@ -44,13 +47,19 @@ export interface InvoiceDepositFormModalProps {
   invoiceId: string;
   mode: 'add' | 'edit';
   deposit?: InvoiceDeposit | null;
+  /** Edit mode: the name of the entry ("Progress payment 2"), used in the title. */
+  name?: string;
   initialValues?: Partial<DepositFormState>;
   lockEntryType?: boolean;
-  budgetSources: BudgetSource[];
+  budgetSources: readonly BudgetSource[];
   /** Number of distinct sources in the invoice's budget lines (hint display). Hint hidden when undefined. */
   budgetLineSourceCount?: number;
   /** The source with the largest sum (hint display). */
   largestBudgetSourceId?: string | null;
+  /** Invoice amount, for the over-deposit warning. Warning hidden when undefined. */
+  invoiceAmount?: number;
+  /** Existing entries of the invoice, for the over-deposit warning. */
+  existingEntries?: InvoiceDeposit[];
   onSaved: (deposit: InvoiceDeposit) => void;
   onClose: () => void;
 }
@@ -79,23 +88,31 @@ export function InvoiceDepositFormModal({
   invoiceId,
   mode,
   deposit,
+  name,
   initialValues,
   lockEntryType = false,
   budgetSources,
   budgetLineSourceCount,
   largestBudgetSourceId = null,
+  invoiceAmount,
+  existingEntries,
   onSaved,
   onClose,
 }: InvoiceDepositFormModalProps) {
   const { formatCurrency } = useFormatters();
   const { t } = useTranslation('budget');
   const { t: tErrors } = useTranslation('errors');
+  const statusVariants = useStatusBadgeVariants();
   const [form, setForm] = useState<DepositFormState>(() =>
     buildInitialForm(mode, deposit, initialValues),
   );
   const [isMutating, setIsMutating] = useState(false);
   const [error, setError] = useState('');
   const isEdit = mode === 'edit';
+  const excess =
+    form.entryType === 'deposit' && invoiceAmount !== undefined && existingEntries
+      ? computeDepositExcess(invoiceAmount, existingEntries, parseAmount(form.amount), deposit?.id)
+      : 0;
 
   const handleClose = () => {
     if (!isMutating) onClose();
@@ -152,7 +169,6 @@ export function InvoiceDepositFormModal({
           await updateDeposit(invoiceId, deposit.id, {
             amount,
             dueDate: form.dueDate,
-            status: form.status as InvoiceDepositStatus,
             description: form.description.trim() || null,
             budgetSourceId: form.budgetSourceId ?? null,
             ...dateFields,
@@ -164,23 +180,7 @@ export function InvoiceDepositFormModal({
     } catch (err) {
       if (err instanceof ApiClientError) {
         const code = err.error.code;
-        if (code === 'DEPOSITS_EXCEED_INVOICE_TOTAL' && deposit?.entryType === 'refund') {
-          const minimumRefundAmount =
-            (err.error.details as { minimumRefundAmount?: number })?.minimumRefundAmount ?? 0;
-          setError(
-            t('budget:invoiceDetail.deposits.errors.refundReductionExceedsTotal', {
-              minimumRefundAmount: formatCurrency(minimumRefundAmount),
-            }),
-          );
-        } else if (code === 'DEPOSITS_EXCEED_INVOICE_TOTAL') {
-          const availableHeadroom =
-            (err.error.details as { availableHeadroom?: number })?.availableHeadroom ?? 0;
-          setError(
-            t('budget:invoiceDetail.deposits.errors.exceedsTotal', {
-              availableHeadroom: formatCurrency(availableHeadroom),
-            }),
-          );
-        } else if (code === 'REFUND_EXCEEDS_INVOICE') {
+        if (code === 'REFUND_EXCEEDS_INVOICE') {
           const availableHeadroom =
             (err.error.details as { availableHeadroom?: number })?.availableHeadroom ?? 0;
           setError(
@@ -213,8 +213,10 @@ export function InvoiceDepositFormModal({
     <Modal
       title={
         isEdit
-          ? t('budget:invoiceDetail.deposits.modal.editTitle')
-          : t('budget:invoiceDetail.deposits.modal.addTitle')
+          ? t('budget:invoiceDetail.deposits.modal.editTitle', { name: name ?? '' })
+          : form.entryType === 'refund'
+            ? t('budget:invoiceDetail.deposits.modal.addRefundTitle')
+            : t('budget:invoiceDetail.deposits.modal.addTitle')
       }
       onClose={handleClose}
       className={styles.modal}
@@ -341,16 +343,29 @@ export function InvoiceDepositFormModal({
               value={form.amount}
               onChange={(e) => setForm({ ...form, amount: e.target.value })}
               className={sharedStyles.input}
-              placeholder={t('budget:invoiceDetail.deposits.form.amountPlaceholder')}
               min="0.01"
               step="0.01"
               required
               disabled={isMutating}
+              aria-describedby={excess > 0 ? 'deposit-amount-warning' : undefined}
               onWheel={(e) => e.currentTarget.blur()}
             />
             {form.entryType === 'refund' && (
               <div className={styles.charCounter}>
                 {t('budget:invoiceDetail.deposits.form.refundAmountHint')}
+              </div>
+            )}
+            {excess > 0 && (
+              <div
+                id="deposit-amount-warning"
+                className={sharedStyles.bannerWarning}
+                role="status"
+                aria-atomic="true"
+                data-testid="deposit-exceeds-warning"
+              >
+                {t('budget:invoiceDetail.deposits.form.exceedsInvoiceWarning', {
+                  amount: formatCurrency(excess),
+                })}
               </div>
             )}
           </div>
@@ -374,23 +389,27 @@ export function InvoiceDepositFormModal({
           </div>
         </div>
 
-        {/* Row 2: status */}
-        <div className={styles.formField}>
-          <label htmlFor="deposit-status" className={styles.label}>
-            {t('budget:invoiceDetail.deposits.form.status')}
-          </label>
-          <select
-            id="deposit-status"
-            value={form.status}
-            onChange={(e) => setForm({ ...form, status: e.target.value as InvoiceDepositStatus })}
-            className={sharedStyles.select}
-            disabled={isMutating}
-          >
-            <option value="pending">{t('invoiceDetail.statusLabels.pending')}</option>
-            <option value="paid">{t('invoiceDetail.statusLabels.paid')}</option>
-            <option value="claimed">{t('invoiceDetail.statusLabels.claimed')}</option>
-          </select>
-        </div>
+        {/* Row 2: status (add only; existing entries change status from the status menu) */}
+        {!isEdit && (
+          <div className={styles.formField}>
+            <label htmlFor="deposit-status" className={styles.label}>
+              {t('budget:invoiceDetail.deposits.form.status')}
+            </label>
+            <select
+              id="deposit-status"
+              value={form.status}
+              onChange={(e) => setForm({ ...form, status: e.target.value as InvoiceDepositStatus })}
+              className={sharedStyles.select}
+              disabled={isMutating}
+            >
+              {INVOICE_DEPOSIT_STATUSES.map((status) => (
+                <option key={status} value={status}>
+                  {statusVariants.progressPayment[status].label}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
 
         {/* Row 3: paidDate (conditional) */}
         <div

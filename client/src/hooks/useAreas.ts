@@ -1,6 +1,11 @@
 import { useTranslation } from 'react-i18next';
 import { useState, useEffect } from 'react';
-import type { AreaResponse, CreateAreaRequest, UpdateAreaRequest } from '@cornerstone/shared';
+import type {
+  AreaResponse,
+  CreateAreaRequest,
+  DeleteAreaResponse,
+  UpdateAreaRequest,
+} from '@cornerstone/shared';
 import { fetchAreas, createArea, updateArea, deleteArea } from '../lib/areasApi.js';
 import { ApiClientError, NetworkError } from '../lib/apiClient.js';
 import { translateApiError } from '../lib/errorTranslation.js';
@@ -10,26 +15,28 @@ export interface UseAreasResult {
   isLoading: boolean;
   error: string | null;
   refetch: () => void;
-  createArea: (data: CreateAreaRequest) => Promise<AreaResponse | null>;
-  updateArea: (id: string, data: UpdateAreaRequest) => Promise<AreaResponse | null>;
-  deleteArea: (id: string) => Promise<boolean>;
+  createArea: (data: CreateAreaRequest) => Promise<AreaResponse>;
+  updateArea: (id: string, data: UpdateAreaRequest) => Promise<AreaResponse>;
+  deleteArea: (id: string) => Promise<DeleteAreaResponse>;
 }
 
 /**
  * Manages the full CRUD lifecycle for areas.
  * Returns loading, error, and data states following the project's hook conventions.
- * Mutation methods refetch the list after success.
+ * Mutation methods refetch the list after success and throw ApiClientError on failure.
  */
-export function useAreas(): UseAreasResult {
-  const { t } = useTranslation('settings');
+export function useAreas(options: { enabled?: boolean } = {}): UseAreasResult {
+  const { enabled = true } = options;
+  const { t } = useTranslation('areas');
   const { t: tErrors } = useTranslation('errors');
   const { t: tCommon } = useTranslation('common');
   const [areas, setAreas] = useState<AreaResponse[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
+  const [isLoading, setIsLoading] = useState(enabled);
   const [error, setError] = useState<string | null>(null);
   const [fetchCount, setFetchCount] = useState(0);
 
   useEffect(() => {
+    if (!enabled) return;
     let cancelled = false;
 
     async function fetchData() {
@@ -48,7 +55,7 @@ export function useAreas(): UseAreasResult {
           } else if (err instanceof NetworkError) {
             setError(tCommon('requestErrors.network'));
           } else {
-            setError(t('manage.areas.loadError'));
+            setError(t('index.loadFailed'));
           }
         }
       } finally {
@@ -63,45 +70,33 @@ export function useAreas(): UseAreasResult {
     return () => {
       cancelled = true;
     };
-  }, [fetchCount, t, tErrors, tCommon]);
+  }, [enabled, fetchCount, t, tErrors, tCommon]);
 
   function refetch() {
     setFetchCount((c) => c + 1);
   }
 
-  async function handleCreate(data: CreateAreaRequest): Promise<AreaResponse | null> {
-    try {
-      const area = await createArea(data);
-      refetch();
-      return area;
-    } catch {
-      return null;
-    }
+  async function handleCreate(data: CreateAreaRequest): Promise<AreaResponse> {
+    const area = await createArea(data);
+    refetch();
+    return area;
   }
 
-  async function handleUpdate(id: string, data: UpdateAreaRequest): Promise<AreaResponse | null> {
-    try {
-      const area = await updateArea(id, data);
-      refetch();
-      return area;
-    } catch {
-      return null;
-    }
+  async function handleUpdate(id: string, data: UpdateAreaRequest): Promise<AreaResponse> {
+    const area = await updateArea(id, data);
+    refetch();
+    return area;
   }
 
-  async function handleDelete(id: string): Promise<boolean> {
-    try {
-      await deleteArea(id);
-      refetch();
-      return true;
-    } catch {
-      return false;
-    }
+  async function handleDelete(id: string): Promise<DeleteAreaResponse> {
+    const response = await deleteArea(id);
+    refetch();
+    return response;
   }
 
   return {
     areas,
-    isLoading,
+    isLoading: enabled && isLoading,
     error,
     refetch,
     createArea: handleCreate,

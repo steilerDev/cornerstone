@@ -1,215 +1,121 @@
 {
   "overview": {
-    "title": "Budget",
-    "loading": "Loading budget overview...",
+    "loading": "Loading Money",
     "error": "Error",
-    "errorMessage": "Failed to load budget overview. Please try again.",
-    "retry": "Retry",
-    "emptyStateTitle": "No budget data yet",
-    "emptyStateDescription": "Start by adding budget categories, work items with planned costs, and financing sources. Your project budget overview will appear here once data is entered.",
-    "actions": {
-      "addButton": "Add",
-      "addInvoice": "Add Invoice",
-      "addVendor": "Add Vendor"
+    "errorMessage": "Money could not be loaded. Please try again.",
+    "bankOverview": "Budget overview for the bank",
+    "headline": {
+      "label": "Left to spend",
+      "wholeProject": "Whole build",
+      "noFigure": "No figure yet",
+      "needsSetup": "Add a funding source and a cost to see this.",
+      "range": "Range {{from}} to {{to}}",
+      "howCalculated": "How is this calculated?",
+      "formula": "Funding total plus Expected grants minus Expected cost.",
+      "grantsCounted": "Only Approved and Received grants count towards Left to spend.",
+      "cappedLead": "These grants count only up to their limit:"
     },
-    "expectedPayback": "Expected Payback",
-    "costBreakdown": {
-      "tableCaption": "Budget cost breakdown by area and item",
-      "loading": "Loading cost breakdown…",
-      "title": "Cost Breakdown",
-      "emptyState": "No budget data to display",
-      "workItems": "Work Items",
-      "householdItems": "Household Items",
-      "sum": "Sum",
-      "availableFunds": "Available funds",
-      "availableFundsFilter": {
-        "activeFilterCaption": "({{selected}} of {{total}} selected)"
+    "facts": {
+      "fundingTotal": "Funding total",
+      "expectedCost": "Expected cost",
+      "expectedGrants": "Expected grants",
+      "paid": "Paid",
+      "stillToPay": "Still to pay"
+    },
+    "funding": {
+      "heading": "Funding sources",
+      "manage": "Edit or add funding sources",
+      "allocatedLabel": "Allocated",
+      "amountOf": "{{allocated}} of {{amount}}",
+      "overAllocated": "Over-allocated by {{amount}}",
+      "empty": "No funding sources added yet",
+      "emptyAction": "Add your first funding source"
+    },
+    "breakdown": {
+      "heading": "Breakdown",
+      "viewLabel": "Break down by",
+      "view": {
+        "area": "Area",
+        "type": "Type",
+        "category": "Cost category",
+        "source": "Funding source"
       },
-      "remainingBudget": "Remaining Budget",
-      "quoted": "Quoted",
-      "tableHeaders": {
-        "name": "Name",
-        "cost": "Cost",
-        "payback": "Payback",
-        "net": "Net"
-      },
-      "subsidyAdjustments": "Subsidies",
-      "oversubscribed": "This subsidy is oversubscribed, maximum amount is {{amount}}",
-      "area": {
-        "expandArea": "Expand {{name}}",
-        "collapseArea": "Collapse {{name}}",
-        "unassigned": "No Area",
-        "expandWorkItemsLabel": "Expand work item budget by area",
-        "expandHouseholdItemsLabel": "Expand household item budget by area"
-      },
-      "sourceFilter": {
-        "unassigned": "Unassigned",
-        "allSourcesAnnouncement": "Showing all budget lines",
-        "statusAnnouncement": "{{selected}} of {{total}} budget sources selected",
-        "empty": "No budget lines match the selected source filter.",
-        "clear": "Clear filters"
-      },
-      "costBasis": {
-        "label": "Cost Basis",
+      "paymentLabel": "Payment",
+      "payment": {
         "all": "All",
         "paid": "Paid",
-        "outstanding": "Outstanding"
+        "outstanding": "Not yet paid"
       },
-      "refetchError": "Failed to refresh breakdown. Please try again.",
+      "estimateLabel": "Show estimates at",
+      "estimate": {
+        "low": "Low",
+        "expected": "Expected",
+        "high": "High"
+      },
+      "showLabel": "Show",
+      "sourceButton": "Funding source",
+      "sourceCount": "{{selected}} of {{total}}",
+      "sourceTitle": "Funding source",
+      "selectAll": "Select all",
+      "done": "Done",
+      "unassigned": "Unassigned",
+      "keepOne": "Keep at least one funding source selected",
+      "announceSome": "{{selected}} of {{total}} funding sources shown. Expected cost {{amount}}.",
+      "announceAll": "All funding sources shown. Expected cost {{amount}}.",
+      "colName": "Name",
+      "colExpectedCost": "Expected cost",
+      "colGrants": "Grants",
+      "colAfterGrants": "After grants",
+      "colPaid": "Paid",
+      "colStillToPay": "Still to pay",
+      "colNotYetPaid": "Not yet paid",
+      "total": "Total",
+      "totalAdjusted": "Total for the current settings",
+      "noArea": "No area",
+      "noCategory": "No category",
+      "tasks": "Tasks",
+      "purchases": "Purchases",
+      "notYetSplit": "Not yet split",
+      "withoutTask": "Without a task",
+      "expand": "Show {{name}}",
+      "collapse": "Hide {{name}}",
+      "back": "Back to {{name}}",
+      "backToAll": "the breakdown",
+      "drilledIn": "Showing {{name}}",
+      "caption": "Breakdown of the build by {{view}}",
+      "emptyNoLines": "Costs appear here once tasks or purchases have cost lines.",
+      "empty": "Nothing matches these settings.",
+      "resetSettings": "Reset the breakdown settings",
+      "refetchError": "The breakdown could not be refreshed. Please try again.",
       "dismissError": "Dismiss",
-      "sourceRow": {
-        "selectedAriaLabel": "{{name}}, selected — click to deselect",
-        "deselectedAriaLabel": "{{name}}, deselected — click to select"
-      },
-      "sourceImpact": {
-        "allocated": "Allocated",
-        "remaining": "Remaining"
-      },
-      "sourceBadge": {
-        "ariaLabel": "Budget source: {{name}}",
-        "unassigned": "Unassigned"
-      },
-      "perspectiveAriaLabel": "Cost perspective",
-      "perspective": {
-        "min": "Min",
-        "avg": "Avg",
-        "max": "Max"
-      },
-      "expandSubsidyAdjustments": "Expand subsidy adjustments",
-      "expandAvailableFunds": "Expand available funds sources"
+      "printSummary": {
+        "pair": "{{label}}: {{value}}",
+        "view": "View",
+        "payment": "Payment",
+        "estimates": "Estimates",
+        "columns": "Columns",
+        "sources": "Funding sources"
+      }
     }
   },
   "sources": {
-    "title": "Budget",
-    "sectionTitle": "Sources",
-    "addSource": "Add Source",
-    "loading": "Loading budget sources...",
-    "error": "Error",
-    "errorMessage": "Failed to load budget sources. Please try again.",
-    "retry": "Retry",
-    "newBudgetSource": "New Budget Source",
-    "newBudgetSourceDescription": "Budget sources represent financing for your project (e.g., bank loans, credit lines, savings).",
-    "form": {
-      "name": "Name",
-      "type": "Type",
-      "status": "Status",
-      "totalAmount": "Total Amount ($)",
-      "interestRate": "Interest Rate (%)",
-      "terms": "Terms",
-      "reference": "Reference",
-      "contactAddress": "Contact Address",
-      "notes": "Notes",
-      "required": "*",
-      "placeholders": {
-        "name": "e.g., Primary Bank Loan",
-        "interestRate": "e.g., 3.50",
-        "terms": "e.g., 30-year fixed, monthly payments",
-        "reference": "e.g., Loan #12345",
-        "contactAddress": "e.g., 123 Main St, City, State ZIP",
-        "notes": "Optional notes"
-      }
-    },
-    "validation": {
-      "nameRequired": "Source name is required",
-      "amountRequired": "Total amount must be a non-negative number",
-      "interestRateInvalid": "Interest rate must be a non-negative number"
-    },
-    "buttons": {
-      "create": "Create Source",
-      "creating": "Creating...",
-      "save": "Save",
-      "saving": "Saving...",
-      "cancel": "Cancel",
-      "edit": "Edit",
-      "delete": "Delete",
-      "deleting": "Deleting...",
-      "deleteConfirm": "Delete Source"
-    },
-    "sourcesList": {
-      "title": "Sources",
-      "empty": "No budget sources yet. Add your first financing source to start tracking project funding.",
-      "system": "System"
-    },
-    "deleteModal": {
-      "title": "Delete Budget Source",
-      "confirm": "Are you sure you want to delete the budget source \"{{name}}\"?",
-      "warning": "This action cannot be undone. The source will be permanently removed.",
-      "conflictError": "This budget source cannot be deleted because it is currently referenced by one or more budget entries."
-    },
-    "messages": {
-      "created": "Budget source \"{{name}}\" created successfully",
-      "updated": "Budget source \"{{name}}\" updated successfully",
-      "deleted": "Budget source \"{{name}}\" deleted successfully",
-      "createError": "Failed to create budget source. Please try again.",
-      "updateError": "Failed to update budget source. Please try again.",
-      "deleteError": "Failed to delete budget source. Please try again."
-    },
-    "sourceTypes": {
-      "bank_loan": "Bank Loan",
-      "credit_line": "Credit Line",
-      "savings": "Savings",
-      "other": "Other",
-      "discretionary": "Discretionary"
-    },
-    "sourceStatus": {
-      "active": "Active",
-      "exhausted": "Exhausted",
-      "closed": "Closed"
-    },
-    "barChart": {
-      "claimed": "Claimed",
-      "paidUnclaimed": "Paid (unclaimed)",
-      "projected": "Projected",
-      "projectedRange": "Projected",
-      "projectedUncertainty": "Projected uncertainty",
-      "overflow": "Overflow",
-      "ofTotal": "of total",
-      "remaining": "Remaining",
-      "rate": "Rate",
-      "headroom": "Headroom",
-      "totalBadge": "Total: {{amount}}",
-      "totalBadgeAriaLabel": "Total amount: {{amount}}",
-      "summaryProjectedLabel": "Projected",
-      "summaryPaidLabel": "Paid",
-      "summaryClaimedLabel": "Claimed",
-      "srOnly": "Claimed {{claimed}}, Paid {{paid}}, Projected {{projectedMin}} to {{projectedMax}}, of total {{total}}"
-    },
-    "summary": {
-      "remainingLabel": "Remaining"
-    },
     "lines": {
-      "expand": "Show lines",
-      "collapse": "Hide lines",
-      "loadingLabel": "Loading budget lines…",
-      "empty": "No budget lines assigned",
-      "emptyDescription": "Budget lines from work items and household items appear here when assigned to this source.",
-      "workItemSection": "Work Item Lines",
-      "householdItemSection": "Household Item Lines",
+      "loadingLabel": "Loading lines…",
+      "empty": "No cost lines use this funding source",
+      "emptyDescription": "Cost lines of tasks and purchases appear here when this funding source pays for them.",
       "unassignedArea": "No Area",
-      "fetchError": "Could not load budget lines.",
-      "retry": "Retry",
       "areaLineCount_one": "{{count}} line",
       "areaLineCount_other": "{{count}} lines",
-      "expandAriaLabel": "Expand budget lines for {{name}}",
-      "collapseAriaLabel": "Collapse budget lines for {{name}}",
-      "panelAriaLabel": "Budget lines for {{name}}",
-      "categoryVendorSeparator": " · ",
+      "panelAriaLabel": "Cost lines that {{name}} pays for",
       "confidence": {
         "own_estimate": "Own estimate",
-        "professional_estimate": "Pro estimate",
-        "quote": "Quote",
+        "professional_estimate": "Professional estimate",
+        "quote": "Offer",
         "invoice": "Invoice"
       },
-      "invoiceLinked": "Invoiced",
       "invoiceStatus": {
-        "none": "Not invoiced",
-        "pending": "Pending",
-        "paid": "Paid",
-        "claimed": "Claimed",
-        "quotation": "Quotation"
-      },
-      "typeColumnHeader": "Type",
-      "statusColumnHeader": "Status"
+        "none": "Not invoiced"
+      }
     },
     "budgetLines": {
       "move": {
@@ -219,591 +125,162 @@
         "navigateToItem": "Open {{name}}",
         "selectedCount_one": "{{count}} line selected",
         "selectedCount_other": "{{count}} lines selected",
-        "openModalButton": "Move to another source…",
-        "modalTitle": "Move lines to another source",
+        "modalTitle": "Move lines to another funding source",
         "movingCount_one": "Moving {{count}} line from {{sourceName}}",
         "movingCount_other": "Moving {{count}} lines from {{sourceName}}",
-        "targetLabel": "Destination source",
-        "pickerPlaceholder": "Search sources…",
-        "pickerEmpty": "No other sources found",
-        "claimedWarningHeading_one": "{{count}} line has a claimed invoice",
-        "claimedWarningHeading_other": "{{count}} lines have a claimed invoice",
-        "claimedWarningBody": "Reassigning these lines will not affect the invoice claim. Verify with your accountant before proceeding.",
-        "understoodLabel": "I understand this will reassign lines with a claimed invoice",
+        "targetLabel": "Where the lines go",
+        "pickerPlaceholder": "Find a funding source by name…",
+        "pickerEmpty": "No other funding source found",
+        "claimedWarningHeading_one": "{{count}} line has a submitted invoice",
+        "claimedWarningHeading_other": "{{count}} lines have a submitted invoice",
+        "claimedWarningBody": "Moving these lines does not change what was already submitted to the bank. Check with your accountant before you continue.",
+        "understoodLabel": "I understand this will reassign lines with a submitted invoice",
         "confirmButton": "Move lines",
         "confirmDisabledHint": "Check the \"I understand\" checkbox to enable confirmation",
-        "confirmDisabledNoTarget": "Select a destination source to enable confirmation",
-        "successToast_one": "Moved {{count}} line to {{targetName}}",
-        "successToast_other": "Moved {{count}} lines to {{targetName}}",
+        "confirmDisabledNoTarget": "Choose the new funding source first",
         "genericError": "Failed to move lines. Please try again."
       }
-    },
-    "docs": {
-      "expand": "Show documents",
-      "collapse": "Hide documents",
-      "expandAriaLabel": "Show documents for {{name}}",
-      "collapseAriaLabel": "Hide documents for {{name}}",
-      "panelAriaLabel": "Documents for {{name}}"
-    },
-    "generateReport": "Generate Report",
-    "generateReportMenuAriaLabel": "Generate report for {{name}}"
-  },
-  "vendors": {
-    "title": "Vendors",
-    "sectionTitle": "Vendors",
-    "addVendor": "Add Vendor",
-    "addFirstVendor": "Add First Vendor",
-    "loading": "Loading vendors...",
-    "error": "Error",
-    "errorMessage": "Failed to load vendors. Please try again.",
-    "retry": "Retry",
-    "noVendorsTitle": "No vendors yet",
-    "noVendorsDescription": "Add your first vendor or contractor to track who is working on your project.",
-    "searchPlaceholder": "Search vendors by name or specialty...",
-    "sortBy": "Sort by:",
-    "sortAsc": "↑ Asc",
-    "sortDesc": "↓ Desc",
-    "dateAdded": "Date Added",
-    "lastUpdated": "Last Updated",
-    "noSearchResults": "No vendors match your search",
-    "tryDifferentSearch": "Try different search terms or clear the search to see all vendors.",
-    "clearSearch": "Clear Search",
-    "pagination": "Showing {{from}} to {{to}} of {{total}} vendors",
-    "previous": "Previous",
-    "next": "Next",
-    "form": {
-      "name": "Name",
-      "specialty": "Specialty",
-      "phone": "Phone",
-      "email": "Email",
-      "address": "Address",
-      "notes": "Notes",
-      "trade": "Trade",
-      "required": "*",
-      "placeholders": {
-        "name": "e.g., Smith Plumbing Co.",
-        "specialty": "e.g., Plumbing, Electrical, Roofing",
-        "phone": "e.g., +1 555-123-4567",
-        "email": "e.g., contact@smithplumbing.com",
-        "address": "e.g., 123 Main St, Springfield, IL 62701",
-        "notes": "Any additional notes about this vendor...",
-        "trade": "Select a trade..."
-      }
-    },
-    "validation": {
-      "nameRequired": "Vendor name is required.",
-      "nameTooLong": "Vendor name must be 200 characters or less."
-    },
-    "buttons": {
-      "create": "Add Vendor",
-      "creating": "Adding...",
-      "save": "Save Changes",
-      "saving": "Saving...",
-      "cancel": "Cancel",
-      "edit": "Edit",
-      "delete": "Delete",
-      "deleting": "Deleting...",
-      "view": "View",
-      "viewDetails": "View Details",
-      "retry": "Retry"
-    },
-    "tableHeaders": {
-      "name": "Name",
-      "trade": "Trade",
-      "contactInfo": "Contact",
-      "address": "Address",
-      "notes": "Notes",
-      "createdAt": "Date Added",
-      "updatedAt": "Last Updated"
-    },
-    "searchAriaLabel": "Search vendors",
-    "modal": {
-      "title": "Add Vendor",
-      "description": "Add a vendor or contractor involved in your construction project.",
-      "deleteTitle": "Delete Vendor",
-      "deleteConfirm": "Are you sure you want to delete \"{{name}}\"?",
-      "deleteWarning": "This action cannot be undone.",
-      "deleteError": "This vendor cannot be deleted because they have associated invoices or work items. Remove those references first."
-    },
-    "messages": {
-      "createError": "Failed to create vendor. Please try again.",
-      "updateError": "Failed to update vendor. Please try again.",
-      "deleteError": "Failed to delete vendor. Please try again."
     }
   },
-  "vendorDetail": {
-    "loading": "Loading vendor...",
-    "error": "Error",
-    "backToVendors": "Back to Vendors",
-    "retry": "Retry",
-    "vendorNotFound": "Vendor not found. It may have been deleted.",
-    "vendorInformation": "Vendor Information",
-    "totalInvoices": "Total Invoices",
-    "outstandingBalance": "Outstanding Balance",
-    "invoices": "Invoices",
-    "addInvoice": "Add Invoice",
-    "invoicesLoading": "Loading invoices...",
-    "noInvoicesYet": "No invoices yet.",
-    "noInvoicesHint": "Click \"Add Invoice\" to record the first invoice for this vendor.",
-    "outstanding": "Outstanding:",
-    "createdBy": "Created by",
-    "detailFields": {
-      "name": "Name",
-      "specialty": "Specialty",
-      "phone": "Phone",
-      "email": "Email",
-      "address": "Address",
-      "notes": "Notes",
-      "trade": "Trade",
-      "createdBy": "Created by"
-    },
-    "form": {
-      "name": "Name",
-      "specialty": "Specialty",
-      "phone": "Phone",
-      "email": "Email",
-      "address": "Address",
-      "notes": "Notes",
-      "trade": "Trade",
-      "required": "*",
-      "tradePlaceholder": "Select a trade...",
-      "placeholders": {
-        "specialty": "e.g., Plumbing, Electrical, Roofing",
-        "phone": "e.g., +1 555-123-4567",
-        "email": "e.g., contact@vendor.com",
-        "address": "e.g., 123 Main St, Springfield, IL 62701"
-      }
-    },
-    "buttons": {
-      "edit": "Edit",
-      "delete": "Delete",
-      "save": "Save Changes",
-      "saving": "Saving...",
-      "cancel": "Cancel",
-      "retry": "Retry",
-      "editRow": "Edit",
-      "deleteRow": "Delete"
-    },
-    "deleteModal": {
-      "title": "Delete Vendor",
-      "confirm": "Are you sure you want to delete \"{{name}}\"?",
-      "warning": "This action cannot be undone.",
-      "delete": "Delete Vendor",
-      "deleting": "Deleting..."
-    },
-    "invoiceForm": {
-      "title": "Add Invoice",
-      "invoiceNumber": "Invoice #",
-      "invoiceNumberPlaceholder": "e.g., INV-001",
-      "amount": "Amount",
-      "invoiceDate": "Invoice Date",
-      "dueDate": "Due Date",
-      "status": "Status",
-      "statusQuotation": "Quotation",
-      "statusPending": "Pending",
-      "statusPaid": "Paid",
-      "statusClaimed": "Claimed",
-      "notes": "Notes",
-      "add": "Add Invoice",
-      "adding": "Adding..."
-    },
-    "deleteInvoiceModal": {
-      "title": "Delete Invoice",
-      "confirm": "Are you sure you want to delete invoice {{number}} for {{amount}}?",
-      "noNumber": "this invoice",
-      "warning": "This action cannot be undone.",
-      "delete": "Delete Invoice",
-      "deleting": "Deleting..."
-    },
-    "invoiceStatusLabels": {
-      "pending": "Pending",
-      "paid": "Paid",
-      "claimed": "Claimed",
-      "quotation": "Quotation"
-    },
-    "quotedLabel": "Quoted",
-    "quotedAmount": "Quoted Amount",
-    "invoicedAmount": "Invoiced Amount",
-    "invoiceTable": {
-      "invoiceNumber": "Invoice #",
-      "amount": "Amount",
-      "date": "Date",
-      "dueDate": "Due Date",
-      "status": "Status",
-      "actions": "Actions"
-    },
-    "invoiceCard": {
-      "noInvoiceNumber": "No Invoice #"
-    },
-    "modal": {
-      "addInvoiceTitle": "Add Invoice",
-      "editInvoiceTitle": "Edit Invoice",
-      "deleteInvoiceTitle": "Delete Invoice",
-      "deleteInvoiceConfirm": "Are you sure you want to delete invoice {{number}}?",
-      "deleteInvoiceWarning": "This action cannot be undone."
-    },
-    "messages": {
-      "updateError": "Failed to update vendor. Please try again.",
-      "deleteError": "Failed to delete vendor. Please try again.",
-      "invoiceCreateError": "Failed to create invoice. Please try again.",
-      "invoiceUpdateError": "Failed to update invoice. Please try again.",
-      "invoiceDeleteError": "Failed to delete invoice. Please try again."
-    },
-    "confirmDelete": "Confirm delete",
-    "cancelDelete": "Cancel delete",
-    "unlinkFromInvoice": "Unlink from invoice"
-  },
   "invoices": {
-    "title": "Budget",
-    "sectionTitle": "Invoices",
-    "addInvoice": "Add Invoice",
-    "addFirstInvoice": "Add First Invoice",
-    "loading": "Loading invoices...",
-    "error": "Error",
-    "errorMessage": "Failed to load invoices. Please try again.",
-    "retry": "Retry",
-    "noInvoicesTitle": "No invoices yet",
-    "noInvoicesDescription": "Add your first invoice to start tracking vendor payments.",
-    "searchPlaceholder": "Search by invoice number...",
-    "summaryPending": "Pending",
-    "summaryPaid": "Paid",
-    "summaryClaimed": "Claimed",
-    "summaryQuotation": "Quotation",
-    "summaryQuotationCovered": "{{amount}} already deposited",
-    "summaryClaimable": "Claimable",
-    "summaryClaimableHint": "Excl. discretionary sources",
-    "summaryOverdue": "Overdue",
-    "summaryOverdueWarning_one": "{{count}} pending invoice past due",
-    "summaryOverdueWarning_other": "{{count}} pending invoices past due",
-    "filterByStatus": "Filter by status",
-    "filterByVendor": "Filter by vendor",
-    "allStatuses": "All Statuses",
-    "allVendors": "All Vendors",
-    "sortLabel": "Sort:",
-    "sortDate": "Date",
-    "sortAmount": "Amount",
-    "sortStatus": "Status",
-    "sortVendor": "Vendor",
-    "sortDueDate": "Due Date",
-    "sortAsc": "↑ Asc",
-    "sortDesc": "↓ Desc",
-    "noFilterResults": "No invoices match your filters",
-    "tryDifferentFilters": "Try different filters or clear them to see all invoices.",
-    "clearFilters": "Clear Filters",
-    "pagination": "Showing {{from}} to {{to}} of {{total}} invoices",
-    "previous": "Previous",
-    "next": "Next",
-    "tableHeaders": {
-      "date": "Date",
-      "invoiceNumber": "Invoice #",
-      "vendor": "Vendor",
-      "amount": "Amount",
-      "allocated": "Allocated",
-      "dueDate": "Due Date",
-      "status": "Status",
-      "notes": "Notes",
-      "remainingAmount": "Remaining Amount",
-      "effectiveAmount": "Effective Amount",
-      "stillDue": "Still due",
-      "stillDueHint": "Unpaid final payment plus unpaid deposits. Deposit amounts on the rows below are already included in this figure, not additional to it."
-    },
-    "form": {
-      "vendor": "Vendor",
-      "invoiceNumber": "Invoice #",
-      "amount": "Amount",
-      "invoiceDate": "Invoice Date",
-      "dueDate": "Due Date",
-      "status": "Status",
-      "notes": "Notes",
-      "required": "*",
-      "placeholders": {
-        "vendor": "Select a vendor...",
-        "invoiceNumber": "e.g., INV-001",
-        "amount": "0.00",
-        "notes": "Optional notes about this invoice"
-      }
-    },
-    "validation": {
-      "vendorRequired": "Please select a vendor.",
-      "amountRequired": "Amount must be a positive number.",
-      "dateRequired": "Invoice date is required."
-    },
-    "buttons": {
-      "create": "Add Invoice",
-      "creating": "Adding...",
-      "save": "Save Changes",
-      "saving": "Saving...",
-      "cancel": "Cancel",
-      "view": "View"
-    },
-    "actions": {
-      "menuAriaLabel": "Actions for invoice {{number}}"
-    },
-    "statusLabels": {
-      "pending": "Pending",
-      "paid": "Paid",
-      "claimed": "Claimed",
-      "quotation": "Quotation"
-    },
-    "modal": {
-      "title": "Add Invoice",
-      "description": "Fill in the details below to add a new invoice.",
-      "deleteTitle": "Delete Invoice",
-      "deleteConfirm": "Are you sure you want to delete invoice {{number}} for {{amount}}?",
-      "deleteWarning": "This action cannot be undone."
-    },
-    "messages": {
-      "createError": "Failed to create invoice. Please try again.",
-      "updateError": "Failed to update invoice. Please try again.",
-      "deleteError": "Failed to delete invoice. Please try again."
-    },
-    "attribution": {
-      "none": "—",
-      "lines": "{{count}} lines",
-      "allocated": "{{pct}}% allocated"
-    },
-    "retryButton": "Retry",
-    "searchAriaLabel": "Search invoices",
-    "filterStatusAriaLabel": "Filter by status",
-    "filterVendorAriaLabel": "Filter by vendor",
-    "sortOrderAriaLabel": "Toggle sort order",
-    "actionsHeader": "Actions",
-    "noNumber": "No Number",
-    "duePrefix": "Due:",
-    "paginationPreviousAriaLabel": "Previous page",
-    "paginationNextAriaLabel": "Next page",
-    "pickerModal": {
-      "title": "Select Invoice Document",
-      "manualEntry": "Enter invoice manually",
-      "manualEntryAriaLabel": "Create invoice manually without selecting a document"
-    },
-    "openItems": {
-      "toggleLabel": "Show only open items",
-      "toggleDisabledHint": "Not available while \"Show only open items\" is active",
-      "defaultSortHint": "Sorted by earliest due date",
-      "containerLabel": "Deposits only",
-      "overdueLabel": "Overdue",
-      "depositOverdueLabel": "Deposit overdue",
-      "depositOrdinal": "Deposit {{index}}/{{total}}",
-      "childOf": "Part of invoice {{invoiceNumber}}: ",
-      "childIncludedCaption": "Included in the invoice total above",
-      "childExcludedCaption": "Reported separately below",
-      "expandLabel_one": "Expand {{invoiceNumber}}, {{count}} open deposit",
-      "expandLabel_other": "Expand {{invoiceNumber}}, {{count}} open deposits",
-      "collapseLabel_one": "Collapse {{invoiceNumber}}, {{count}} open deposit",
-      "collapseLabel_other": "Collapse {{invoiceNumber}}, {{count}} open deposits",
-      "summaryOpenPayable": "Open (payable)",
-      "summaryRefundsDue": "Refunds due to you",
-      "summaryRefundsDueHint": "Pending refunds, not netted against the open total",
-      "empty": {
-        "message": "Nothing open right now",
-        "description": "Every invoice and deposit is paid, claimed, or otherwise settled."
+    "list": {
+      "new": "New invoice",
+      "newOffer": "New offer",
+      "search": "Search invoices",
+      "resultCount_one": "{{count}} invoice",
+      "resultCount_other": "{{count}} invoices",
+      "selectAll": "Select all invoices",
+      "empty": "No invoices yet",
+      "emptyDescription": "Add an invoice or an offer to start tracking payments.",
+      "emptyToPay": "Nothing to pay right now",
+      "emptyToPayDescription": "Every invoice and progress payment is paid or submitted.",
+      "noMatch": "No invoices match.",
+      "loadFailed": "Invoices could not be loaded.",
+      "titleHeader": "Invoice",
+      "statusHeader": "Status",
+      "noNumber": "No number",
+      "chips": {
+        "pending": "To pay",
+        "quotation": "Offers",
+        "paid": "Paid",
+        "claimed": "Submitted",
+        "all": "All",
+        "withCount": "{{label}} ({{count}})"
+      },
+      "columns": {
+        "date": "Date",
+        "dueDate": "Due date",
+        "amount": "Amount",
+        "stillDue": "Still to pay",
+        "allocated": "Split",
+        "notes": "Notes",
+        "offered": "Offered",
+        "offerPaid": "Paid",
+        "remainingOnOffer": "Remaining on offer",
+        "progressPayments": "Progress payments"
+      },
+      "splitPercent": "{{pct}}% split",
+      "facts": {
+        "due": "Due {{date}}",
+        "noDueDate": "No due date",
+        "remainingOnOffer": "{{amount}} remaining on offer",
+        "offered": "{{amount}} offered"
+      },
+      "badges": {
+        "notYetSplit": "Not yet split",
+        "overdue": "Overdue",
+        "dueSoon": "Due soon",
+        "progressPaymentOverdue": "Progress payment overdue",
+        "progressPaymentsOnly": "Progress payments only"
+      },
+      "child": {
+        "ordinal": "Progress payment {{index}} of {{total}}",
+        "partOf": "Part of {{title}}: ",
+        "expand_one": "Show {{count}} progress payment of {{title}}",
+        "expand_other": "Show {{count}} progress payments of {{title}}",
+        "collapse_one": "Hide {{count}} progress payment of {{title}}",
+        "collapse_other": "Hide {{count}} progress payments of {{title}}"
+      },
+      "groupBy": {
+        "status": "Status",
+        "company": "Company"
+      },
+      "sort": {
+        "dueDate": "Due date",
+        "date": "Date",
+        "amount": "Amount",
+        "company": "Company",
+        "number": "Invoice number"
+      },
+      "footer": {
+        "stillToPay": "Still to pay",
+        "stillToPayFiltered": "Still to pay in this list"
+      },
+      "offers": {
+        "summaryType": "Offers",
+        "count": "Offers",
+        "offered": "Offered",
+        "paid": "Paid",
+        "remaining": "Remaining on offer"
+      },
+      "markPaid": {
+        "nameSuffix": "{{title}}, {{company}}",
+        "bulk": "{{action}} ({{count}})",
+        "bulkNone": "None of the selected rows can be marked paid",
+        "bulkSkipped_one": "{{count}} selected row can't be marked paid",
+        "bulkSkipped_other": "{{count}} selected rows can't be marked paid",
+        "bulkDone_one": "{{count}} invoice is now “{{status}}”.",
+        "bulkDone_other": "{{count}} invoices are now “{{status}}”.",
+        "bulkFailed_one": "{{count}} invoice could not be marked paid",
+        "bulkFailed_other": "{{count}} invoices could not be marked paid"
+      },
+      "filters": {
+        "showOnly": "Show only",
+        "notYetSplit": "Not yet split",
+        "withoutDocument": "Without document",
+        "refundsDue": "Refunds due ({{count}} · {{amount}})",
+        "refundsDueNone": "Refunds due",
+        "due": "Due or overdue",
+        "company": "Company",
+        "invoiceDate": "Invoice date",
+        "dueDate": "Due date",
+        "amount": "Amount",
+        "from": "From",
+        "to": "To",
+        "min": "Minimum",
+        "max": "Maximum",
+        "note": "Showing only: {{filters}}"
       }
     }
   },
   "invoiceDetail": {
     "loading": "Loading invoice...",
     "error": "Error",
-    "backToInvoices": "Back to Invoices",
-    "retry": "Retry",
     "invoiceNotFound": "Invoice not found. It may have been deleted.",
-    "invoiceDetails": "Invoice Details",
-    "createdBy": "Created by",
-    "detailFields": {
-      "invoiceNumber": "Invoice #",
-      "vendor": "Vendor",
-      "amount": "Amount",
-      "date": "Date",
-      "dueDate": "Due Date",
-      "status": "Status",
-      "notes": "Notes",
-      "createdBy": "Created by"
-    },
-    "form": {
-      "invoiceNumber": "Invoice #",
-      "vendor": "Vendor",
-      "amount": "Amount",
-      "date": "Date",
-      "dueDate": "Due Date",
-      "invoiceDate": "Invoice Date",
-      "status": "Status",
-      "notes": "Notes",
-      "required": "*",
-      "placeholders": {
-        "invoiceNumber": "e.g., INV-001",
-        "vendor": "Search vendors…"
-      },
-      "noVendorsFound": "No vendors found"
-    },
-    "validation": {
-      "amountRequired": "Amount must be a positive number.",
-      "dateRequired": "Invoice date is required.",
-      "vendorRequired": "Please select a vendor"
-    },
     "buttons": {
-      "edit": "Edit",
-      "delete": "Delete",
-      "save": "Save Changes",
-      "saving": "Saving...",
-      "cancel": "Cancel",
-      "deleting": "Deleting...",
       "convertToFinal": "Convert to final invoice"
     },
-    "statusLabels": {
-      "pending": "Pending",
-      "paid": "Paid",
-      "claimed": "Claimed",
-      "quotation": "Quotation"
-    },
     "modal": {
-      "editTitle": "Edit Invoice",
-      "deleteTitle": "Delete Invoice",
-      "deleteConfirm": "Are you sure you want to delete invoice {{number}} for {{amount}}?",
-      "deleteWarning": "This action cannot be undone.",
-      "deleteConfirmShort": "Are you sure you want to delete this invoice?"
+      "editTitle": "Edit details"
     },
     "messages": {
-      "updateError": "Failed to update invoice. Please try again.",
-      "deleteError": "Failed to delete invoice. Please try again.",
-      "vendorNotFound": "The selected vendor could not be found",
-      "amountBelowItemized": "The amount cannot be lower than the itemized total of {{itemizedTotal}}. Reduce the itemized budget lines first.",
-      "amountBelowNetDeposits": "The amount cannot be lower than the deposits net of refunds ({{netDeposits}}). Add a refund entry or reduce the deposits first."
-    },
-    "budgetLines": {
-      "createFormLegend": "Create new budget line",
-      "autoLinkedSuccess": "Budget line created and added for {{amount}}",
-      "sectionTitle": "Budget Lines",
-      "addButton": "Add Budget Line",
-      "loading": "Loading budget lines…",
-      "loadError": "Failed to load budget lines. Please try again.",
-      "dismissError": "Dismiss",
-      "dismissErrorAriaLabel": "Dismiss error",
-      "empty": {
-        "message": "No budget lines linked",
-        "description": "Link budget lines to allocate portions of this invoice to specific work items or household items."
-      },
-      "countLabel_one": "{{count}} budget line linked",
-      "countLabel_other": "{{count}} budget lines linked",
-      "columns": {
-        "description": "Description",
-        "category": "Category",
-        "planned": "Planned",
-        "itemized": "Itemized",
-        "linkedItem": "Linked Item",
-        "actions": "Actions",
-        "remaining": "Remaining"
-      },
-      "menu": {
-        "edit": "Edit",
-        "remove": "Remove",
-        "ariaLabel": "Budget line actions for {{description}}"
-      },
-      "unassigned": "Unassigned",
-      "unassignedAriaLabel": "Unassigned — no work item or household item linked",
-      "assignButton": "Assign…",
-      "assigningButton": "Assigning…",
-      "assignAriaLabel": "Assign {{description}} to a work item or household item",
-      "assignedSuccess": "Budget line '{{lineDescription}}' assigned to {{parentItemName}}",
-      "assignParentRequired": "Please select a work item or household item",
-      "modal": {
-        "editTitle": "Edit Budget Line",
-        "removeTitle": "Remove Budget Line",
-        "removeConfirm": "This budget line will be unlinked from the invoice. The budget line itself will remain in the work item or household item.",
-        "removeConfirmButton": "Remove",
-        "removing": "Removing…"
-      },
-      "form": {
-        "itemizedAmount": "Itemized Amount",
-        "saving": "Saving…",
-        "required": "*"
-      },
-      "editError": {
-        "amountInvalid": "Amount must be a non-negative number.",
-        "exceedsTotal": "The new amount would exceed the invoice total.",
-        "saveFailed": "Failed to update budget line. Please try again."
-      },
-      "picker": {
-        "title": "Add Budget Line",
-        "step2Title": "Select Budget Line for {{itemTitle}}",
-        "closeAriaLabel": "Close budget line picker",
-        "workItemTab": "Work Item",
-        "householdItemTab": "Household Item",
-        "separator": "or",
-        "loadingLines": "Loading budget lines...",
-        "noUnlinkedLines": "No unlinked budget lines for this item.",
-        "createLine": "Create Budget Line",
-        "unnamedBudgetLine": "Unnamed budget line",
-        "plannedLabel": "Planned: {{amount}}",
-        "itemizedAmountAriaLabel": "Itemized amount for {{description}}",
-        "budgetLineGeneric": "budget line",
-        "selectAriaLabel": "Select {{description}}",
-        "remainingToAllocate": "Remaining to allocate:",
-        "addSelectedLines": "Add Selected Lines",
-        "backButton": "← Back",
-        "loadError": "Failed to load budget lines.",
-        "loadFormError": "Failed to load form data.",
-        "error": {
-          "plannedAmountInvalid": "Planned amount must be a valid non-negative number.",
-          "quantityInvalid": "Quantity must be a valid positive number.",
-          "unitPriceInvalid": "Unit price must be a valid non-negative number.",
-          "exceedsTotal": "Linking this budget line would exceed the invoice total.",
-          "alreadyLinked": "This budget line is already linked to another invoice.",
-          "linkFailed": "Failed to link budget line. Please try again.",
-          "createFailed": "Failed to create budget line."
-        }
-      },
-      "remainingAriaLabel": "Remaining amount: {{amount}}"
+      "deleteError": "Failed to delete invoice. Please try again."
     },
     "deposits": {
-      "sectionTitle": "Deposits",
-      "countChip": "{{count}} deposits",
-      "addButton": "Add deposit",
-      "loading": "Loading deposits...",
-      "empty": {
-        "message": "No deposits yet",
-        "description": "Break this invoice into staged payments by adding a deposit."
-      },
+      "paymentGone": "That progress payment no longer exists.",
       "finalPayment": "Final payment",
-      "columns": {
-        "dueDate": "Due date",
-        "amount": "Amount",
-        "status": "Status",
-        "paidDate": "Paid date",
-        "claimedDate": "Claimed date",
-        "description": "Description",
-        "actions": "Actions"
-      },
-      "mobile": {
-        "due": "Due",
-        "paid": "Paid",
-        "claimed": "Claimed"
-      },
-      "menu": {
-        "markPaid": "Mark paid…",
-        "markClaimed": "Mark claimed…",
-        "revertToPending": "Revert to pending",
-        "revertToPaid": "Revert to paid",
-        "edit": "Edit",
-        "delete": "Delete",
-        "ariaLabel": "Deposit actions for {{description}}"
-      },
       "modal": {
-        "addTitle": "Add deposit",
-        "editTitle": "Edit deposit",
-        "deleteTitle": "Delete deposit",
-        "deleteConfirm": "Delete this deposit? This cannot be undone.",
-        "deleteWarningPaidClaimed": "This deposit has been marked paid/claimed. Deleting it will remove its contribution from budget totals.",
-        "markPaidTitle": "Mark as paid",
-        "markClaimedTitle": "Mark as claimed"
+        "addTitle": "Add progress payment",
+        "editTitle": "Edit {{name}}",
+        "addRefundTitle": "Add refund"
       },
       "form": {
         "amount": "Amount",
         "dueDate": "Due date",
         "status": "Status",
         "paidDate": "Paid date",
-        "claimedDate": "Claimed date",
+        "claimedDate": "Submitted date",
         "description": "Description",
-        "amountPlaceholder": "0.00",
         "descriptionPlaceholder": "Optional description",
         "charCounter": "{{count}} / 500",
         "saving": "Saving...",
@@ -811,335 +288,142 @@
         "entryType": "Entry type",
         "entryTypeLabel": "Entry type",
         "refundAmountHint": "Refund amounts are entered as a positive number.",
-        "budgetSource": "Budget source",
-        "budgetSourceNone": "None (pro-rated)",
-        "budgetSourceHintSingle": "Defaulted to {{name}} — this invoice's only budget source.",
-        "budgetSourceHintLargest": "Defaulted to {{name}}, this invoice's largest allocated source.",
-        "budgetSourceHintNone": "This invoice has no budget lines — pick a source, or leave blank to keep this deposit pro-rated."
+        "budgetSource": "Funding source",
+        "budgetSourceNone": "None (spread pro rata)",
+        "budgetSourceHintSingle": "Defaulted to {{name}}, this invoice's only funding source.",
+        "budgetSourceHintLargest": "Defaulted to {{name}}, this invoice's largest funding source.",
+        "budgetSourceHintNone": "This invoice has no cost lines yet. Pick a funding source, or leave it blank to spread this progress payment pro rata.",
+        "exceedsInvoiceWarning": "Progress payments will exceed the invoice amount by {{amount}}. You can still save."
       },
       "entryTypeLabels": {
-        "deposit": "Deposit",
+        "deposit": "Progress payment",
         "refund": "Refund"
       },
       "errors": {
-        "exceedsTotal": "Deposits net of refunds would exceed the invoice total. Available headroom: {{availableHeadroom}}",
-        "refundReductionExceedsTotal": "Lowering this refund would push deposits net of refunds above the invoice total. The refund must be at least {{minimumRefundAmount}}.",
-        "refundDeleteExceedsTotal": "This refund cannot be deleted: deposits net of refunds would then exceed the invoice total. Keep at least {{minimumRefundAmount}} refunded, or lower the deposits first.",
-        "refundExceedsTotal": "Refund amount exceeds invoice total. Available headroom: {{availableHeadroom}}",
+        "refundExceedsTotal": "Refunds would exceed the larger of the invoice amount and the recorded progress payments. You can refund at most {{availableHeadroom}} more.",
         "invalidTransition": "Cannot transition from {{from}} to {{to}}",
         "invalidDate": "Invalid date for the selected status",
-        "loadError": "Failed to load deposits. Please try again.",
-        "saveError": "Failed to save deposit. Please try again.",
-        "deleteError": "Failed to delete deposit. Please try again.",
-        "revertError": "Failed to revert deposit status. Please try again.",
-        "revertNetworkError": "Can't reach the server, so the deposit status was not reverted. Check your connection and try again.",
-        "stateConfirmNetworkError": "Can't reach the server, so the deposit status was not updated. Check your connection and try again.",
+        "saveError": "Failed to save progress payment. Please try again.",
         "amountRequired": "Amount must be a positive number.",
         "dueDateRequired": "Due date is required.",
         "paidDateRequired": "Paid date is required.",
-        "claimedDateRequired": "Claimed date is required."
-      },
-      "stateConfirm": {
-        "paidDateLabel": "Paid date",
-        "claimedDateLabel": "Claimed date"
+        "claimedDateRequired": "Submitted date is required."
       }
+    }
+  },
+  "invoiceForm": {
+    "title": {
+      "invoice": "New invoice",
+      "offer": "New offer"
     },
-    "convertModal": {
-      "title": "Convert quotation to final invoice",
-      "intro": "Review the final amount, itemized lines and deposits. Nothing is saved until you confirm.",
-      "confirm": "Convert to invoice",
-      "confirming": "Converting...",
-      "cancel": "Cancel",
-      "saveError": "The quotation could not be converted. Nothing was changed.",
-      "history": {
-        "converted": "Converted from quotation of {{amount}} on {{date}}."
-      },
-      "errors": {
-        "depositsExceed": "The deposits recorded exceed the final amount. Add a refund entry or increase the final amount.",
-        "itemizedExceeds": "The itemized total exceeds the final amount. Adjust the itemized lines.",
-        "notQuotation": "This invoice is no longer a quotation. The page has been refreshed."
-      },
-      "source": {
-        "heading": "Source document",
-        "select": "Select Paperless document",
-        "change": "Change document",
-        "remove": "Remove",
-        "none": "No document selected. A selected document is linked as the invoice attachment.",
-        "paperlessUnavailable": "Paperless-ngx is not configured, so no document can be linked. You can still convert manually.",
-        "aiAnalyze": "Prefill from document",
-        "aiAnalyzing": "Analyzing...",
-        "aiUnavailable": "AI prefill is unavailable because AI assistance is not configured.",
-        "aiNeedsDocument": "Select a document to enable AI prefill.",
-        "aiSuccess": "Prefilled from document. Review the values before confirming.",
-        "aiError": "Analysis failed. Your entries are kept. Continue manually or try again.",
-        "aiRetry": "Try again",
-        "aiTotalMismatch": "The document total ({{extracted}}) differs from the quoted amount ({{quoted}}) by more than 1%.",
-        "aiNoLines": "No line items were detected in the document, so the final amount was not prefilled."
-      },
-      "details": {
-        "heading": "Invoice details",
-        "finalAmount": "Final amount",
-        "date": "Invoice date",
-        "invoiceNumber": "Invoice number",
-        "dueDate": "Due date",
-        "notes": "Notes",
-        "historyHint": "A note with the quoted amount is added automatically.",
-        "quotedAmount": "Quoted {{quoted}} → Final {{final}}",
-        "deltaIncrease": "Increase: +{{amount}} (+{{percent}})",
-        "deltaDecrease": "Decrease: −{{amount}} (−{{percent}})",
-        "deltaNone": "No change",
-        "errors": {
-          "amountRequired": "Enter a final amount.",
-          "amountPositive": "The final amount must be greater than 0.",
-          "dateRequired": "Enter an invoice date.",
-          "dueDateBeforeDate": "The due date must be on or after the invoice date."
-        }
-      },
-      "lines": {
-        "heading": "Itemized lines",
-        "caption": "Proposed itemized amounts for the final invoice",
-        "proposalHint": "Proposed amounts are scaled pro rata to the final amount.",
-        "columns": {
-          "line": "Line",
-          "quoted": "Quoted",
-          "proposed": "Proposed",
-          "keep": "Keep"
-        },
-        "keepExisting": "Keep existing itemization",
-        "reset": "Reset to proposal",
-        "proposedAria": "Proposed amount for {{name}}",
-        "keepAria": "Keep existing amount for {{name}}",
-        "itemizedTotal": "Itemized total",
-        "remainderDiscretionary": "Remainder to Discretionary",
-        "overAllocated": "Itemized total exceeds the final amount by {{amount}}.",
-        "lineInvalid": "Enter an amount greater than 0.",
-        "empty": "No itemized lines. Nothing to adjust.",
-        "workItem": "Work item",
-        "householdItem": "Household item"
-      },
-      "deposits": {
-        "heading": "Deposits and final payment",
-        "unchangedNote": "Deposits are kept unchanged.",
-        "empty": "No deposits recorded.",
-        "refund": "Refund",
-        "finalAmount": "Final amount",
-        "depositsSubtotal": "Deposits",
-        "finalPayment": "Final payment",
-        "noRemaining": "No remaining payment."
-      },
-      "overpaid": {
-        "message": "The final amount is {{shortfall}} lower than the deposits recorded ({{deposits}}). Add a refund entry or increase the final amount.",
-        "addRefund": "Add refund",
-        "resolved": "Deposits check passed.",
-        "refundDescription": "Refund for quotation conversion"
-      },
-      "status": {
-        "heading": "Payment status",
-        "pending": "Leave as pending",
-        "paid": "Already paid"
-      }
+    "added": {
+      "invoice": "Invoice ‘{{name}}’ added.",
+      "offer": "Offer ‘{{name}}’ added."
+    },
+    "document": {
+      "label": "Start from a document",
+      "filled": "Filled from {{title}}.",
+      "readWithAi": "Read amounts and lines with AI",
+      "readWithAiHint": "Opens the document review; this dialog closes.",
+      "loadError": "Couldn't open that document."
+    },
+    "company": {
+      "label": "Company",
+      "unknown": "That company no longer exists."
+    },
+    "number": {
+      "label": "Number",
+      "placeholder": "e.g. INV-001"
+    },
+    "amount": {
+      "label": "Amount",
+      "hint": "In {{currency}}"
+    },
+    "date": {
+      "label": "Date"
+    },
+    "dueDate": {
+      "label": "Due date"
+    },
+    "status": {
+      "label": "Status"
+    },
+    "forItem": {
+      "label": "For task / purchase",
+      "hint": "Creates one cost line for the full amount.",
+      "hintFilled": "One cost line of {{amount}} on {{title}}."
+    },
+    "notes": {
+      "label": "Notes"
+    },
+    "errors": {
+      "companyRequired": "Choose a company.",
+      "amountRequired": "Enter an amount greater than 0.",
+      "amountForCostLine": "Enter the amount so the cost line can be created.",
+      "dateRequired": "Enter a date.",
+      "dueBeforeDate": "The due date must be on or after the date.",
+      "amountBelowItemized": "The amount can't be lower than {{itemizedTotal}}, the total of the cost lines on it. Lower the cost lines first.",
+      "amountBelowItemizedNoTotal": "The amount can't be lower than the cost lines on it. Lower the cost lines first."
+    }
+  },
+  "invoicePage": {
+    "actions": {
+      "addProgressPayment": "Add progress payment",
+      "addRefund": "Add refund",
+      "prepareBankReport": "Prepare bank report",
+      "editDetails": "Edit details"
+    },
+    "facts": {
+      "amount": "Amount",
+      "paid": "Paid",
+      "stillToPay": "Still to pay",
+      "remainingOnOffer": "Remaining on offer",
+      "due": "Due",
+      "overdue": "{{date}} · Overdue",
+      "split": "Split",
+      "notYetSplit": "{{amount}} not yet split",
+      "over": "{{amount}} over",
+      "fundingSource": "Funding source",
+      "fundingSourceMore": "{{name}} +{{count}}"
+    },
+    "payments": {
+      "progressTitle": "Progress payments",
+      "refundsTitle": "Refunds",
+      "progressRow": "Progress payment {{n}}",
+      "refundRow": "Refund {{n}}",
+      "due": "Due {{date}}",
+      "paid": "Paid {{date}}",
+      "submitted": "Submitted {{date}}",
+      "progressEmpty": "No progress payments yet. Add a progress payment.",
+      "refundsEmpty": "No refunds yet. Add a refund."
+    },
+    "history": {
+      "title": "History",
+      "empty": "No history yet.",
+      "showAll": "Show all in History",
+      "loadError": "Couldn't load the history.",
+      "retry": "Try again"
     }
   },
   "subsidies": {
-    "title": "Subsidy Programs",
-    "sectionTitle": "Subsidy Programs",
-    "addProgram": "Add Program",
-    "loading": "Loading subsidy programs...",
-    "error": "Error",
-    "errorMessage": "Failed to load subsidy programs. Please try again.",
-    "retry": "Retry",
-    "noProgramsTitle": "No subsidy programs yet",
-    "noProgramsDescription": "Add your first program to start tracking available subsidies and government incentives for your project.",
-    "programsCount": "Programs ({{count}})",
-    "newSubsidyProgram": "New Subsidy Program",
-    "subsidyDescription": "Subsidy programs represent government or institutional programs that reduce construction costs through percentage or fixed-amount reductions.",
-    "form": {
-      "name": "Name",
-      "reductionType": "Reduction Type",
-      "reductionValue": "Reduction Value",
-      "valuePercentage": "Value (%)",
-      "valueFixed": "Value ($)",
-      "applicationStatus": "Application Status",
-      "deadline": "Deadline",
-      "maximumAmount": "Maximum Amount (€)",
-      "description": "Description",
-      "eligibility": "Eligibility Requirements",
-      "notes": "Notes",
-      "applicableCategories": "Applicable Budget Categories",
-      "noCategoryLabel": "No Category",
-      "selectAll": "Select All",
-      "deselectAll": "Deselect All",
-      "required": "*",
-      "placeholders": {
-        "name": "e.g., Energy Efficiency Rebate Program",
-        "reductionValuePercentage": "15",
-        "reductionValueFixed": "5000",
-        "description": "Optional description of this program",
-        "eligibility": "Optional eligibility criteria or requirements",
-        "notes": "Optional additional notes",
-        "maximumAmount": "No limit"
-      }
-    },
-    "validation": {
-      "nameRequired": "Program name is required",
-      "reductionValueRequired": "Reduction value must be a non-negative number",
-      "percentageMax": "Percentage reduction cannot exceed 100%"
-    },
-    "reductionTypeLabels": {
-      "percentage": "Percentage (%)",
-      "fixed": "Fixed Amount (€)"
-    },
-    "oversubscribed": "Oversubscribed",
     "linkSection": {
-      "emptyState": "No subsidies linked",
-      "selectAriaLabel": "Select subsidy program to link",
-      "selectPlaceholder": "Select subsidy program...",
-      "addButton": "Add Subsidy",
-      "linking": "Linking...",
-      "unlinkAriaLabel": "Unlink subsidy {{name}}",
       "reductionPercentage": "{{value}}% reduction",
       "reductionFixed": "{{amount}} reduction"
-    },
-    "editForm": {
-      "placeholders": {
-        "description": "Optional description",
-        "eligibility": "Optional eligibility criteria",
-        "notes": "Optional notes"
-      }
-    },
-    "statusLabels": {
-      "eligible": "Eligible",
-      "applied": "Applied",
-      "approved": "Approved",
-      "received": "Received",
-      "rejected": "Rejected"
-    },
-    "buttons": {
-      "create": "Create Program",
-      "creating": "Creating...",
-      "save": "Save",
-      "saving": "Saving...",
-      "cancel": "Cancel",
-      "edit": "Edit",
-      "delete": "Delete",
-      "deleting": "Deleting...",
-      "selectAll": "Select All",
-      "deselectAll": "Deselect All"
-    },
-    "modal": {
-      "deleteTitle": "Delete Subsidy Program",
-      "deleteConfirm": "Are you sure you want to delete the program \"{{name}}\"?",
-      "deleteWarning": "This action cannot be undone. The program will be permanently removed.",
-      "deleteError": "This subsidy program cannot be deleted because it is currently referenced by one or more budget entries."
-    },
-    "messages": {
-      "createError": "Failed to create subsidy program. Please try again.",
-      "updateError": "Failed to update subsidy program. Please try again.",
-      "deleteError": "Failed to delete subsidy program. Please try again.",
-      "created": "Subsidy program \"{{name}}\" created successfully",
-      "updated": "Subsidy program \"{{name}}\" updated successfully",
-      "deleted": "Subsidy program \"{{name}}\" deleted successfully"
-    },
-    "docs": {
-      "expand": "Show documents",
-      "collapse": "Hide documents",
-      "expandAriaLabel": "Show documents for {{name}}",
-      "collapseAriaLabel": "Hide documents for {{name}}",
-      "panelAriaLabel": "Documents for {{name}}"
     }
-  },
-  "budgetLineForm": {
-    "assignButton": "Assign",
-    "descriptionLabel": "Description",
-    "descriptionPlaceholder": "Optional description",
-    "modeDirect": "Direct Amount",
-    "modeUnit": "Unit Pricing",
-    "plannedAmountLabel": "Planned Amount ({{currencySymbol}}) *",
-    "quantityLabel": "Quantity *",
-    "unitLabel": "Unit",
-    "unitPlaceholder": "e.g., m², pcs",
-    "priceLabel": "Price *",
-    "totalLabel": "Total",
-    "includesVatLabel": "Price includes VAT ({{vatRate}}%)",
-    "vatNote": "+{{vatRate}}% VAT will be added to the total",
-    "confidenceLabel": "Confidence",
-    "categoryLabel": "Category",
-    "categoryNone": "None",
-    "fundingSourceLabel": "Funding Source",
-    "vendorLabel": "Vendor",
-    "vendorNone": "None",
-    "submitSaving": "Saving...",
-    "submitSave": "Save Changes",
-    "submitAdd": "Add Line",
-    "cancel": "Cancel",
-    "parentPickerLabel": "Assign to",
-    "parentPickerWorkItemTab": "Work Item",
-    "parentPickerHouseholdItemTab": "Household Item",
-    "parentPickerSeparator": "or",
-    "parentPickerFieldsetLegend": "Assign to work item or household item",
-    "parentPickerError": "Failed to assign budget line. Please try again.",
-    "linkedItemLegend": "Linked item",
-    "changeParentButton": "Change",
-    "cancelChangeParentButton": "Cancel",
-    "moveButton": "Move to selected item",
-    "movingButton": "Moving…",
-    "moveCrossTableHint": "Moving to a household item will transfer this budget line to the household item budget.",
-    "moveCrossTableHintReverse": "Moving to a work item will transfer this budget line to the work item budget.",
-    "itemizedAmountLabel": "Itemized Amount ({{currencySymbol}}) *",
-    "moveCrossTableNoInvoiceError": "Cross-table moves require an invoice link. Either remove the move or link this budget line to an invoice first.",
-    "addBudgetLineAriaLabel": "Add budget line",
-    "errors": {
-      "saveFailed": "Failed to save budget line. Please try again.",
-      "deleteFailed": "Failed to delete budget line. Please try again."
-    }
-  },
-  "invoiceLinkModal": {
-    "title": "Link to Invoice",
-    "cancel": "Cancel",
-    "linkButton": "Link to Invoice",
-    "linking": "Linking...",
-    "invoiceLabel": "Invoice",
-    "loading": "Loading invoices...",
-    "emptyState": "No invoices available",
-    "searchPlaceholder": "Search by invoice number or description...",
-    "noMatches": "No invoices match your search",
-    "amountLabel": "Itemized Amount",
-    "overAvailable": "{{amount}} over available",
-    "willRemain": "{{amount}} will remain",
-    "availableOnInvoice": "{{amount}} available on this invoice",
-    "overAllocated": "Over-allocated by {{amount}}",
-    "invoiceFallbackLabel": "Invoice {{id}}",
-    "successToast": "Budget line linked to invoice successfully",
-    "errors": {
-      "loadFailed": "Failed to load invoices. Please try again.",
-      "selectInvoice": "Please select an invoice",
-      "invalidAmount": "Please enter a valid amount",
-      "exceedsBalance": "Amount exceeds available balance ({{amount}} available)",
-      "alreadyLinked": "This budget line is already linked to an invoice",
-      "exceedsInvoiceTotal": "The itemized amount exceeds the invoice total",
-      "unexpected": "An unexpected error occurred"
-    }
-  },
-  "health": {
-    "overBudget": "Over Budget",
-    "atRisk": "At Risk",
-    "onBudget": "On Budget"
   },
   "bar": {
-    "overflowLabel": "Overflow",
-    "ariaBreakdown": "Budget breakdown: {{details}}",
-    "ariaNoData": "Budget breakdown: no data"
+    "overflowLabel": "Over-allocated",
+    "ariaBreakdown": "Breakdown of the figures: {{details}}",
+    "ariaNoData": "Breakdown of the figures: none yet"
   },
   "autoItemize": {
-    "title": "Auto-Itemize Invoice",
     "analyzing": "Analyzing… ({{seconds}}s)",
     "spinnerLabel": "Analyzing invoice",
-    "error": "Error loading auto-itemize",
+    "error": "Couldn't load Split with AI.",
+    "missingDocument": "Go back to Invoices and choose a document to start a new invoice from it.",
     "loadError": "Failed to load invoice data. Please try again.",
     "saveError": "Failed to save auto-itemized invoice. Please try again.",
     "unexpectedResponse": "Unexpected response from LLM. Please try again.",
-    "retry": "Retry",
-    "backToInvoice": "Back to Invoice",
     "skipToForm": "Skip to form",
     "invoiceMetadata": "Invoice Metadata",
     "invoiceNumber": "Invoice Number",
@@ -1155,46 +439,12 @@
     "modeLabel": "How to handle existing lines",
     "modeAppend": "Append to existing lines",
     "modeReplace": "Replace existing lines",
-    "extractedLines": "Extracted Line Items",
-    "discretionaryFundingNote": "New lines will be funded from your Discretionary Funding source. You can reassign each line's funding source below.",
-    "lineItemsListLabel": "Extracted line items",
-    "included": "Include",
-    "description": "Description",
-    "quantity": "Qty",
-    "unit": "Unit",
-    "unitPrice": "Unit Price",
+    "extractedLines": "Extracted lines",
+    "discretionaryFundingNote": "New lines are funded from Own funds. You can choose another funding source for each line below.",
     "amount": "Amount",
-    "includesVat": "Price includes VAT",
-    "assignTo": "Assign To",
-    "editDescriptionAriaLabel": "Edit line item description",
-    "editQuantityAriaLabel": "Edit line item quantity",
-    "editUnitAriaLabel": "Edit line item unit",
-    "editUnitPriceAriaLabel": "Edit line item unit price",
-    "editTotalAmountAriaLabel": "Edit line item total amount",
-    "confidenceLabel": "Confidence: {{pct}}%",
-    "assignButton": "Assign…",
-    "assigned": "Assigned",
-    "createdFromAutoItemization": "Auto-created",
-    "creatingNew": "(New)",
-    "clearAssignmentAriaLabel": "Clear budget line assignment",
-    "linkedLineReadOnlyHint": "Linking keeps this budget line's category, funding source and planned amount unchanged.",
-    "plannedAmountLabel": "Planned amount",
-    "linkedLinePlannedNet": "{{amount}} (excl. VAT)",
-    "linkedLineNotSet": "Not set",
-    "itemizedAmountLabel": "Invoiced amount (incl. VAT)",
-    "changeAssignment": "Change…",
-    "changeAssignmentAriaLabel": "Change linked budget line",
-    "categoryLabel": "Category",
-    "categoryPlaceholder": "Select category",
-    "categoryAriaLabel": "Select budget category for line item",
-    "fundingSourceLabel": "Funding Source",
-    "fundingSourceAriaLabel": "Select funding source for line item",
-    "categoryRequiredError": "Please select a category for all included line items",
-    "pickerTitle": "Assign to Work Item or Household Item",
-    "pickerStep2Title": "Select Budget Line for {{itemTitle}}",
-    "pickerSelectTypeLabel": "Choose item type:",
-    "pickerWorkItemType": "Work Item",
-    "pickerHouseholdItemType": "Household Item",
+    "categoryRequiredError": "Choose a category for every included line",
+    "aiCertainty": "AI certainty {{percent}}%",
+    "selectLinkedReason": "A line linked to an existing cost line cannot be merged.",
     "total": "Total",
     "varianceMatch": "✓ Amount matches invoice total",
     "varianceWarning": "⚠ {{amount}} variance (within tolerance)",
@@ -1202,94 +452,70 @@
     "pdfPreviewTitle": "Invoice PDF preview",
     "previewUnavailable": "PDF preview unavailable",
     "openInPaperless": "Open in Paperless ↗",
-    "save": "Save",
     "saving": "Saving...",
-    "cancel": "Cancel",
-    "cancelConfirmTitle": "Discard Changes?",
     "cancelConfirmBody": "You have unsaved changes. Are you sure you want to discard them?",
-    "discardChanges": "Discard Changes",
-    "keepEditing": "Keep Editing",
     "invalidDocumentId": "Invalid document ID",
-    "vendor": "Vendor",
-    "vendorPlaceholder": "Search vendors…",
-    "vendorRequired": "Vendor is required",
-    "addNewVendor": "Add new vendor",
-    "addNewVendorNamed": "Add new vendor \"{{name}}\"",
-    "budgetSource": "Budget source",
+    "vendor": "Company",
+    "vendorPlaceholder": "Search companies…",
+    "vendorRequired": "Company is required",
+    "budgetSource": "Funding source",
     "budgetSourceNone": "No default",
-    "budgetSourceApplied_one": "Budget source \"{{name}}\" applied to {{count}} line",
-    "budgetSourceApplied_other": "Budget source \"{{name}}\" applied to {{count}} lines",
-    "vendorCreatedAnnounce": "Vendor \"{{name}}\" created and selected",
-    "createAndItemize": "Create Invoice & Itemize",
-    "extractingFromDocument": "Analyzing document…",
+    "budgetSourceApplied_one": "Funding source \"{{name}}\" applied to {{count}} line",
+    "budgetSourceApplied_other": "Funding source \"{{name}}\" applied to {{count}} lines",
+    "vendorCreatedAnnounce": "Company \"{{name}}\" created and selected",
+    "createAndItemize": "Create invoice and split",
     "extractionStarted": "Analyzing document with AI…",
-    "extractionComplete": "Extraction complete. Please review the suggested line items.",
-    "lineItems": "Line Items",
-    "noLineItems": "No line items extracted",
-    "backToInvoices": "Back to Invoices",
-    "creatingNewBadge": "Creating New",
-    "inlineFormLabel": "New budget line details",
-    "discardInlineDraft": "Discard",
-    "inlineDraftInvalid": "Invalid amount in queued budget line. Please fix before saving.",
-    "inlineDraftCreateFailed": "Failed to create budget line. Please try again.",
-    "inlineDraftLinkFailed": "Failed to link budget line to invoice.",
-    "inlineDraftPartialFailure": "Budget line was created but could not be linked: {{error}}. Please review and link manually.",
-    "selectForMergeAriaLabel": "Select \"{{description}}\" for merge",
-    "selectionDisabledAssignedAriaLabel": "Already assigned — cannot be selected for merge",
+    "extractionComplete": "Extraction complete. Check the suggested lines.",
+    "noLineItems": "No lines found",
+    "inlineDraftInvalid": "Invalid amount in a queued cost line. Fix it before saving.",
+    "inlineDraftCreateFailed": "Couldn't create the cost line. Try again.",
     "mergeSelectedCount_one": "{{count}} selected",
     "mergeSelectedCount_other": "{{count}} selected",
     "clearSelection": "Clear selection",
     "mergeButton": "Merge",
-    "mergeButtonAriaLabel": "Merge {{count}} selected line items",
-    "mergeDisabledHint": "Select at least 2 items to merge",
-    "mergingLabel": "Merging line items",
-    "mergingCaption": "Merging {{count}} items…",
-    "mergeAnnounceStart": "Merging {{count}} line items…",
-    "mergeAnnounceSuccess": "Line items merged",
-    "mergeErrorMessage": "Couldn't merge these line items.",
-    "mergeErrorBadge": "Merge failed",
-    "mergeRetryButton": "Retry",
+    "mergeButtonAriaLabel": "Merge {{count}} selected lines",
+    "mergeDisabledHint": "Select at least 2 lines to merge",
+    "mergingCaption": "Merging {{count}} lines…",
+    "mergeAnnounceStart": "Merging {{count}} lines…",
+    "mergeAnnounceSuccess": "Lines merged",
+    "mergeErrorMessage": "Couldn't merge these lines.",
     "mergeUndoButton": "Restore original lines",
     "invoiceNumberPlaceholder": "e.g., INV-001",
     "notesPlaceholder": "Optional notes"
   },
   "sourceReports": {
-    "title": "Bank Reports",
-    "subtitle": "Generate financial reports for budget sources",
     "stepper": {
-      "useCase": "Report Type",
-      "source": "Budget Source",
-      "invoices": "Select Invoices",
+      "useCase": "Report type",
+      "source": "Funding source",
+      "invoices": "Select invoices",
       "settings": "Settings",
-      "actions": "Preview & Export"
+      "actions": "Preview and export"
     },
     "stepperAriaLabel": "Report wizard steps",
     "mobileStepLabel": "Step {{current}} of {{total}}",
     "useCaseLabel": "Which report do you need?",
     "useCase": {
-      "budget-overview": "Budget Overview",
-      "claim": "Claim",
-      "proof-of-funds": "Proof of Funds"
+      "budget-overview": "Budget overview",
+      "claim": "Draw-down request",
+      "proof-of-funds": "Proof of funds"
     },
     "useCaseHelper": {
-      "budget-overview": "A summary of all invoices and their allocations",
-      "claim": "Document invoices marked as paid or claimed",
-      "proof-of-funds": "Show only claimed invoices"
+      "budget-overview": "Offers and invoices to pay, paid or submitted.",
+      "claim": "Invoices to pay or paid that are not yet submitted to the bank.",
+      "proof-of-funds": "Only invoices already submitted to the bank."
     },
-    "sourceLabel": "Select a budget source",
+    "sourceLabel": "Select the funding source for this report",
     "amountLabel": {
-      "overview": "Total Amount",
-      "claim": "Pending Amount",
-      "proofOfFunds": "Claimed Amount"
+      "overview": "Total amount",
+      "claim": "To pay or paid, not submitted",
+      "proofOfFunds": "Submitted"
     },
-    "discretionary": "Discretionary",
-    "selectAllInvoices": "Select all invoices",
-    "toggleInvoice": "Toggle invoice {{vendor}} #{{number}}",
-    "invoicesHeading": "Select Invoices to Include",
-    "unallocatedGroupTitle": "Unallocated Invoices ({{count}})",
-    "unallocatedExplained": "These invoices have no allocation for this source",
-    "emptyInvoices": "No invoices found",
-    "emptyInvoicesDescription": "This budget source has no invoices for this report type",
+    "discretionary": "Own funds",
+    "selectAllInvoices": "Select all invoices ({{count}})",
+    "unallocatedGroupTitle": "Not split to this funding source ({{count}})",
+    "unallocatedExplained": "These invoices are not split to this funding source.",
+    "emptyInvoices": "No invoices to include",
+    "emptyInvoicesDescription": "No invoice of this funding source matches this report type.",
     "selectAtLeastOne": "Select at least one invoice to proceed",
     "settingsStep": {
       "languageHeading": "Report language",
@@ -1305,22 +531,19 @@
       }
     },
     "attachDocuments": "Attach invoice PDFs",
-    "attachDocumentsHelper": "Appends each selected invoice's source PDF as an appendix",
+    "attachDocumentsHelper": "Appends the original PDF of each selected invoice as an appendix",
     "includeCoverLetter": "Include cover letter",
     "includeCoverLetterHelper": "Adds a formal letter to the report",
-    "coverLetterDisabledReason": "This source has no contact address or reference number—cover letter is not available",
+    "coverLetterDisabledReason": "This funding source has no contact address or reference number—cover letter is not available",
     "download": "Download PDF",
-    "markClaimed": "Mark {{count}} invoices as claimed",
     "finishWithoutMarking": "Finish without marking",
     "uploadPaperless": "Upload to Paperless",
     "uploadSuccess": "Document uploaded to Paperless",
-    "confirmClaimTitle": "Mark Invoices as Claimed?",
-    "confirmClaimBody": "This will mark {{count}} invoice(s) as claimed ({{pendingCount}} pending). This action cannot be undone.",
-    "claimSuccess": "{{invoices}} invoice(s) and {{deposits}} deposit(s) marked as claimed",
-    "claimNothingClaimable": "Nothing can be marked as claimed: all selected invoices have excluded line items and there are no unclaimed deposits.",
-    "finishedWithoutMarkingSuccess": "Report finished without marking invoices as claimed.",
-    "claimFailed": "Marking invoices as claimed failed. Please try again.",
-    "claimFailedWithInvoices": "Could not mark as claimed: invoice(s) {{invoiceNumbers}} are not in a claimable state.",
+    "claimSuccess": "{{invoices}} and {{progressPayments}} marked as submitted",
+    "claimNothingClaimable": "Nothing can be marked as submitted: all selected invoices have excluded lines and no progress payments are left to submit.",
+    "finishedWithoutMarkingSuccess": "Report finished without marking invoices as submitted.",
+    "claimFailed": "Marking invoices as submitted failed. Please try again.",
+    "claimFailedWithInvoices": "Could not mark invoices {{invoiceNumbers}} as submitted: their current status does not allow it.",
     "uploadFailed": "Upload to Paperless failed. Please try again.",
     "viewInvoices": "View invoices",
     "errorLoadingData": "Failed to load report data",
@@ -1335,10 +558,10 @@
     "attachmentsNote": "Attachments shown reflect documents available for the {{reportType}} report type",
     "refund": "Refund",
     "splitBadge": "partial {{allocated}} of {{total}}",
-    "splitTooltip": "This invoice is split across multiple sources",
+    "splitTooltip": "This invoice is split across several funding sources",
     "openInvoiceAriaLabel": "Open invoice {{vendor}}, {{invoiceNumber}} in new tab",
     "openInvoiceTooltip": "Open invoice in new tab",
-    "selectedCount": "{{count}} of {{totalCount}} | Total: {{totalAmount}}",
+    "selectedCount": "{{count}} of {{totalCount}} invoices selected · Total {{totalAmount}}",
     "resetSelection": "Reset selection",
     "parts": {
       "letter": {
@@ -1347,8 +570,8 @@
         "continuationBody": "This file is part {{part}} of {{total}} of the report {{report}} and contains only the invoice attachments listed below.",
         "continuationInvoicesHeading": "Invoices in this file:",
         "continuationInvoiceLine": "{{vendor}}, no. {{invoiceNumber}}, {{date}}",
-        "multiPartNotice_one": "This report consists of {{total}} files. The remaining invoice attachments follow in one further file with its own attachment letter.",
-        "multiPartNotice_other": "This report consists of {{total}} files. The remaining invoice attachments follow in {{count}} further files, each with its own attachment letter.",
+        "multiPartNotice_one": "This report consists of {{total}} files. The other invoice attachments follow in one further file with its own attachment letter.",
+        "multiPartNotice_other": "This report consists of {{total}} files. The other invoice attachments follow in {{count}} further files, each with its own attachment letter.",
         "multiPartNoticeNoLetter_one": "Part 1 of {{total}}. The invoice attachments continue in one further file.",
         "multiPartNoticeNoLetter_other": "Part 1 of {{total}}. The invoice attachments continue in {{count}} further files.",
         "paperlessTitle": "{{title}} ({{part}} of {{total}})"
@@ -1394,13 +617,13 @@
       "dateLabel": "Date",
       "reference": "Reference",
       "subject": {
-        "budget-overview": "Project Budget Overview",
-        "claim": "Claim Documentation",
-        "proof-of-funds": "Proof of Funds"
+        "budget-overview": "Project budget overview",
+        "claim": "Draw-down request",
+        "proof-of-funds": "Proof of funds"
       },
       "body": {
         "budget-overview": "Please find attached the budget overview for our project totaling {{total}}.",
-        "claim": "We are submitting a claim for invoices totaling {{total}}.",
+        "claim": "We are requesting a draw-down for invoices totaling {{total}}.",
         "proof-of-funds": "Please find attached proof of funds totaling {{total}}."
       },
       "opening": "Dear Sir or Madam,",
@@ -1415,57 +638,59 @@
       "bodyLabel": "Body",
       "openingLabel": "Opening",
       "closingLabel": "Closing",
-      "attachmentsNoteLabel": "Attachments Note",
+      "attachmentsNoteLabel": "Attachments note",
       "usageTextAriaLabel": "Usage text for {{vendor}}, {{invoiceNumber}}",
-      "attachmentsNoteAriaLabel": "Attachments note for {{vendor}}, {{invoiceNumber}}",
       "editedSuffix": " (edited)",
       "resetFieldAriaLabel": "Reset {{field}} to generated text",
       "maxLengthHint": "Maximum {{max}} characters.",
       "overMaxLengthHint": "Longer than the recommended limit; shortening it is optional.",
       "maxLengthReachedAnnouncement": "Maximum length reached.",
       "previewPdf": "Preview PDF",
-      "previewModalTitle": "PDF Preview",
+      "previewModalTitle": "PDF preview",
       "discardConfirmTitle": "Discard your edits?",
       "discardConfirmTitleGenerating": "Cancel AI generation?",
       "discardConfirmBody": "Changing this will regenerate the report content and your edits will be lost.",
       "discardConfirmBodyGenerating": "An AI generation is in progress. Changing this will cancel it.",
-      "discardAndContinue": "Discard and Continue",
-      "keepEditing": "Keep Editing",
-      "coverLetterHeading": "Cover Letter",
-      "tableHeading": "Report Table",
+      "discardAndContinue": "Discard and continue",
+      "keepEditing": "Keep editing",
+      "coverLetterHeading": "Cover letter",
+      "tableHeading": "Report table",
       "columnVisibilityLabel": "Show/hide columns",
       "allocatedAmountRequiredHint": "Required — every report includes the allocated amount.",
       "usageHiddenAttachmentsWarning": "Attachments are enabled, but hiding Usage removes the reference connecting each row to its attached document(s) in the PDF.",
-      "enhanceWithAi": "Enhance with AI",
+      "enhanceWithAi": "Draft with AI",
       "enhanceWithAiDescription": "Replaces the usage descriptions and cover letter below with AI-generated content. Any edits you've made will be discarded.",
       "generating": "Generating… ({{seconds}}s)",
       "aiGeneratedNote": "Content generated with AI — review before submitting.",
       "aiGenerationFailed": "AI generation failed. Please try again.",
       "aiOverwriteConfirmTitle": "Overwrite your edits?",
       "aiOverwriteConfirmBody": "Regenerating with AI will replace your manual edits with newly generated text.",
-      "aiOverwriteAndGenerate": "Overwrite and Generate"
+      "aiOverwriteAndGenerate": "Overwrite and generate",
+      "senderHelp": "Taken from <houseLink>Project setup › House</houseLink>. Changes here apply to this report only.",
+      "senderEmpty": "No sender set. Add your name and address in <houseLink>Project setup › House</houseLink>.",
+      "opensNewTab": " (opens in a new tab)"
     },
     "table": {
       "title": {
-        "budget-overview": "Budget Overview",
-        "claim": "Claim Report",
-        "proof-of-funds": "Proof of Funds"
+        "budget-overview": "Budget overview",
+        "claim": "Draw-down request",
+        "proof-of-funds": "Proof of funds"
       },
-      "source": "Source",
-      "sourceType": "Source Type",
+      "source": "Funding source",
+      "sourceType": "Type of this funding source",
       "reference": "Reference",
       "generatedAt": "Generated",
       "pageLabel": "Page",
-      "vendor": "Vendor",
+      "vendor": "Company",
       "invoiceNumber": "Invoice No.",
       "date": "Date",
       "status": "Status",
-      "invoiceAmount": "Invoice Amount",
-      "allocatedAmount": "Allocated Amount",
+      "invoiceAmount": "Invoice amount",
+      "allocatedAmount": "Allocated amount",
       "usage": "Usage",
       "attachmentType": {
-        "quotation": "Quotation",
-        "deposit": "Deposit",
+        "quotation": "Offer",
+        "deposit": "Progress‑payment",
         "invoice": "Invoice"
       },
       "attachmentsNote_one": "{{count}} attachment: {{types}}",
@@ -1476,44 +701,43 @@
       "refundNote": "(refund)",
       "footnoteFetchFailed": "Document could not be retrieved",
       "footnoteInvalidPdf": "Document is not a valid PDF",
-      "splitFootnote": "Amount shown reflects only the portion allocated to this source.",
-      "depositReducedFootnote": "This position reflects deposits claimed separately.",
+      "splitFootnote": "Amount shown reflects only the portion allocated to this funding source.",
+      "depositReducedFootnote": "This position reflects progress payments submitted separately.",
       "splitInlineLabel": "partial",
-      "depositReducedInlineLabel": "less deposit"
+      "depositReducedInlineLabel": "less part‑payment"
     },
     "sourceType": {
-      "bank_loan": "Bank Loan",
-      "credit_line": "Credit Line",
+      "bank_loan": "Bank loan",
+      "credit_line": "Credit line",
       "savings": "Savings",
       "other": "Other",
-      "discretionary": "Discretionary"
+      "discretionary": "Own funds"
     },
     "expand": {
       "expandInvoice": "Expand invoice details",
       "collapseInvoice": "Collapse invoice details",
-      "itemsHeading": "Budget Lines",
-      "depositsHeading": "Deposits & Refunds",
-      "itemsEmpty": "No budget lines for this invoice",
-      "depositsEmpty": "No deposits or refunds for this invoice",
+      "itemsHeading": "Cost lines",
+      "depositsHeading": "Progress payments and refunds of this invoice",
+      "itemsEmpty": "No cost lines for this invoice",
+      "depositsEmpty": "No progress payments or refunds for this invoice",
       "excludeItemAriaLabel": "Exclude {{name}} from report",
-      "unnamedLine": "(Unnamed budget line)",
+      "unnamedLine": "Cost line without a name",
       "linkedColumnHeader": "Linked to",
-      "itemColumnHeader": "Item",
+      "itemColumnHeader": "Cost line",
       "allocatedColumnHeader": "Allocated",
       "includeColumnHeader": "Include",
       "amountColumnHeader": "Amount",
       "statusColumnHeader": "Status",
       "datesColumnHeader": "Dates",
-      "entryTypeColumnHeader": "Entry Type",
-      "allocatedSourceColumnHeader": "Allocated Source",
-      "entryTypeDeposit": "Deposit",
+      "entryTypeColumnHeader": "Entry type",
+      "allocatedSourceColumnHeader": "Funding source",
+      "entryTypeDeposit": "Progress payment",
       "entryTypeRefund": "Refund",
       "dueDate": "Due",
       "paidDate": "Paid",
-      "claimedDate": "Claimed"
+      "claimedDate": "Submitted"
     },
     "unassigned": "Unassigned",
-    "confirmClaimExcludedItemsWarning": "{{count}} invoice(s) have excluded line items and will keep their current claim status — the excluded portion stays claimable in a future report.",
     "sizing": {
       "progress": "Checking attachment sizes… {{current}} of {{total}}",
       "fetchFailed_one": "{{count}} attachment could not be loaded. Check the Paperless connection and try again, or continue without it.",
@@ -1521,23 +745,456 @@
       "fetchFailedItem": "{{title}} ({{vendor}}, {{invoiceNumber}})",
       "documentFallbackTitle": "Document {{id}}",
       "continueAnyway": "Continue without them"
-    }
+    },
+    "markSubmitted_one": "Mark {{count}} invoice as submitted",
+    "markSubmitted_other": "Mark {{count}} invoices as submitted",
+    "markSubmittedNone": "Mark as submitted",
+    "invoiceCount_one": "{{count}} invoice",
+    "invoiceCount_other": "{{count}} invoices",
+    "progressPaymentCount_one": "{{count}} progress payment",
+    "progressPaymentCount_other": "{{count}} progress payments",
+    "confirmClaimExcludedItemsWarning_one": "{{count}} invoice has excluded lines and keeps its current status. The excluded part can be submitted in a later report.",
+    "confirmClaimExcludedItemsWarning_other": "{{count}} invoices have excluded lines and keep their current status. The excluded part can be submitted in a later report.",
+    "invoicesHelper": "{{type}} for {{source}}. {{helper}}",
+    "presetSourceMissing": "That funding source no longer exists. Choose one.",
+    "groupSubtotal": "Subtotal",
+    "paging": {
+      "loadMore": "Show more invoices",
+      "loading": "Loading more invoices…",
+      "error": "More invoices could not be shown.",
+      "end": "All {{count}} invoices shown",
+      "shown": "Showing {{count}} of {{total}} invoices"
+    },
+    "mark": {
+      "title_one": "Mark {{count}} invoice as submitted?",
+      "title_other": "Mark {{count}} invoices as submitted?",
+      "total": "Total: {{amount}}",
+      "moves": "They move from To pay or Paid to Submitted for {{source}}.",
+      "confirm": "Mark as submitted",
+      "busy": "Marking…",
+      "zeroReason": "Select at least one invoice in step 3."
+    },
+    "afterSend": {
+      "heading": "After you send it",
+      "text_one": "When the bank has the report, record it. This invoice then leaves the Draw-down request list. You can revert this later in the funding source's History.",
+      "text_other": "When the bank has the report, record it. These {{count}} invoices then leave the Draw-down request list. You can revert this later in the funding source's History."
+    },
+    "openHistory": "Open History"
   },
   "common": {
-    "loading": "Loading...",
-    "error": "Error",
-    "retry": "Retry",
-    "save": "Save",
-    "cancel": "Cancel",
-    "delete": "Delete",
-    "edit": "Edit",
-    "add": "Add",
-    "create": "Create",
-    "update": "Update",
-    "remove": "Remove",
-    "close": "Close",
-    "submit": "Submit",
-    "required": "*",
-    "budgetSectionTitle": "Budget"
+    "required": "*"
+  },
+  "companies": {
+    "list": {
+      "newCompany": "New company",
+      "trades": "Trades",
+      "emptyTitle": "No companies yet",
+      "emptyDescription": "Add the businesses you work with, then call them in two taps.",
+      "loadError": "Companies could not be loaded. Try again.",
+      "deleteBlocked": "This company can't be deleted while invoices or cost lines use it. Remove those first.",
+      "columns": {
+        "phone": "Phone",
+        "contactPersons": "Contact persons",
+        "lastOnSite": "Last on site",
+        "email": "E-mail",
+        "address": "Address",
+        "notes": "Notes",
+        "createdAt": "Date added",
+        "updatedAt": "Last updated",
+        "stillToPay": "Still to pay",
+        "offers": "Offers"
+      },
+      "offersPaid": "{{amount}} paid",
+      "noOffers": "No offers",
+      "search": "Search companies",
+      "resultCount_one": "{{count}} company",
+      "resultCount_other": "{{count}} companies",
+      "titleHeader": "Company",
+      "noMatch": "No companies match.",
+      "noTrade": "No trade",
+      "sort": {
+        "name": "Name",
+        "stillToPay": "Still to pay",
+        "lastOnSite": "Last on site",
+        "createdAt": "Date added",
+        "updatedAt": "Last updated"
+      },
+      "row": {
+        "open": "Open"
+      }
+    },
+    "form": {
+      "title": "New company",
+      "name": "Name",
+      "trade": "Trade",
+      "tradePlaceholder": "Choose a trade",
+      "phone": "Phone",
+      "email": "E-mail",
+      "address": "Address",
+      "notes": "Notes",
+      "nameRequired": "Enter a name.",
+      "nameTooLong": "Use at most 200 characters.",
+      "emailInvalid": "Enter a valid e-mail address."
+    },
+    "picker": {
+      "newNamed": "New company {{name}}"
+    }
+  },
+  "companyPage": {
+    "typeLabel": "Company",
+    "loading": "Loading company",
+    "loadError": "This company could not be loaded. Try again.",
+    "notFound": "This company does not exist or was deleted.",
+    "retry": "Try again",
+    "addPhone": "Add phone number",
+    "deleteError": "The company could not be deleted. Try again.",
+    "strip": {
+      "trade": "Trade",
+      "stillToPay": "Still to pay",
+      "offers": "Offers",
+      "offersPaid": "{{amount}} paid",
+      "none": "None",
+      "tasks": "Tasks",
+      "tasksOpen_one": "{{count}} open",
+      "tasksOpen_other": "{{count}} open",
+      "noneOpen": "None open",
+      "onSite": "On site",
+      "days_one": "{{count}} day",
+      "days_other": "{{count}} days",
+      "last": "last {{date}}",
+      "noneYet": "None yet"
+    },
+    "sections": {
+      "phoneEmail": "Phone and e-mail",
+      "address": "Address",
+      "about": "About"
+    },
+    "fields": {
+      "addedBy": "Added by"
+    },
+    "saveError": "The company could not be saved. Try again.",
+    "contactPersons": {
+      "title": "Contact persons",
+      "new": "New contact person",
+      "empty": "No contact persons yet. Add the people you talk to at this company.",
+      "noPhone": "No phone number",
+      "nameRequired": "Enter a first or last name.",
+      "form": {
+        "newTitle": "New contact person",
+        "editTitle": "Edit contact person",
+        "firstName": "First name",
+        "lastName": "Last name",
+        "role": "Role",
+        "phone": "Phone",
+        "email": "E-mail",
+        "notes": "Notes"
+      }
+    },
+    "payments": {
+      "paid": "Paid",
+      "stillToPay": "Still to pay",
+      "submittedNote_one": "{{count}} submitted invoice is not counted in Still to pay.",
+      "submittedNote_other": "{{count}} submitted invoices are not counted in Still to pay.",
+      "invoices": "Invoices",
+      "offers": "Offers",
+      "progressPayments": "Progress payments",
+      "newInvoice": "New invoice",
+      "newOffer": "New offer",
+      "invoicesEmpty": "No invoices from this company yet.",
+      "offersEmpty": "No offers from this company yet.",
+      "allEmpty": "No offers, invoices or payments for this company yet.",
+      "loadError": "This company's records could not be loaded. Try again.",
+      "due": "Due {{date}}",
+      "paidAmount": "Paid {{amount}}",
+      "stillToPayAmount": "Still to pay {{amount}}",
+      "remainingOnOffer": "Remaining on offer {{amount}}",
+      "progressPaymentTitle": "Progress payment · {{date}}",
+      "deleteError": "The invoice could not be deleted. Try again."
+    },
+    "work": {
+      "tasks": "Tasks",
+      "purchases": "Purchases",
+      "costLines": "Cost lines",
+      "tasksEmpty": "No tasks are assigned to this company.",
+      "purchasesEmpty": "No purchases name this company as supplier.",
+      "costLinesEmpty": "No cost lines name this company.",
+      "taskEnds": "Ends {{date}}",
+      "delivery": "Delivery {{date}}",
+      "delivered": "Delivered {{date}}",
+      "untitledLine": "Cost line",
+      "loadError": "This company's work could not be loaded. Try again."
+    },
+    "diary": {
+      "title": "Site diary",
+      "srCount_one": ", {{count}} entry",
+      "srCount_other": ", {{count}} entries",
+      "showAll": "Show all in Site diary",
+      "empty": "No site diary entry names this company yet.",
+      "loadError": "The site diary entries could not be loaded. Try again."
+    },
+    "history": {
+      "title": "History",
+      "empty": "Nothing has happened to this company's offers and invoices yet.",
+      "loadError": "History could not be loaded. Try again.",
+      "retry": "Try again",
+      "showAll": "Show all in History"
+    }
+  },
+  "convertPage": {
+    "title": "Convert to final invoice",
+    "loadingTitle": "Convert offer",
+    "notFoundTitle": "Offer not found",
+    "notFound": "This offer doesn't exist or was deleted.",
+    "notAnOffer": "This is already a final invoice. Only an offer can be converted.",
+    "openInvoice": "Open the invoice",
+    "retry": "Try again",
+    "intro": "Review how the offer's amounts become the final invoice. Nothing changes until you confirm.",
+    "document": {
+      "title": "Document",
+      "prompt": "Pre-fill the final invoice from a document.",
+      "read": "Read amounts",
+      "reading": "Reading document…",
+      "readDone": "Document read. Review the suggestions.",
+      "readError": "Couldn't read the document. Your entries are kept.",
+      "tryAgain": "Try again",
+      "mismatch": "The document total {{extracted}} differs from the offer total {{offered}}.",
+      "noLines": "The document has no lines, so the final amount was not pre-filled.",
+      "linkedNote": "The selected document is linked to the final invoice.",
+      "label": "Source document"
+    },
+    "details": {
+      "title": "Final invoice details",
+      "finalAmount": "Final amount",
+      "date": "Invoice date",
+      "invoiceNumber": "Invoice number",
+      "dueDate": "Due date",
+      "notes": "Notes",
+      "notesHint": "A note with the offer amount is added automatically.",
+      "status": "Status after converting",
+      "more": "{{amount}} ({{percent}}) more than the offer",
+      "less": "{{amount}} ({{percent}}) less than the offer",
+      "same": "Same as the offer",
+      "errors": {
+        "amountRequired": "Enter a final amount.",
+        "amountPositive": "The final amount must be greater than 0.",
+        "dateRequired": "Enter an invoice date.",
+        "dueDateBeforeDate": "The due date must be on or after the invoice date."
+      }
+    },
+    "lines": {
+      "title": "Cost lines",
+      "hint": "Proposed amounts follow the final amount pro rata. Type an amount to change a line, or keep its offered amount.",
+      "keepAll": "Keep all offered amounts",
+      "reset": "Reset to proposal",
+      "caption": "Cost lines: offered, proposed and kept amounts",
+      "columns": {
+        "line": "Line",
+        "offered": "Offered",
+        "proposed": "Proposed",
+        "keep": "Keep"
+      },
+      "keepVisible": "Keep as offered",
+      "keepAria": "Keep as offered: {{name}}",
+      "proposedAria": "Proposed amount for {{name}}",
+      "lineInvalid": "Enter an amount greater than 0.",
+      "total": "Total",
+      "noDescription": "No description",
+      "remainder": {
+        "none": "Nothing left to split",
+        "notYetSplit": "{{amount}} not yet split",
+        "over": "{{amount}} more than the final amount"
+      },
+      "empty": "This offer has no cost lines. Nothing to adjust.",
+      "updated": "Proposed amounts updated."
+    },
+    "payments": {
+      "title": "Progress payments",
+      "progressPayments": "Progress payments",
+      "finalAmount": "Final amount",
+      "finalPayment": "Final payment",
+      "unchanged": "Progress payments stay as they are."
+    },
+    "refund": {
+      "heading": "Refund due: {{amount}}",
+      "message": "You paid {{amount}} more than the final invoice. You can still convert. Add a refund if the company pays the difference back.",
+      "amount": "Amount",
+      "dueDate": "Due date",
+      "source": "Funding source",
+      "noSource": "Not set",
+      "add": "Add refund",
+      "recorded": "The refund of {{amount}} is recorded.",
+      "description": "Refund for the offer conversion"
+    },
+    "actions": {
+      "convert": "Convert to final invoice",
+      "converting": "Converting…",
+      "saving": "Converting the offer…",
+      "status": "Final {{final}} · Final payment {{payment}}"
+    },
+    "blocked": {
+      "lines": "Fix the highlighted lines.",
+      "over": "Lower the proposed amounts to the final amount."
+    },
+    "errors": {
+      "saveFailed": "The offer could not be converted. Nothing was changed.",
+      "itemizedExceeds": "The cost lines add up to more than the final amount. Lower the proposed amounts."
+    },
+    "converted": "Offer converted to a final invoice.",
+    "history": {
+      "converted": "Converted from offer of {{amount}} on {{date}}."
+    }
+  },
+  "financing": {
+    "nouns": {
+      "source": "funding source",
+      "sources": "funding sources",
+      "grant": "grant",
+      "grants": "grants",
+      "sourceTitle": "Funding source",
+      "grantTitle": "Grant"
+    },
+    "actions": {
+      "prepareBankReport": "Prepare bank report",
+      "addSource": "Add {{object}}",
+      "addGrant": "Add {{object}}"
+    },
+    "groups": {
+      "sources": "Loans & own funds",
+      "grants": "Grants"
+    },
+    "empty": {
+      "sources": "No {{objects}} yet",
+      "grants": "No {{objects}} yet"
+    },
+    "loadError": "Financing could not be loaded.",
+    "retry": "Try again",
+    "figures": {
+      "amount": "Amount",
+      "allocated": "Allocated",
+      "paid": "Paid",
+      "submitted": "Submitted",
+      "unallocated": "Unallocated",
+      "rate": "Rate"
+    },
+    "rateValue": "Rate {{rate}}",
+    "readyToSubmit": "Ready to submit",
+    "overAllocatedBy": "Over-allocated by {{amount}}",
+    "overAllocatedWarning": "Over-allocated by {{amount}}. This funding source is used beyond its amount.",
+    "moveLines": "Move lines…",
+    "moveToAnotherSource": "Move to another funding source",
+    "moved_one": "Moved {{count}} line to {{name}}.",
+    "moved_other": "Moved {{count}} lines to {{name}}.",
+    "cardActions": "Actions for {{name}}",
+    "sourceType": {
+      "bank_loan": "Bank loan",
+      "credit_line": "Credit line",
+      "savings": "Savings",
+      "other": "Other",
+      "discretionary": "Own funds"
+    },
+    "grant": {
+      "cap": "Eligible costs up to",
+      "payoutCap": "Pays at most",
+      "countNote": {
+        "notYet": "This grant does not count towards Left to spend yet. Only Approved and Received grants count.",
+        "rejected": "This grant was rejected. It does not count towards Left to spend."
+      },
+      "noCap": "No cap",
+      "expected": "Expected",
+      "covered": "Covered items",
+      "coveredCount_one": "{{count}} task or purchase",
+      "coveredCount_other": "{{count}} tasks and purchases",
+      "deadline": "Deadline",
+      "overdue": "Overdue",
+      "fixedReductionField": "Fixed reduction",
+      "explanationTitle": "How the expected grant is calculated",
+      "explanation": "Expected is {{rate}} of {{covered}} covered costs, up to {{cap}}.",
+      "explanationNoCap": "Expected is {{rate}} of {{covered}} covered costs.",
+      "explanationFixed": "Expected is {{amount}} per covered task or purchase, up to {{cap}}.",
+      "explanationFixedNoCap": "Expected is {{amount}} per covered task or purchase."
+    },
+    "grantChips": {
+      "more": "Grants: {{names}}"
+    },
+    "itemKind": {
+      "work_item": "Task",
+      "household_item": "Purchase"
+    },
+    "work": {
+      "link": "Link tasks / purchases",
+      "linkCount_one": "Link {{count}} task or purchase",
+      "linkCount_other": "Link {{count}} tasks and purchases",
+      "linked_one": "Linked {{count}} task or purchase.",
+      "linked_other": "Linked {{count}} tasks and purchases.",
+      "empty": "No covered items yet.",
+      "emptyDetail": "Expected counts {{amount}} until you link tasks or purchases.",
+      "removeChip": "Remove {{name}}",
+      "selected": "{{count}} selected"
+    },
+    "sections": {
+      "details": "Details",
+      "allocation": "Allocation",
+      "eligibility": "Eligibility"
+    },
+    "fields": {
+      "name": "Name",
+      "type": "Type",
+      "amount": "Amount",
+      "interestRate": "Interest rate",
+      "status": "Status",
+      "terms": "Terms",
+      "reference": "Reference",
+      "contactAddress": "Contact address",
+      "notes": "Notes",
+      "rate": "Rate (%)",
+      "items": "Eligible tasks and purchases",
+      "categories": "Cost categories",
+      "noCategory": "No category",
+      "includesNoCategory": "Includes costs without a category",
+      "onlyNoCategory": "Only costs without a category",
+      "description": "Description",
+      "eligibility": "Eligibility",
+      "deadline": "Deadline"
+    },
+    "hints": {
+      "rate": "Share of the covered costs the grant pays",
+      "categories": "Only costs in these categories count",
+      "cap": "Only costs up to this amount count. Leave empty for no limit.",
+      "payoutCap": "The grant never pays more than this amount. Leave empty for no limit."
+    },
+    "errors": {
+      "itemsRequired": "Choose at least one task or purchase",
+      "nameRequired": "Enter a name.",
+      "amountInvalid": "Enter an amount greater than 0.",
+      "amountMinimum": "Enter an amount of at least 0.01.",
+      "interestInvalid": "Enter a rate between 0 and 100.",
+      "rateInvalid": "Enter a rate above 0 and up to 100.",
+      "amountNotNegative": "Enter an amount of 0 or more."
+    },
+    "form": {
+      "titleNewSource": "New {{object}}",
+      "titleNewGrant": "New {{object}}",
+      "added": "{{name}} added."
+    },
+    "deleted": "{{name}} deleted.",
+    "sourcePage": {
+      "notFound": "This funding source could not be found.",
+      "loadError": "The funding source could not be loaded.",
+      "saveError": "The changes could not be saved. Please try again.",
+      "deleteError": "The funding source could not be deleted. Please try again."
+    },
+    "history": {
+      "title": "History",
+      "empty": "No history yet.",
+      "loadError": "Couldn't load the history.",
+      "retry": "Try again",
+      "showAll": "Show all in History"
+    },
+    "grantPage": {
+      "notFound": "This grant could not be found.",
+      "loadError": "The grant could not be loaded.",
+      "saveError": "The changes could not be saved. Please try again.",
+      "deleteError": "The grant could not be deleted. Please try again."
+    }
   }
 }

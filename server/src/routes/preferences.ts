@@ -8,7 +8,13 @@
  */
 
 import type { FastifyInstance } from 'fastify';
-import { NotFoundError, UnauthorizedError } from '../errors/AppError.js';
+import { NotFoundError, UnauthorizedError, ValidationError } from '../errors/AppError.js';
+import {
+  ATTENTION_SNOOZED_PREFERENCE_KEY,
+  isHomePreferenceKey,
+  validateHomePreferenceValue,
+} from '@cornerstone/shared';
+import { validateSnoozedPreferenceValue } from '../services/attentionSnoozeService.js';
 import * as preferencesService from '../services/preferencesService.js';
 
 // ─── JSON schemas ─────────────────────────────────────────────────────────────
@@ -74,6 +80,13 @@ export default async function preferencesRoutes(fastify: FastifyInstance) {
       }
 
       const { key, value } = request.body;
+      if (key === ATTENTION_SNOOZED_PREFERENCE_KEY) {
+        validateSnoozedPreferenceValue(value);
+      }
+      if (isHomePreferenceKey(key)) {
+        const reason = validateHomePreferenceValue(key, value);
+        if (reason) throw new ValidationError(`Invalid ${key} value`, { key, reason });
+      }
       const preference = preferencesService.upsertPreference(
         fastify.db,
         request.user.id,

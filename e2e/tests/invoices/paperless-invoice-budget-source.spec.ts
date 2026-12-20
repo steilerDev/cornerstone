@@ -83,10 +83,9 @@ async function openReviewPage(
   const invoicesPage = new InvoicesPage(page);
   await invoicesPage.goto();
   await invoicesPage.waitForLoaded();
-  await invoicesPage.clickNewInvoice();
-  const pickerModal = await invoicesPage.waitForPickerModal();
-  await pickerModal.selectDocument(MOCK_DOC.title);
-  await page.waitForURL('**/budget/invoices/new/paperless');
+  // The review page is reached by its link: the dialog's "Read amounts and lines with AI"
+  await new PaperlessInvoiceReviewPage(page).goto(MOCK_DOC.id);
+  await page.waitForURL(/\/budget\/invoices\/new\/paperless\?documentId=\d+$/);
 
   const reviewPage = new PaperlessInvoiceReviewPage(page);
   await reviewPage.waitForExtractionComplete();
@@ -202,10 +201,10 @@ test.describe('Paperless invoice review: default budget source (#2158)', () => {
       const reviewPage = await openReviewPage(page, { lineCount: 1 });
 
       await reviewPage.queueCreateNewBudgetLine(`${testPrefix} BS4 WI`);
-      await expect(reviewPage.getInlineDraftSourceSelect(0)).toBeVisible();
+      await expect(reviewPage.lineSourceSelect(0)).toBeVisible();
 
       await reviewPage.budgetSourceSelect.selectOption(a);
-      await expect(reviewPage.getInlineDraftSourceSelect(0)).toHaveValue(a);
+      await expect(reviewPage.lineSourceSelect(0)).toHaveValue(a);
 
       await reviewPage.setVendor(`${testPrefix} BS4 Vendor`);
 
@@ -245,7 +244,7 @@ test.describe('Paperless invoice review: default budget source (#2158)', () => {
       const reviewPage = await openReviewPage(page, { lineCount: 2 });
 
       await expect(reviewPage.budgetSourceSelect).toBeVisible();
-      await expect(page.getByLabel('Budget source', { exact: true })).toBeVisible();
+      await expect(page.getByLabel('Funding source', { exact: true })).toBeVisible();
 
       const overflow = await reviewPage.formColumn.first().evaluate((el) => ({
         scrollWidth: el.scrollWidth,

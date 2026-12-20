@@ -87,6 +87,234 @@ describe('useColumnPreferences', () => {
     });
   });
 
+  describe('minimal column shape (#2234)', () => {
+    it('accepts columns that carry only key and defaultVisible', () => {
+      const columns = [{ key: 'name' }, { key: 'hidden', defaultVisible: false }] as const;
+      const { result } = renderHook(() => useColumnPreferences('test-page', columns));
+
+      expect([...result.current.visibleColumns]).toEqual(['name']);
+      expect(result.current.columnOrder).toEqual(['name', 'hidden']);
+    });
+  });
+
+  describe('partial stored payloads', () => {
+    it.each([
+      ['an object without visible or order', '{}'],
+      ['a scalar', '5'],
+      ['null', 'null'],
+    ])('keeps the defaults for %s', (_label, value) => {
+      mockUsePreferences.mockReturnValue(
+        makeUsePreferencesResult([makePreference('table.test-page.columns', value)]),
+      );
+      const { result } = renderHook(() => useColumnPreferences('test-page', COLUMNS));
+
+      expect([...result.current.visibleColumns]).toEqual(['title', 'amount']);
+      expect(result.current.columnOrder).toEqual(['title', 'amount', 'id']);
+    });
+
+    it('applies only the visible list when order is missing', () => {
+      mockUsePreferences.mockReturnValue(
+        makeUsePreferencesResult([
+          makePreference('table.test-page.columns', JSON.stringify({ visible: ['id'] })),
+        ]),
+      );
+      const { result } = renderHook(() => useColumnPreferences('test-page', COLUMNS));
+
+      expect([...result.current.visibleColumns]).toEqual(['id']);
+      expect(result.current.columnOrder).toEqual(['title', 'amount', 'id']);
+    });
+  });
+
+  describe('legacyKeys', () => {
+    const LEGACY = { name: 'title', cost: 'amount', price: 'amount', gone: null } as const;
+    const stored = (value: unknown) =>
+      makeUsePreferencesResult([makePreference('table.test-page.columns', JSON.stringify(value))]);
+    const render = (columns: typeof COLUMNS = COLUMNS) =>
+      renderHook(() => useColumnPreferences('test-page', columns, { legacyKeys: LEGACY })).result;
+
+    it('maps a plain visible array, drops null targets and keeps unmapped keys', () => {
+      mockUsePreferences.mockReturnValue(stored(['name', 'gone', 'id']));
+      const result = render();
+
+      expect([...result.current.visibleColumns]).toEqual(['title', 'id']);
+      expect(result.current.columnOrder).toEqual(['title', 'amount', 'id']);
+    });
+
+    it('maps the object form: visible and order, de-duplicated with the first occurrence winning', () => {
+      mockUsePreferences.mockReturnValue(
+        stored({
+          visible: ['cost', 'price', 'name'],
+          order: ['price', 'name', 'cost', 'gone', 'id'],
+        }),
+      );
+      const result = render();
+
+      expect([...result.current.visibleColumns]).toEqual(['amount', 'title']);
+      expect(result.current.columnOrder).toEqual(['amount', 'title', 'id']);
+    });
+
+    it('shows a new key when any old key mapped to it was visible', () => {
+      // `cost` was hidden, `price` visible: both map to amount, so amount is visible.
+      mockUsePreferences.mockReturnValue(
+        stored({ visible: ['price'], order: ['cost', 'price', 'name', 'id'] }),
+      );
+      const result = render();
+
+      expect(result.current.visibleColumns.has('amount')).toBe(true);
+      expect(result.current.visibleColumns.has('title')).toBe(false);
+    });
+
+    it('keeps a hidden target hidden when none of its old keys was visible', () => {
+      mockUsePreferences.mockReturnValue(
+        stored({ visible: ['id'], order: ['name', 'cost', 'id'] }),
+      );
+      const result = render();
+
+      expect([...result.current.visibleColumns]).toEqual(['id']);
+      expect(result.current.columnOrder).toEqual(['title', 'amount', 'id']);
+    });
+
+    it('treats a missing visible or order list as missing', () => {
+      mockUsePreferences.mockReturnValue(stored({ visible: ['name'] }));
+      let result = render();
+      expect([...result.current.visibleColumns]).toEqual(['title']);
+      expect(result.current.columnOrder).toEqual(['title', 'amount', 'id']);
+
+      mockUsePreferences.mockReturnValue(stored({ order: ['cost', 'name'] }));
+      result = render();
+      expect(result.current.columnOrder).toEqual(['amount', 'title', 'id']);
+      expect([...result.current.visibleColumns]).toEqual(['title', 'amount']);
+    });
+
+    it.each([['5'], ['null'], ['"text"']])(
+      'leaves a non-object stored value (%s) on the defaults',
+      (value) => {
+        mockUsePreferences.mockReturnValue(
+          makeUsePreferencesResult([makePreference('table.test-page.columns', value)]),
+        );
+        const result = render();
+
+        expect([...result.current.visibleColumns]).toEqual(['title', 'amount']);
+        expect(result.current.columnOrder).toEqual(['title', 'amount', 'id']);
+      },
+    );
+
+    it('a new key follows its defaultVisible and is appended after the mapped order', () => {
+      const withNew: typeof COLUMNS = [
+        ...COLUMNS,
+        { key: 'stillDue', label: 'Still due', render: () => '' },
+        { key: 'notes', label: 'Notes', defaultVisible: false, render: () => '' },
+      ];
+      mockUsePreferences.mockReturnValue(
+        stored({ visible: ['name'], order: ['cost', 'name', 'id'] }),
+      );
+      const result = render(withNew);
+
+      expect([...result.current.visibleColumns].sort()).toEqual(['stillDue', 'title']);
+      expect(result.current.columnOrder).toEqual(['amount', 'title', 'id', 'stillDue', 'notes']);
+    });
+
+    it('does not map inherited object keys such as constructor', () => {
+      mockUsePreferences.mockReturnValue(stored(['constructor', 'title']));
+      const result = render();
+
+      expect([...result.current.visibleColumns]).toEqual(['constructor', 'title']);
+    });
+  });
+
+  describe('a column added after the user saved (#2238)', () => {
+    const WITH_NEW: typeof COLUMNS = [
+      ...COLUMNS,
+      { key: 'stillDue', label: 'Still due', render: () => '' },
+      { key: 'notes', label: 'Notes', defaultVisible: false, render: () => '' },
+    ];
+    const stored = (value: unknown) =>
+      makeUsePreferencesResult([makePreference('table.test-page.columns', JSON.stringify(value))]);
+
+    it('shows a new key by default and appends it to the order', () => {
+      mockUsePreferences.mockReturnValue(
+        stored({ visible: ['title'], order: ['id', 'amount', 'title'] }),
+      );
+      const { result } = renderHook(() => useColumnPreferences('test-page', WITH_NEW));
+
+      expect([...result.current.visibleColumns].sort()).toEqual(['stillDue', 'title']);
+      expect(result.current.columnOrder).toEqual(['id', 'amount', 'title', 'stillDue', 'notes']);
+    });
+
+    it('keeps a new key hidden when it is defaultVisible: false', () => {
+      mockUsePreferences.mockReturnValue(
+        stored({ visible: ['title'], order: ['title', 'amount', 'id', 'stillDue'] }),
+      );
+      const { result } = renderHook(() => useColumnPreferences('test-page', WITH_NEW));
+
+      expect(result.current.visibleColumns.has('notes')).toBe(false);
+      expect(result.current.columnOrder).toEqual(['title', 'amount', 'id', 'stillDue', 'notes']);
+    });
+
+    it('keeps a stored key the user hid hidden (it is in the order)', () => {
+      mockUsePreferences.mockReturnValue(
+        stored({ visible: ['title'], order: ['title', 'amount', 'id', 'stillDue', 'notes'] }),
+      );
+      const { result } = renderHook(() => useColumnPreferences('test-page', WITH_NEW));
+
+      expect([...result.current.visibleColumns]).toEqual(['title']);
+      expect(result.current.columnOrder).toEqual(['title', 'amount', 'id', 'stillDue', 'notes']);
+    });
+
+    it('applies the new-key rule to the defaults when the payload has an order but no visible list', () => {
+      mockUsePreferences.mockReturnValue(stored({ order: ['title', 'amount', 'id'] }));
+      const { result } = renderHook(() => useColumnPreferences('test-page', WITH_NEW));
+
+      expect([...result.current.visibleColumns].sort()).toEqual(['amount', 'stillDue', 'title']);
+      expect(result.current.columnOrder).toEqual(['title', 'amount', 'id', 'stillDue', 'notes']);
+    });
+
+    it('leaves the visible set alone when the order has no visible list and nothing was added', () => {
+      mockUsePreferences.mockReturnValue(stored({ order: ['title', 'amount', 'id'] }));
+      const { result } = renderHook(() => useColumnPreferences('test-page', COLUMNS));
+
+      expect([...result.current.visibleColumns]).toEqual(['title', 'amount']);
+    });
+
+    it('with an empty stored order the visible list is authoritative and the order stays default', () => {
+      mockUsePreferences.mockReturnValue(stored({ visible: ['title'], order: [] }));
+      const { result } = renderHook(() => useColumnPreferences('test-page', WITH_NEW));
+
+      expect([...result.current.visibleColumns]).toEqual(['title']);
+      expect(result.current.columnOrder).toEqual(['title', 'amount', 'id', 'stillDue', 'notes']);
+    });
+
+    it('treats the legacy array form as before: no appended keys', () => {
+      mockUsePreferences.mockReturnValue(stored(['title']));
+      const { result } = renderHook(() => useColumnPreferences('test-page', WITH_NEW));
+
+      expect([...result.current.visibleColumns]).toEqual(['title']);
+      expect(result.current.columnOrder).toEqual(['title', 'amount', 'id', 'stillDue', 'notes']);
+    });
+
+    it('the next save includes the appended keys', async () => {
+      jest.useFakeTimers();
+      mockUsePreferences.mockReturnValue(
+        stored({ visible: ['title'], order: ['title', 'amount', 'id'] }),
+      );
+      const { result } = renderHook(() => useColumnPreferences('test-page', WITH_NEW));
+
+      act(() => {
+        result.current.toggleColumn('notes');
+      });
+      await act(async () => {
+        jest.advanceTimersByTime(500);
+      });
+
+      const saved = JSON.parse((mockUpsert.mock.calls[0]! as [string, string])[1]) as {
+        visible: string[];
+        order: string[];
+      };
+      expect(saved.order).toEqual(['title', 'amount', 'id', 'stillDue', 'notes']);
+      expect(saved.visible.sort()).toEqual(['notes', 'stillDue', 'title']);
+    });
+  });
+
   describe('loading from preferences', () => {
     it('loads visible columns from stored preferences when key matches', async () => {
       mockUsePreferences.mockReturnValue(

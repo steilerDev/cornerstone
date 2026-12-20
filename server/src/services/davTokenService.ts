@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { eq } from 'drizzle-orm';
+import { and, eq, isNull } from 'drizzle-orm';
 import type { BetterSQLite3Database } from 'drizzle-orm/better-sqlite3';
 import type * as schemaTypes from '../db/schema.js';
 import { users } from '../db/schema.js';
@@ -52,7 +52,7 @@ export function validateToken(db: DbType, token: string): { userId: string; emai
   const row = db
     .select({ id: users.id, email: users.email, davToken: users.davToken })
     .from(users)
-    .where(eq(users.davToken, token))
+    .where(and(eq(users.davToken, token), isNull(users.deactivatedAt)))
     .get();
 
   if (!row || !row.davToken) return null;

@@ -83,6 +83,45 @@ describe('translateApiError', () => {
     });
   });
 
+  describe('backup upload and download codes (#2405)', () => {
+    const BACKUP_TRANSFER_CODES = [
+      'BACKUP_INVALID',
+      'BACKUP_DAMAGED',
+      'BACKUP_NEWER_VERSION',
+      'BACKUP_UPLOAD_IN_PROGRESS',
+      'BACKUP_UPLOAD_TOO_LARGE',
+      'BACKUP_UPLOAD_NO_SPACE',
+    ] as const;
+
+    it.each(BACKUP_TRANSFER_CODES)('%s is translated in English, not humanized', (code) => {
+      const result = translateApiError(code, tEn);
+      expect(result).toBe(enErrors[code]);
+      expect(result).not.toBe(
+        code
+          .split('_')
+          .map((w) => w.charAt(0) + w.slice(1).toLowerCase())
+          .join(' '),
+      );
+    });
+
+    it.each(BACKUP_TRANSFER_CODES)('%s is translated in German', (code) => {
+      expect(translateApiError(code, tDe)).toBe(deErrors[code]);
+      expect(deErrors[code].length).toBeGreaterThan(0);
+    });
+
+    it('tells the user a damaged backup should be downloaded again', () => {
+      expect(translateApiError('BACKUP_DAMAGED', tEn)).toBe(
+        'This backup is damaged and cannot be used. Download it again and try once more.',
+      );
+    });
+
+    it('names no environment variable in any of the six texts', () => {
+      for (const code of BACKUP_TRANSFER_CODES) {
+        expect(enErrors[code]).not.toMatch(/[A-Z]{3,}_[A-Z_]+/);
+      }
+    });
+  });
+
   describe('unknown error codes — humanized fallback', () => {
     it('UNKNOWN_CODE returns humanized title-case fallback', () => {
       const result = translateApiError('UNKNOWN_CODE', tEn);
@@ -161,7 +200,7 @@ describe('translateApiError', () => {
   describe('edge cases', () => {
     it('uses defaultValue empty string mechanism to detect missing keys', () => {
       // When t() returns empty string for defaultValue: '', fallback kicks in
-      const tEmpty = ((_key: string, _opts?: unknown) => '') as TFunction<'errors'>;
+      const tEmpty = ((_key: string, _opts?: unknown) => '') as unknown as TFunction<'errors'>;
       const result = translateApiError('NOT_FOUND', tEmpty);
       // Fallback: 'Not Found'
       expect(result).toBe('Not Found');

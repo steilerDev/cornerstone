@@ -212,6 +212,8 @@ jest.unstable_mockModule('../../../lib/photoApi.js', () => ({
 
 jest.unstable_mockModule('../../../lib/apiClient.js', () => ({
   getBaseUrl: jest.fn(() => '/api'),
+  // ToolPalette -> unionKeys -> paperlessApi pulls this export in at import time
+  toApiClientError: jest.fn(),
   get: jest.fn(),
   post: jest.fn(),
   patch: jest.fn(),
@@ -784,14 +786,22 @@ describe('PhotoAnnotator', () => {
   it('has live region element for accessibility announcements', async () => {
     await renderAnnotator({ width: 800, height: 600 });
 
-    // The live region uses role="status" aria-live="polite" aria-atomic
-    const liveRegion = document.querySelector(
-      '[role="status"][aria-live="polite"]',
-    ) as HTMLElement | null;
+    // The live region uses role="status" aria-atomic; role="status" already implies polite, so
+    // an explicit aria-live would be redundant (#2261).
+    const liveRegion = document.querySelector('[role="status"]') as HTMLElement | null;
 
     expect(liveRegion).toBeInTheDocument();
-    expect(liveRegion).toHaveAttribute('aria-live', 'polite');
+    expect(liveRegion).not.toHaveAttribute('aria-live');
     expect(liveRegion).toHaveAttribute('aria-atomic');
+  });
+
+  it('exposes exactly one status region and it carries no aria-live attribute', async () => {
+    await renderAnnotator({ width: 800, height: 600 });
+
+    const regions = document.querySelectorAll('[role="status"]');
+    expect(regions).toHaveLength(1);
+    expect(regions[0]).not.toHaveAttribute('aria-live');
+    expect(screen.getByRole('status')).toBe(regions[0]);
   });
 
   // ─── Accessibility: Shape-added announcements ──────────────────────────────
@@ -804,9 +814,8 @@ describe('PhotoAnnotator', () => {
 
   function getLiveRegion(): HTMLElement {
     // In the Konva-based component, the live region uses role="status"
-    const el = document.querySelector('[role="status"][aria-live="polite"]') as
-      HTMLElement | undefined;
-    if (!el) throw new Error('Live region not found (role="status" aria-live="polite")');
+    const el = document.querySelector('[role="status"]') as HTMLElement | undefined;
+    if (!el) throw new Error('Live region not found (role="status")');
     return el;
   }
 
@@ -881,9 +890,8 @@ describe('PhotoAnnotator', () => {
     expect(getLiveRegion().textContent).toMatch(/redo performed/i);
   });
 
-  it('announces shapeSelected when SELECT_SHAPE dispatches a non-null shape id', async () => {
-    // The live region is initially empty and updates via keydown handlers.
-    // Full shape-selection announcement is covered by E2E tests.
+  it('live region starts empty and announces undoPerformed after Meta+Z', async () => {
+    // Live region is empty on mount and updates after an undo shortcut.
     await renderAnnotator({ width: 800, height: 600 });
 
     const liveRegion = getLiveRegion();

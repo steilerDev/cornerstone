@@ -19,19 +19,10 @@ import type {
   ReportContent,
   ReportContentCoverLetter,
   ReportContentRow,
-} from '../reportContent/index.js';
+} from '@cornerstone/shared/reportPdf';
 import type * as PartsModule from './parts.js';
-import type * as CoverLetterPdfModule from './coverLetterPdf.js';
-import type * as ContinuationLetterPdfModule from './continuationLetterPdf.js';
-import type * as OverviewPdfModule from './overviewPdf.js';
+import type * as ReportPdfModule from '@cornerstone/shared/reportPdf';
 import type { AcquireResult, ReportAttachment } from './types.js';
-import {
-  PAGE_MARGIN_X,
-  PAGE_TOP_MARGIN,
-  PAGE_MARGIN_BOTTOM,
-  PDF_STYLES,
-  PDF_DEFAULT_STYLE,
-} from './pageGeometry.js';
 
 // ─── Mock: ./loader.js ────────────────────────────────────────────────────────
 
@@ -68,7 +59,7 @@ interface FakePdfDoc {
   getPageIndices: () => number[];
 }
 
-const mockPdfDocumentLoad = jest.fn(async (bytes: ArrayBuffer): Promise<FakePdfDoc> => {
+const mockPdfDocumentLoad = jest.fn(async (bytes: Uint8Array): Promise<FakePdfDoc> => {
   // First byte 255 marks an attachment that fails pdf-lib's parse at merge time.
   if (new Uint8Array(bytes)[0] === 255) throw new Error('not a pdf');
   return { size: bytes.byteLength, getPageIndices: () => [0] };
@@ -97,7 +88,7 @@ const mockBuildPageHeader = jest.fn((..._args: string[]) => ({ text: 'HEADER' })
 const mockFooterFn = jest.fn();
 const mockBuildPageFooter = jest.fn((..._args: string[]) => mockFooterFn);
 
-jest.unstable_mockModule('./shared.js', () => ({
+jest.unstable_mockModule('../../../../shared/src/reportPdf/pdfLayout.js', () => ({
   buildPageHeader: mockBuildPageHeader,
   buildPageFooter: mockBuildPageFooter,
   TABLE_LAYOUT: {},
@@ -106,35 +97,52 @@ jest.unstable_mockModule('./shared.js', () => ({
 // ─── Mock: content builders ────────────────────────────────────────────────────
 
 const mockBuildCoverLetterContent = jest
-  .fn<typeof CoverLetterPdfModule.buildCoverLetterContent>()
+  .fn<typeof ReportPdfModule.buildCoverLetterContent>()
   .mockImplementation((_content, options) => [
     { text: options?.partsNotice ? 'COVER+NOTICE' : 'COVER' },
   ]);
 const mockBuildContinuationLetterContent = jest
-  .fn<typeof ContinuationLetterPdfModule.buildContinuationLetterContent>()
+  .fn<typeof ReportPdfModule.buildContinuationLetterContent>()
   .mockReturnValue([{ text: 'CONT' }]);
 const mockBuildOverviewContent = jest
-  .fn<typeof OverviewPdfModule.buildOverviewContent>()
+  .fn<typeof ReportPdfModule.buildOverviewContent>()
   .mockReturnValue([{ text: 'OVERVIEW' }]);
 
-jest.unstable_mockModule('./coverLetterPdf.js', () => ({
+jest.unstable_mockModule('../../../../shared/src/reportPdf/coverLetterPdf.js', () => ({
   buildCoverLetterContent: mockBuildCoverLetterContent,
 }));
-jest.unstable_mockModule('./continuationLetterPdf.js', () => ({
+jest.unstable_mockModule('../../../../shared/src/reportPdf/continuationLetterPdf.js', () => ({
   buildContinuationLetterContent: mockBuildContinuationLetterContent,
 }));
-jest.unstable_mockModule('./overviewPdf.js', () => ({
+// The shared barrel re-exports the overview layout constants from this module, so the mock must
+// provide those names too (values are irrelevant: the orchestration never reads them).
+jest.unstable_mockModule('../../../../shared/src/reportPdf/overviewPdf.js', () => ({
   buildOverviewContent: mockBuildOverviewContent,
+  USAGE_WIDTH_7COL: 0,
+  USAGE_WIDTH_6COL: 0,
+  USAGE_SAFE_TOKEN_CHARS_7COL: 0,
+  USAGE_SAFE_TOKEN_CHARS_6COL: 0,
+  MAX_SAFE_USAGE_CHUNK_CHARS: 0,
+  HEADER_ROW_HEIGHT_MAX: 0,
+  MIN_CONTINUATION_ROW_FLOOR_CHARS: 0,
+  packUsageCellRowsWithMinimum: () => [],
+  usageChunkCharsForWidth: () => 0,
 }));
 
-// ─── Mock: ../paperlessApi.js (pulled in by merge.js, imported for PDF_DEFAULT_STYLE) ──────────
+// ─── Mock: ../paperlessApi.js (pulled in by the document fetcher) ──────────
 
 jest.unstable_mockModule('../paperlessApi.js', () => ({
   getDocumentPreviewUrl: (id: number) => `/api/paperless/documents/${id}/preview`,
 }));
 
 let generateReportParts: typeof PartsModule.generateReportParts;
-let mergePdfDefaultStyle: unknown;
+// Geometry/styles come from the shared barrel, loaded AFTER the module mocks (a static import would
+// link the real pdfLayout/letter builders before the mocks are registered).
+let PAGE_MARGIN_X: number;
+let PAGE_TOP_MARGIN: number;
+let PAGE_MARGIN_BOTTOM: number;
+let PDF_STYLES: unknown;
+let PDF_DEFAULT_STYLE: unknown;
 
 // jsdom's Blob lacks .arrayBuffer() (see merge.test.ts); parts.ts calls it on the text blob.
 beforeAll(() => {
@@ -152,7 +160,8 @@ beforeAll(() => {
 
 beforeEach(async () => {
   ({ generateReportParts } = (await import('./parts.js')) as typeof PartsModule);
-  ({ PDF_DEFAULT_STYLE: mergePdfDefaultStyle } = await import('./merge.js'));
+  ({ PAGE_MARGIN_X, PAGE_TOP_MARGIN, PAGE_MARGIN_BOTTOM, PDF_STYLES, PDF_DEFAULT_STYLE } =
+    await import('@cornerstone/shared/reportPdf'));
 
   sizes.p1 = 100;
   sizes.cont = 50;
@@ -268,10 +277,10 @@ function makeContent(
   return content;
 }
 
-function bytesOf(n: number, tag = 0): ArrayBuffer {
+function bytesOf(n: number, tag = 0): Uint8Array {
   const buf = new Uint8Array(n);
   buf[0] = tag;
-  return buf.buffer;
+  return buf;
 }
 
 /** Attachment with planning `size` and an independently sized `bytes` buffer. */
@@ -332,8 +341,10 @@ function contCalls(subject: string) {
 
 describe('generateReportParts — preconditions', () => {
   it('throws when content.partTexts is missing', async () => {
+    // The invariant is raised by the shared renderReportParts (#2426), so its message names that
+    // function; it is internal and never shown to users. toThrow(Error) compares the exact text.
     await expect(run(makeContent({ partTexts: false }), acquired([]))).rejects.toThrow(
-      'generateReportParts requires content.partTexts',
+      new Error('renderReportParts requires content.partTexts (includePartTexts: true)'),
     );
     expect(mockCreatePdf).not.toHaveBeenCalled();
   });
@@ -616,7 +627,7 @@ describe('generateReportParts — plan to render mapping', () => {
 });
 
 describe('generateReportParts — pdf document definition', () => {
-  it('uses the A4 geometry, styles and the same default style literal as merge.ts', async () => {
+  it('uses the A4 geometry, styles and the shared default style literal', async () => {
     await run(makeContent(), acquired([]));
 
     const def = mockCreatePdf.mock.calls.at(-1)![0];
@@ -629,7 +640,6 @@ describe('generateReportParts — pdf document definition', () => {
     ]);
     expect(def.styles).toBe(PDF_STYLES);
     expect(def.defaultStyle).toBe(PDF_DEFAULT_STYLE);
-    expect(mergePdfDefaultStyle).toBe(PDF_DEFAULT_STYLE);
   });
 
   it('prints no header on page 1 and the report header on later pages; footer uses the page label', async () => {

@@ -57,13 +57,7 @@ This only controls *whose* IP the rate limiter trusts, not *how many* login atte
 
 :::tip Large file uploads
 
-Cornerstone supports photo uploads which can produce large request payloads. Most reverse proxies limit request body size by default (e.g., nginx defaults to 1 MB). Make sure your proxy is configured to allow sufficiently large uploads -- for example, in **nginx**:
-
-```nginx
-client_max_body_size 50M;
-```
-
-Refer to your reverse proxy's documentation for the equivalent setting.
+Uploading a backup, or a large photo, sends a big request through your proxy. Raise the proxy's body size limit to at least `BACKUP_UPLOAD_MAX_SIZE_MB`, and give it enough time to receive the file. The settings for nginx, Caddy and Traefik are in [Large Uploads Behind a Reverse Proxy](/guides/backup#large-uploads-behind-a-reverse-proxy).
 
 :::
 

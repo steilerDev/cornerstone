@@ -9,7 +9,8 @@
  * entries with no sourceEntityType.
  */
 import { jest, describe, it, expect, beforeEach, afterEach } from '@jest/globals';
-import { screen, waitFor, render } from '@testing-library/react';
+import { makeSearchCompanies } from '../../test/companySearchMock.js';
+import { screen, waitFor, render, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import type * as DiaryApiTypes from '../../lib/diaryApi.js';
 import type { DiaryEntryDetail } from '@cornerstone/shared';
@@ -51,18 +52,24 @@ jest.unstable_mockModule('../../contexts/AuthContext.js', () => ({
   AuthProvider: ({ children }: { children: unknown }) => children,
 }));
 
+const mockFetchVendors = jest
+  .fn<
+    (
+      params?: unknown,
+      options?: unknown,
+    ) => Promise<{
+      vendors: never[];
+      pagination: { page: number; pageSize: number; totalItems: number; totalPages: number };
+    }>
+  >()
+  .mockResolvedValue({
+    vendors: [],
+    pagination: { page: 1, pageSize: 50, totalItems: 0, totalPages: 0 },
+  });
+
 jest.unstable_mockModule('../../lib/vendorsApi.js', () => ({
-  fetchVendors: jest
-    .fn<
-      (params?: unknown) => Promise<{
-        vendors: unknown[];
-        pagination: { page: number; pageSize: number; totalItems: number; totalPages: number };
-      }>
-    >()
-    .mockResolvedValue({
-      vendors: [],
-      pagination: { page: 1, pageSize: 100, totalItems: 0, totalPages: 0 },
-    }),
+  fetchVendors: mockFetchVendors,
+  searchCompanies: makeSearchCompanies(mockFetchVendors),
   fetchVendor: jest.fn(),
   createVendor: jest.fn(),
   updateVendor: jest.fn(),
@@ -183,9 +190,12 @@ describe('DiaryEntryDetailPage — area breadcrumb', () => {
     mockGetDiaryEntry.mockResolvedValueOnce(entry);
     renderDetailPage();
 
+    // The area shows in the source section (compact breadcrumb) and as an Areas chip.
     await waitFor(() => {
-      expect(screen.getByText('Kitchen')).toBeInTheDocument();
+      expect(screen.getAllByText('Kitchen')).toHaveLength(2);
     });
+    const sourceSection = screen.getByText('Related to:').parentElement as HTMLElement;
+    expect(within(sourceSection).getByText('Kitchen')).toBeInTheDocument();
   });
 
   it('work_item source with null area → "No area" visible in source section', async () => {

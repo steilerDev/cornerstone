@@ -275,6 +275,10 @@ describe('Backup Routes', () => {
 
     beforeEach(async () => {
       // Set BACKUP_DIR before building the app
+      // The scheduler tasks are module singletons: a second buildApp() would replace the first
+      // app's task without stopping it, and its timer would keep Jest from exiting. These
+      // tests use the second app only, so the first one is closed before it is built.
+      await app.close();
       process.env.BACKUP_DIR = backupTempDir.path;
       appWithBackup = await buildApp();
     });
@@ -645,6 +649,10 @@ describe('Backup Routes', () => {
     beforeEach(async () => {
       // BACKUP_DIR + a valid BACKUP_CADENCE together enable the real scheduler
       // during buildApp() (see app.ts: backupService.initScheduler(...)).
+      // The scheduler tasks are module singletons: a second buildApp() would replace the first
+      // app's task without stopping it, and its timer would keep Jest from exiting. These
+      // tests use the second app only, so the first one is closed before it is built.
+      await app.close();
       process.env.BACKUP_DIR = backupTempDir.path;
       process.env.BACKUP_CADENCE = '0 2 * * *';
       appWithScheduler = await buildApp();

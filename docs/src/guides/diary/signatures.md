@@ -5,7 +5,7 @@ title: Signatures
 
 # Digital Signatures
 
-The diary supports digital signature capture for accountability and record-keeping. Signatures are particularly useful for issue entries where you need acknowledgment from a contractor or vendor.
+The diary supports digital signature capture for accountability and record-keeping. Signatures are particularly useful for issue entries where you need acknowledgment from a contractor or company.
 
 ## Adding Signatures
 
@@ -15,7 +15,7 @@ Signatures work on daily log, site visit, and issue entries. To add a signature 
 2. Click **+ Add Signature**
 3. Choose the signer type:
    - **Self** -- Your display name is recorded. If your display name is blank, your email address is used instead
-   - **Vendor** -- Pick an existing vendor or enter a new one, then enter the signatory name
+   - **Company** -- Pick an existing company or enter a new one, then enter the signatory name
 4. Draw the signature on the canvas
 5. Click **Accept Signature** to finalize it
 

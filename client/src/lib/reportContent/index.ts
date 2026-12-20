@@ -1,5 +1,9 @@
 /**
  * Report content library — text derivation for editable reports.
+ *
+ * The builders live in `@cornerstone/shared/reportPdf` (shared with the server); this barrel
+ * re-exports them so existing client imports keep working, plus the client-only
+ * `applyAiContent`.
  */
 
 export type {
@@ -12,16 +16,16 @@ export type {
   ReportContentOverrides,
   ReportContentPartTexts,
   ReportSkipReason,
-} from './types.js';
+  ReportColumnKey,
+} from '@cornerstone/shared/reportPdf';
 
-export { buildReportContent } from './buildReportContent.js';
-export { applyOverrides } from './applyOverrides.js';
-export { applyAiContent } from './applyAiContent.js';
-export { overrideKey } from './overrideKeys.js';
 export {
+  buildReportContent,
+  applyOverrides,
+  overrideKey,
   reportColumnsForUseCase,
   visibleReportColumns,
   isColumnLocked,
   REQUIRED_REPORT_COLUMN,
-} from './columns.js';
-export type { ReportColumnKey } from './columns.js';
+} from '@cornerstone/shared/reportPdf';
+export { applyAiContent } from './applyAiContent.js';

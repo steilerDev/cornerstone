@@ -10,13 +10,17 @@
  */
 
 import type { FastifyInstance } from 'fastify';
-import { NotFoundError, UnauthorizedError } from '../errors/AppError.js';
+import { NotFoundError, UnauthorizedError, ValidationError } from '../errors/AppError.js';
 import * as documentLinkService from '../services/documentLinkService.js';
+import { issueRestoreToken, undoStore } from '../services/undoService.js';
+import { DOCUMENT_LINK_ENTITY_TYPES } from '@cornerstone/shared';
 import type {
   CreateDocumentLinkRequest,
   UpdateDocumentLinkRequest,
   DocumentLinkEntityType,
   AllLinkedDocumentIdsResponse,
+  DeleteDocumentLinkResponse,
+  DocumentLinksForDocumentResponse,
 } from '@cornerstone/shared';
 
 // ─── JSON schemas ─────────────────────────────────────────────────────────────
@@ -28,7 +32,7 @@ const createLinkSchema = {
     properties: {
       entityType: {
         type: 'string',
-        enum: ['work_item', 'household_item', 'invoice', 'budget_source', 'subsidy_program'],
+        enum: [...DOCUMENT_LINK_ENTITY_TYPES],
       },
       entityId: { type: 'string', minLength: 1, maxLength: 36 },
       paperlessDocumentId: { type: 'integer', minimum: 1 },
@@ -60,13 +64,13 @@ const updateLinkSchema = {
 const listLinksSchema = {
   querystring: {
     type: 'object',
-    required: ['entityType', 'entityId'],
     properties: {
       entityType: {
         type: 'string',
-        enum: ['work_item', 'household_item', 'invoice', 'budget_source', 'subsidy_program'],
+        enum: [...DOCUMENT_LINK_ENTITY_TYPES],
       },
       entityId: { type: 'string', minLength: 1, maxLength: 36 },
+      paperlessDocumentId: { type: 'integer', minimum: 1 },
     },
     additionalProperties: false,
   },
@@ -117,30 +121,51 @@ export default async function documentLinksRoutes(fastify: FastifyInstance) {
 
   /**
    * GET /api/document-links?entityType=...&entityId=...
+   * GET /api/document-links?paperlessDocumentId=...   (#2252, mutually exclusive with the above)
    *
-   * List all document links for a given entity, enriched with Paperless-ngx metadata.
+   * By entity: all document links for a given entity, enriched with Paperless-ngx metadata.
    * If Paperless-ngx is not configured or a document has been deleted, `document` is null.
    * The `content` field is null in list responses (use GET /api/paperless/documents/:id for full content).
    *
+   * By document: all links of one Paperless-ngx document with a summary of each linked record
+   * (`entity` is null when the record is gone). Local data only, works with Paperless-ngx off.
+   *
    * Auth required: Yes
    */
-  fastify.get<{ Querystring: { entityType: DocumentLinkEntityType; entityId: string } }>(
-    '/',
-    { schema: listLinksSchema },
-    async (request, reply) => {
-      if (!request.user) {
-        throw new UnauthorizedError();
-      }
+  fastify.get<{
+    Querystring: {
+      entityType?: DocumentLinkEntityType;
+      entityId?: string;
+      paperlessDocumentId?: number;
+    };
+  }>('/', { schema: listLinksSchema }, async (request, reply) => {
+    if (!request.user) {
+      throw new UnauthorizedError();
+    }
 
-      const { entityType, entityId } = request.query;
-      const links = await documentLinkService.getLinksForEntity(fastify.db, entityType, entityId, {
-        paperlessEnabled: fastify.config.paperlessEnabled,
-        paperlessUrl: fastify.config.paperlessUrl,
-        paperlessApiToken: fastify.config.paperlessApiToken,
-      });
-      return reply.status(200).send({ documentLinks: links });
-    },
-  );
+    const { entityType, entityId, paperlessDocumentId } = request.query;
+
+    if (paperlessDocumentId !== undefined) {
+      if (entityType !== undefined || entityId !== undefined) {
+        throw new ValidationError('Use either paperlessDocumentId or entityType and entityId');
+      }
+      return reply.status(200).send({
+        documentLinks: documentLinkService.getLinksForDocument(fastify.db, paperlessDocumentId),
+      } satisfies DocumentLinksForDocumentResponse);
+    }
+
+    if (entityType === undefined || entityId === undefined) {
+      throw new ValidationError('entityType and entityId are required');
+    }
+
+    const links = await documentLinkService.getLinksForEntity(fastify.db, entityType, entityId, {
+      paperlessEnabled: fastify.config.paperlessEnabled,
+      paperlessUrl: fastify.config.paperlessUrl,
+      paperlessApiToken: fastify.config.paperlessApiToken,
+      paperlessFilterTag: fastify.config.paperlessFilterTag,
+    });
+    return reply.status(200).send({ documentLinks: links });
+  });
 
   /**
    * GET /api/document-links/linked-ids
@@ -188,7 +213,8 @@ export default async function documentLinksRoutes(fastify: FastifyInstance) {
    * DELETE /api/document-links/:id
    *
    * Remove a link between a Cornerstone entity and a Paperless-ngx document.
-   * Returns 204 on success, 404 if the link does not exist.
+   * Returns 200 { undo } on success (the token restores the link, contract 11),
+   * 404 if the link does not exist.
    *
    * Auth required: Yes
    */
@@ -200,11 +226,17 @@ export default async function documentLinksRoutes(fastify: FastifyInstance) {
         throw new UnauthorizedError();
       }
 
-      const found = documentLinkService.deleteLink(fastify.db, request.params.id);
-      if (!found) {
+      const { id } = request.params;
+      const snapshot = documentLinkService.deleteLinkWithSnapshot(fastify.db, id);
+      if (!snapshot) {
         throw new NotFoundError('Document link not found');
       }
-      return reply.status(204).send();
+      const undo = issueRestoreToken(undoStore, {
+        userId: request.user.id,
+        subject: { type: 'document_link', id },
+        restore: (tx) => documentLinkService.restoreDeletedLink(tx, snapshot),
+      });
+      return reply.status(200).send({ undo } satisfies DeleteDocumentLinkResponse);
     },
   );
 }

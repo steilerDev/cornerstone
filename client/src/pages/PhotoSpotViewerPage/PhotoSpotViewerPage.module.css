@@ -1,5 +1,5 @@
 .root {
-  min-height: 100dvh;
+  min-height: calc(100dvh - var(--topbar-height) - var(--shell-bottom-height));
 }
 
 /* The dark stage only wraps the viewer itself; loading/error/empty states use the themed page. */
@@ -17,5 +17,5 @@
 }
 
 .retryButton {
-  composes: btnPrimary from '../../styles/shared.module.css';
+  composes: btnSecondary from '../../styles/shared.module.css';
 }

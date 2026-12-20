@@ -7,7 +7,7 @@
  */
 
 import type { GenerateReportContentResponse } from '@cornerstone/shared';
-import type { ReportContent } from './types.js';
+import type { ReportContent } from '@cornerstone/shared/reportPdf';
 
 export function applyAiContent(
   content: ReportContent,

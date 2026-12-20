@@ -2,7 +2,9 @@ import { describe, it, expect, beforeEach, afterEach } from '@jest/globals';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { eq } from 'drizzle-orm';
 import { buildApp } from '../app.js';
+import { users } from '../db/schema.js';
 import * as userService from './userService.js';
 import * as davTokenService from './davTokenService.js';
 import type { FastifyInstance } from 'fastify';
@@ -128,6 +130,38 @@ describe('davTokenService', () => {
     it('returns null for empty string', () => {
       const result = davTokenService.validateToken(app.db, '');
       expect(result).toBeNull();
+    });
+
+    it('returns null for the DAV token of a deactivated user', async () => {
+      const user = await createUser('deactivated@test.com');
+      const token = davTokenService.generateToken(app.db, user.id);
+      expect(davTokenService.validateToken(app.db, token)).not.toBeNull();
+
+      userService.deactivateUser(app.db, user.id);
+
+      expect(davTokenService.validateToken(app.db, token)).toBeNull();
+    });
+
+    it('accepts the token again once deactivated_at is cleared', async () => {
+      const user = await createUser('reactivated@test.com');
+      const token = davTokenService.generateToken(app.db, user.id);
+      userService.deactivateUser(app.db, user.id);
+      expect(davTokenService.validateToken(app.db, token)).toBeNull();
+
+      app.db.update(users).set({ deactivatedAt: null }).where(eq(users.id, user.id)).run();
+
+      expect(davTokenService.validateToken(app.db, token)?.userId).toBe(user.id);
+    });
+
+    it('keeps the token of another, active user valid when one user is deactivated', async () => {
+      const gone = await createUser('gone@test.com');
+      const stays = await createUser('stays@test.com');
+      davTokenService.generateToken(app.db, gone.id);
+      const staysToken = davTokenService.generateToken(app.db, stays.id);
+
+      userService.deactivateUser(app.db, gone.id);
+
+      expect(davTokenService.validateToken(app.db, staysToken)?.userId).toBe(stays.id);
     });
   });
 

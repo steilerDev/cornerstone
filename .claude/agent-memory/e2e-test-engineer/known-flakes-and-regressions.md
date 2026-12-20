@@ -71,3 +71,9 @@ metadata:
 - Milestones `getErrorBannerText()` returning null on beta/main promotion + Dependabot-bump runs (seen 2026-04-16, 2026-04-25) — pre-existing flaky/broken test unrelated to the feature work in those PRs.
 - `budget-source-lines.spec.ts` failures on a feature branch (2026-04-17) — caused by a _different_, not-yet-merged feature branch (`fix/source-lines-layout-links`), not a regression from the branch under test.
 - `vendors.spec.ts` shard 5 failure (run 24531406436, 2026-04-18): milestones `getErrorBannerText()` returning null — unrelated to vendors work.
+
+## EPIC-21 close validation (2026-11-30)
+
+- `auth/session-check-resilience.spec.ts` R1 failed on both attempts in PR #2384 (Playwright 1.65.1 bump): the second, uncaught `page.reload()` of the double-reload rejected with "Protocol error (Page.reload): Not attached to an active page". Same code passed in the next merged PR. Fix: both reloads now `.catch(() => undefined)`, and a `window.__r1BeforeReload` marker set before them plus `page.waitForFunction(() => !window.__r1BeforeReload)` after them proves a NEW document loaded. URL/heading assertions alone are not proof: if the reload rejects, the old document still passes them until its delayed /login redirect (~400 ms). Expect similar "Not attached to an active page" rejections from deliberately cancelled navigations on Playwright >= 1.65.
+- Smoke additions (desktop): command-search S6, new-menu N1 rows, financing F1 loan card, task page Start+Undo, capture screen scenario 6, companies list L1 (114 smoke tests total).
+- All 12 last merged beta PRs had green E2E Gates except #2384 (R1 above). The "Quality Gates" workflow listing only shows promotion runs; use the PR head SHA check-runs instead.

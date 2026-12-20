@@ -4,6 +4,10 @@
   font-size: var(--font-size-sm);
 }
 
+.filterRow {
+  margin: 0 0 var(--spacing-4);
+}
+
 .errorBlock {
   display: flex;
   flex-direction: column;
@@ -12,5 +16,15 @@
 }
 
 .retryButton {
+  composes: btnSecondary from '../../styles/shared.module.css';
+}
+
+.barButton {
+  composes: btnSecondaryCompact from '../../styles/shared.module.css';
+  min-height: var(--touch-target-min);
+}
+
+.setTagsButton {
   composes: btnPrimary from '../../styles/shared.module.css';
+  min-height: var(--touch-target-min);
 }

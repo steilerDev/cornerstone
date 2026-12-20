@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo, useCallback } from 'react';
-import { useParams, useNavigate, Link } from 'react-router-dom';
+import { useParams, useNavigate, useLocation, Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useLocale } from '../../contexts/LocaleContext.js';
 import type {
@@ -9,7 +9,6 @@ import type {
   InvoicePatchForAutoItemize,
   InvoiceStatus,
 } from '@cornerstone/shared';
-import type { BadgeVariantMap } from '../../components/Badge/Badge.js';
 import { fetchInvoiceById } from '../../lib/invoicesApi.js';
 import { autoItemize } from '../../lib/invoiceAutoItemizeApi.js';
 import { getPaperlessDocument, getPaperlessStatus } from '../../lib/paperlessApi.js';
@@ -18,29 +17,29 @@ import { createHouseholdItemBudget } from '../../lib/householdItemBudgetsApi.js'
 import {
   buildCommitLines,
   effectiveRowAmount,
-  materializeInlineDrafts,
-  mergeMaterializedLines,
+  materializeNewRows,
+  mergeMaterializedRows,
+  rowTarget,
 } from '../../lib/autoItemizeDraftUtils.js';
 import { ApiClientError } from '../../lib/apiClient.js';
 import { translateApiError } from '../../lib/errorTranslation.js';
 import { useFormatters } from '../../lib/formatters.js';
+import { useDocumentTitle } from '../../hooks/useDocumentTitle.js';
+import { useInvoiceDisplayTitle } from '../../hooks/useInvoiceDisplayTitle.js';
+import { PageBreadcrumbs } from '../../navigation/PageBreadcrumbs.js';
+import { pathnameOf, readOrigin } from '../../navigation/origin.js';
 import { useAutoItemizeLines } from '../../hooks/useAutoItemizeLines.js';
-import { Modal } from '../../components/Modal/Modal.js';
+import { ConfirmDialog } from '../../components/ConfirmDialog/ConfirmDialog.js';
 import { Spinner } from '../../components/Spinner/Spinner.js';
 import { FormError } from '../../components/FormError/FormError.js';
 import { SuggestionBadge } from '../../components/SuggestionBadge/SuggestionBadge.js';
-import badgeStyles from '../../components/Badge/Badge.module.css';
-import {
-  AutoItemizeLineList,
-  AutoItemizePdfPreview,
-  BudgetLinePickerModal,
-  type LineWithInclude,
-} from '../../components/autoItemize/index.js';
-import { CONFIDENCE_LABELS } from '../../lib/budgetConstants.js';
+import { AutoItemizePdfPreview } from '../../components/autoItemize/index.js';
+import { AutoItemizeLines } from '../../components/CostLineForm/AutoItemizeLines.js';
+import { isBlankRow } from '../../components/CostLineForm/costLineGridModel.js';
 import sharedStyles from '../../styles/shared.module.css';
 import styles from './AutoItemizePage.module.css';
 import { I18N_UNION_KEYS } from '../../i18n/unionKeys.js';
-import { INVOICE_STATUSES } from '@cornerstone/shared';
+import { INVOICE_STATUSES, routeUrl } from '@cornerstone/shared';
 
 type PageStatus = 'loading' | 'error' | 'ready' | 'saving';
 
@@ -58,23 +57,19 @@ export function AutoItemizePage() {
   const navigate = useNavigate();
   const { t } = useTranslation('budget');
   const { t: tErrors } = useTranslation('errors');
-  const { t: tSettings } = useTranslation('settings');
-  const { vatRate } = useLocale();
+  const { t: tc } = useTranslation('common');
+  const location = useLocation();
+  const { vatRate, resolvedLocale } = useLocale();
+  const locale = resolvedLocale === 'de' ? 'de' : 'en';
   const { formatCurrency } = useFormatters();
-
-  const createdFromExtractionVariants = useMemo(
-    (): BadgeVariantMap => ({
-      true: {
-        label: t('autoItemize.createdFromAutoItemization'),
-        className: badgeStyles.info,
-      },
-    }),
-    [t],
-  );
 
   // Page state — ALL hooks must be called unconditionally before any early return
   const [pageStatus, setPageStatus] = useState<PageStatus>('loading');
   const [invoice, setInvoice] = useState<Invoice | null>(null);
+  const pageTitle = tc('navigation.splitWithAi');
+  useDocumentTitle(pageTitle);
+  const invoiceTitle = useInvoiceDisplayTitle(invoice);
+  const crumbs = <PageBreadcrumbs objectNames={{ invoice: invoiceTitle }} />;
   const [document, setDocument] = useState<PaperlessDocumentSearchResult | null>(null);
   const [warnings, setWarnings] = useState<AutoItemizeWarning[]>([]);
   const [mode, setMode] = useState<'append' | 'replace'>('append');
@@ -104,20 +99,7 @@ export function AutoItemizePage() {
   const [announceMessage, setAnnounceMessage] = useState('');
   const [lineFieldsEdited, setLineFieldsEdited] = useState(false);
 
-  const {
-    lines,
-    setLines,
-    picker,
-    handlers,
-    selectedRowIds,
-    onToggleSelect,
-    onClearSelection,
-    onMergeSelected,
-    onRetryMerge,
-    onUndoMerge,
-  } = useAutoItemizeLines({
-    invoiceId: invoiceId ?? '',
-    invoiceAmount: invoice?.amount ?? 0,
+  const lineState = useAutoItemizeLines({
     document,
     onFieldsEdited: () => setLineFieldsEdited(true),
     documentSummary: metadataEdits.notes,
@@ -196,15 +178,7 @@ export function AutoItemizePage() {
         });
 
         if ('lines' in _autoItemizeResult && 'warnings' in _autoItemizeResult) {
-          const linesWithInclude: LineWithInclude[] = _autoItemizeResult.lines.map((line, idx) => ({
-            ...line,
-            included: true,
-            rowId: `row-${idx}-${Math.random().toString(36).slice(2, 9)}`,
-            budgetCategoryId: line.budgetCategoryId ?? null,
-            budgetSourceId:
-              line.budgetSourceId ?? picker.pickerState.budgetSources?.[0]?.id ?? null,
-          }));
-          setLines(linesWithInclude);
+          lineState.load(_autoItemizeResult.lines);
           setWarnings(_autoItemizeResult.warnings);
           setExtractedInvoiceDate(_autoItemizeResult.extractedInvoiceDate ?? undefined);
           setExtractedDueDate(_autoItemizeResult.extractedDueDate ?? undefined);
@@ -226,7 +200,7 @@ export function AutoItemizePage() {
     };
 
     void loadData();
-    // eslint-disable-next-line @eslint-react/exhaustive-deps -- picker.pickerState identity changes each render; its data is stable so the effect re-runs on the listed deps only
+    // eslint-disable-next-line @eslint-react/exhaustive-deps -- lineState.load is stable per locale; the effect re-runs on the listed deps only
   }, [invoiceId, documentId, t, tErrors]);
 
   // Track dirty state
@@ -246,25 +220,36 @@ export function AutoItemizePage() {
     const metadataChanged = Object.entries(metadataEdits).some(
       ([key, value]) => value !== originalMetadata[key as keyof MetadataEdits],
     );
-    const linesChanged = lines.some((line) => !line.included);
+    const linesChanged = lineState.rows.some((row) => !row.included && !isBlankRow(row));
     // eslint-disable-next-line @eslint-react/set-state-in-effect
     setIsDirty(metadataChanged || linesChanged || lineFieldsEdited);
-  }, [metadataEdits, lines, originalMetadata, lineFieldsEdited]);
+  }, [metadataEdits, lineState.rows, originalMetadata, lineFieldsEdited]);
+
+  /** Back to the invoice: one step back when the page was opened from it, else replace. */
+  const returnToInvoice = useCallback(() => {
+    if (!invoiceId) return;
+    const invoiceUrl = routeUrl('invoice', { id: invoiceId });
+    if (pathnameOf(readOrigin(location.state)?.to ?? '') === invoiceUrl) {
+      navigate(-1);
+    } else {
+      navigate(invoiceUrl, { replace: true });
+    }
+  }, [invoiceId, navigate, location.state]);
 
   const handleCancel = useCallback(() => {
     if (!invoiceId) return;
     if (isDirty) {
       setShowCancelConfirm(true);
     } else {
-      navigate(`/budget/invoices/${invoiceId}`);
+      returnToInvoice();
     }
-  }, [isDirty, invoiceId, navigate]);
+  }, [isDirty, invoiceId, returnToInvoice]);
 
   const handleConfirmCancel = useCallback(() => {
     if (!invoiceId) return;
     setShowCancelConfirm(false);
-    navigate(`/budget/invoices/${invoiceId}`);
-  }, [invoiceId, navigate]);
+    returnToInvoice();
+  }, [invoiceId, returnToInvoice]);
 
   const handleSave = useCallback(async () => {
     if (!invoiceId || !documentId || !invoice || !document) return;
@@ -273,23 +258,50 @@ export function AutoItemizePage() {
 
     try {
       const docId = parseInt(documentId, 10);
-      const includedLines = lines.filter((l) => l.included);
+      const includedRows = lineState.rows.filter((row) => row.included && !isBlankRow(row));
 
-      const materialized = await materializeInlineDrafts(
-        includedLines,
-        { workItem: createWorkItemBudget, householdItem: createHouseholdItemBudget },
-        { t, tErrors },
-      );
-
-      if (!materialized.ok) {
-        setLines((prev) => mergeMaterializedLines(prev, materialized.lines));
-        setPageError(materialized.error);
+      // A merge that is running or failed cannot be saved: the row has no description yet.
+      const unmerged = includedRows.find((row) => row.notice !== undefined);
+      if (unmerged?.notice) {
+        setPageError(unmerged.notice.text);
+        setPageStatus('ready');
+        return;
+      }
+      if (!lineState.validate()) {
+        setPageError(null);
         setPageStatus('ready');
         return;
       }
 
-      setLines((prev) => mergeMaterializedLines(prev, materialized.lines));
-      const workingLines = materialized.lines;
+      const context = lineState.commitContext();
+      const missingCategories = includedRows.filter(
+        (row) =>
+          row.existingLine === null &&
+          rowTarget(row, context.assignAll) === null &&
+          !row.budgetCategoryId,
+      );
+      if (missingCategories.length > 0) {
+        setPageError(t('autoItemize.categoryRequiredError'));
+        setPageStatus('ready');
+        return;
+      }
+
+      const materialized = await materializeNewRows(
+        includedRows,
+        context,
+        lineState.data,
+        { workItem: createWorkItemBudget, householdItem: createHouseholdItemBudget },
+        { t, tErrors },
+      );
+
+      // Keep the cost lines created so far: a retry must not create them again.
+      lineState.replaceRows(mergeMaterializedRows(lineState.rows, materialized.rows));
+      if (!materialized.ok) {
+        setPageError(materialized.error);
+        setPageStatus('ready');
+        return;
+      }
+      const workingRows = materialized.rows;
 
       // Build invoicePatch only if metadata changed
       const patch: Partial<InvoicePatchForAutoItemize> = {};
@@ -312,16 +324,7 @@ export function AutoItemizePage() {
         patch.status = metadataEdits.status;
       }
 
-      const missingCategories = workingLines.filter(
-        (l) => !l.assignedBudgetLineId && !l.budgetCategoryId,
-      );
-      if (missingCategories.length > 0) {
-        setPageError(t('autoItemize.categoryRequiredError'));
-        setPageStatus('ready');
-        return;
-      }
-
-      const linesPayload = buildCommitLines(workingLines, vatRate);
+      const linesPayload = buildCommitLines(workingRows, lineState.data, context);
 
       await autoItemize(invoiceId, {
         paperlessDocumentId: docId,
@@ -331,7 +334,7 @@ export function AutoItemizePage() {
         ...(Object.keys(patch).length > 0 ? { invoicePatch: patch } : {}),
       });
 
-      navigate(`/budget/invoices/${invoiceId}`);
+      returnToInvoice();
     } catch (err) {
       if (err instanceof ApiClientError) {
         setPageError(translateApiError(err.error.code, tErrors));
@@ -343,17 +346,15 @@ export function AutoItemizePage() {
   }, [
     invoiceId,
     documentId,
-    lines,
+    lineState,
     metadataEdits,
     originalMetadata,
     mode,
     invoice,
     document,
-    navigate,
-    setLines,
+    returnToInvoice,
     t,
     tErrors,
-    vatRate,
   ]);
 
   const handleApplySuggestion = useCallback(
@@ -381,15 +382,7 @@ export function AutoItemizePage() {
         });
 
         if ('lines' in result && 'warnings' in result) {
-          const linesWithInclude: LineWithInclude[] = result.lines.map((line, idx) => ({
-            ...line,
-            included: true,
-            rowId: `row-${idx}-${Math.random().toString(36).slice(2, 9)}`,
-            budgetCategoryId: line.budgetCategoryId ?? null,
-            budgetSourceId:
-              line.budgetSourceId ?? picker.pickerState.budgetSources?.[0]?.id ?? null,
-          }));
-          setLines(linesWithInclude);
+          lineState.load(result.lines);
           setWarnings(result.warnings);
           setPageStatus('ready');
         } else {
@@ -407,7 +400,7 @@ export function AutoItemizePage() {
     };
 
     void loadData();
-    // eslint-disable-next-line @eslint-react/exhaustive-deps -- picker.pickerState identity changes each render; its data is stable
+    // eslint-disable-next-line @eslint-react/exhaustive-deps -- lineState.load is stable per locale
   }, [invoiceId, documentId, t, tErrors]);
 
   const amountSuggestion = useMemo(
@@ -446,9 +439,9 @@ export function AutoItemizePage() {
   );
 
   const { computedLineTotal, variance, variancePercent } = useMemo(() => {
-    const total = lines
-      .filter((l) => l.included)
-      .reduce((sum, l) => sum + effectiveRowAmount(l, vatRate), 0);
+    const total = lineState.rows
+      .filter((row) => row.included && !isBlankRow(row))
+      .reduce((sum, row) => sum + effectiveRowAmount(row, vatRate, locale), 0);
     const inv = parseFloat(metadataEdits.amount) || invoice?.amount || 0;
     const v = total - inv;
     return {
@@ -456,17 +449,34 @@ export function AutoItemizePage() {
       variance: v,
       variancePercent: inv > 0 ? Math.abs(v) / inv : 0,
     };
-  }, [lines, metadataEdits.amount, invoice?.amount, vatRate]);
+  }, [lineState.rows, metadataEdits.amount, invoice?.amount, vatRate, locale]);
 
   if (!invoiceId || !documentId) {
-    return <div>{t('autoItemize.error')}</div>;
+    return (
+      <div className={styles.pageContainer}>
+        <div className={styles.pageHeader}>
+          <div className={styles.headerMain}>
+            {crumbs}
+            <h1 className={styles.pageTitle}>{pageTitle}</h1>
+          </div>
+        </div>
+        <div className={styles.pageBody}>
+          <div className={styles.errorColumn}>
+            <FormError variant="banner" message={t('autoItemize.error')} />
+          </div>
+        </div>
+      </div>
+    );
   }
 
   if (pageStatus === 'loading') {
     return (
       <div className={styles.pageContainer}>
         <div className={styles.pageHeader}>
-          <h1 className={styles.pageTitle}>{t('autoItemize.title')}</h1>
+          <div className={styles.headerMain}>
+            {crumbs}
+            <h1 className={styles.pageTitle}>{pageTitle}</h1>
+          </div>
         </div>
         <div className={styles.pageBody}>
           <div className={styles.loadingState} aria-busy="true">
@@ -484,18 +494,21 @@ export function AutoItemizePage() {
     return (
       <div className={styles.pageContainer}>
         <div className={styles.pageHeader}>
-          <h1 className={styles.pageTitle}>{t('autoItemize.title')}</h1>
+          <div className={styles.headerMain}>
+            {crumbs}
+            <h1 className={styles.pageTitle}>{pageTitle}</h1>
+          </div>
         </div>
         <div className={styles.pageBody}>
           <div className={styles.errorColumn}>
             <FormError variant="banner" message={pageError || t('autoItemize.error')} />
             {pageStatus === 'error' && (
               <button type="button" className={sharedStyles.btnPrimary} onClick={handleRetry}>
-                {t('autoItemize.retry')}
+                {t('common:button.retry')}
               </button>
             )}
-            <Link to={`/budget/invoices/${invoiceId}`} className={sharedStyles.btnSecondary}>
-              {t('autoItemize.backToInvoice')}
+            <Link to={routeUrl('invoice', { id: invoiceId })} className={sharedStyles.btnSecondary}>
+              {tc('navigation.backTo', { origin: invoiceTitle ?? tc('navigation.invoice') })}
             </Link>
           </div>
         </div>
@@ -507,12 +520,10 @@ export function AutoItemizePage() {
     <>
       <div className={styles.pageContainer} data-layout="full-height">
         <div className={styles.pageHeader}>
-          <div>
-            <Link to={`/budget/invoices/${invoiceId}`} className={styles.breadcrumb}>
-              {t('autoItemize.backToInvoice')}
-            </Link>
+          <div className={styles.headerMain}>
+            {crumbs}
+            <h1 className={styles.pageTitle}>{pageTitle}</h1>
           </div>
-          <h1 className={styles.pageTitle}>{t('autoItemize.title')}</h1>
         </div>
 
         <div className={styles.pageBody}>
@@ -680,7 +691,9 @@ export function AutoItemizePage() {
                   >
                     {INVOICE_STATUSES.map((s) => (
                       <option key={s} value={s}>
-                        {t(I18N_UNION_KEYS.invoicesStatusLabel.key(s))}
+                        {t(I18N_UNION_KEYS.statusVocabularyInvoice.key(s), {
+                          ns: I18N_UNION_KEYS.statusVocabularyInvoice.ns,
+                        })}
                       </option>
                     ))}
                   </select>
@@ -722,34 +735,12 @@ export function AutoItemizePage() {
             {/* Lines list */}
             <div className={styles.metadataCard}>
               <h3 className={styles.sectionTitle}>{t('autoItemize.extractedLines')}</h3>
-              <AutoItemizeLineList
-                lines={lines}
-                onToggleInclude={handlers.onToggleInclude}
-                onFieldChange={handlers.onFieldChange}
-                onAssign={handlers.onAssign}
-                onClearAssign={handlers.onClearAssign}
-                categories={picker.pickerState.categories ?? []}
-                budgetSources={picker.pickerState.budgetSources ?? []}
-                discretionarySourceId={
-                  (picker.pickerState.budgetSources ?? []).find((s) => s.isDiscretionary)?.id
-                }
+              <AutoItemizeLines
+                state={lineState}
                 computedTotal={computedLineTotal}
                 variance={variance}
                 variancePercent={variancePercent}
-                createdFromExtractionVariants={createdFromExtractionVariants}
-                formatCurrency={formatCurrency}
-                t={t}
-                tSettings={tSettings}
-                onInlineDraftChange={handlers.onInlineDraftChange}
-                confidenceLabels={CONFIDENCE_LABELS}
-                vendors={picker.pickerState.vendors ?? []}
-                budgetCategories={picker.pickerState.categories ?? []}
-                selectedRowIds={selectedRowIds}
-                onToggleSelect={onToggleSelect}
-                onClearSelection={onClearSelection}
-                onMergeSelected={onMergeSelected}
-                onRetryMerge={onRetryMerge}
-                onUndoMerge={onUndoMerge}
+                onAnnounce={setAnnounceMessage}
               />
             </div>
 
@@ -761,7 +752,7 @@ export function AutoItemizePage() {
                 onClick={handleSave}
                 disabled={pageStatus === 'saving'}
               >
-                {pageStatus === 'saving' ? t('autoItemize.saving') : t('autoItemize.save')}
+                {pageStatus === 'saving' ? t('autoItemize.saving') : t('common:button.save')}
               </button>
               <button
                 type="button"
@@ -769,7 +760,7 @@ export function AutoItemizePage() {
                 onClick={handleCancel}
                 disabled={pageStatus === 'saving'}
               >
-                {t('autoItemize.cancel')}
+                {t('common:button.cancel')}
               </button>
             </div>
           </div>
@@ -785,77 +776,19 @@ export function AutoItemizePage() {
         </div>
       </div>
 
-      {/* Budget line picker modal */}
-      {picker.pickerState.isOpen && (
-        <Modal
-          title={
-            picker.pickerState.step === 1
-              ? t('autoItemize.pickerTitle')
-              : t('autoItemize.pickerStep2Title', {
-                  itemTitle: picker.pickerState.itemTitle,
-                })
-          }
-          onClose={picker.closePicker}
-        >
-          <BudgetLinePickerModal
-            pickerState={picker.pickerState}
-            handleSelectItem={picker.handleSelectItem}
-            createBudgetLineButtonRef={picker.createBudgetLineButtonRef}
-            onSelectBudgetLine={handlers.onSelectBudgetLine}
-            onCreateNewBudgetLine={handlers.onQueueNewBudgetLine}
-            onBackToStep1={() =>
-              picker.setPickerState((prev) => ({
-                ...prev,
-                step: 1,
-                budgetLines: [],
-                isLoading: false,
-              }))
-            }
-            onFormChange={(updates) =>
-              picker.setPickerState((prev) => ({
-                ...prev,
-                createForm: prev.createForm ? { ...prev.createForm, ...updates } : prev.createForm,
-              }))
-            }
-            onCancelCreateForm={() => {
-              picker.setPickerState((prev) => ({
-                ...prev,
-                showCreateForm: false,
-                createForm: undefined,
-                createError: null,
-              }));
-              setTimeout(() => {
-                picker.createBudgetLineButtonRef.current?.focus();
-              }, 0);
-            }}
-            onCreateBudgetLine={(e) => picker.handleCreateBudgetLine(e)}
-            t={t}
-            tSettings={tSettings}
-            formatCurrency={formatCurrency}
-          />
-        </Modal>
-      )}
-
-      {/* Cancel confirmation modal */}
+      {/* Discard confirmation */}
       {showCancelConfirm && (
-        <Modal
-          title={t('autoItemize.cancelConfirmTitle')}
-          onClose={() => setShowCancelConfirm(false)}
-        >
-          <p>{t('autoItemize.cancelConfirmBody')}</p>
-          <div className={styles.modalActions}>
-            <button type="button" className={sharedStyles.btnPrimary} onClick={handleConfirmCancel}>
-              {t('autoItemize.discardChanges')}
-            </button>
-            <button
-              type="button"
-              className={sharedStyles.btnSecondary}
-              onClick={() => setShowCancelConfirm(false)}
-            >
-              {t('autoItemize.keepEditing')}
-            </button>
-          </div>
-        </Modal>
+        <ConfirmDialog
+          title={tc('confirmDialog.discardChangesTitle')}
+          lead={t('autoItemize.cancelConfirmBody')}
+          confirmLabel={tc('confirmDialog.discard')}
+          busyLabel={tc('confirmDialog.discarding')}
+          cancelLabel={tc('confirmDialog.keepEditing')}
+          busy={false}
+          onConfirm={handleConfirmCancel}
+          onCancel={() => setShowCancelConfirm(false)}
+          testIdPrefix="auto-itemize-discard"
+        />
       )}
     </>
   );

@@ -1,6 +1,8 @@
 import type { FastifyInstance } from 'fastify';
 import { UnauthorizedError } from '../errors/AppError.js';
 import * as budgetSourceService from '../services/budgetSourceService.js';
+import { getSourceMoney } from '../services/moneyService.js';
+import { runUndoable, undoStore } from '../services/undoService.js';
 import type {
   CreateBudgetSourceRequest,
   UpdateBudgetSourceRequest,
@@ -18,7 +20,7 @@ const createBudgetSourceSchema = {
         type: 'string',
         enum: ['bank_loan', 'credit_line', 'savings', 'other'],
       },
-      totalAmount: { type: 'number', exclusiveMinimum: 0 },
+      totalAmount: { type: 'number', minimum: 0.01 },
       interestRate: { type: ['number', 'null'], minimum: 0, maximum: 100 },
       terms: { type: ['string', 'null'] },
       notes: { type: ['string', 'null'] },
@@ -45,7 +47,7 @@ const updateBudgetSourceSchema = {
         enum: ['bank_loan', 'credit_line', 'savings', 'other'],
       },
       // minimum: 0 (not exclusiveMinimum: 0) to allow the discretionary source to be updated
-      // with totalAmount: 0. The service layer enforces totalAmount > 0 for non-discretionary
+      // with totalAmount: 0. The service layer enforces totalAmount >= 0.01 for non-discretionary
       // sources via ValidationError, so the combined validation is still correct for both cases.
       totalAmount: { type: 'number', minimum: 0 },
       interestRate: { type: ['number', 'null'], minimum: 0, maximum: 100 },
@@ -153,7 +155,7 @@ export default async function budgetSourceRoutes(fastify: FastifyInstance) {
 
   /**
    * GET /api/budget-sources/:id
-   * Get a single budget source by ID.
+   * Get a single budget source by ID, with the money service's figures for it (`money`).
    * Auth required: Yes (both admin and member)
    */
   fastify.get<{ Params: { id: string } }>(
@@ -169,7 +171,8 @@ export default async function budgetSourceRoutes(fastify: FastifyInstance) {
         request.params.id,
         fastify.config.vatRate,
       );
-      return reply.status(200).send({ budgetSource });
+      const money = getSourceMoney(fastify.db, fastify.config.vatRate, request.params.id);
+      return reply.status(200).send({ budgetSource, money });
     },
   );
 
@@ -186,13 +189,23 @@ export default async function budgetSourceRoutes(fastify: FastifyInstance) {
         throw new UnauthorizedError();
       }
 
-      const budgetSource = budgetSourceService.updateBudgetSource(
+      const { result: budgetSource, undo } = runUndoable(
         fastify.db,
-        request.params.id,
-        request.body,
-        fastify.config.vatRate,
+        undoStore,
+        {
+          userId: request.user.id,
+          subject: { type: 'budget_source', id: request.params.id },
+          reschedules: false,
+        },
+        () =>
+          budgetSourceService.updateBudgetSource(
+            fastify.db,
+            request.params.id,
+            request.body,
+            fastify.config.vatRate,
+          ),
       );
-      return reply.status(200).send({ budgetSource });
+      return reply.status(200).send(undo ? { budgetSource, undo } : { budgetSource });
     },
   );
 

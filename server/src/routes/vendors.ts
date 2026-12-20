@@ -1,6 +1,9 @@
 import type { FastifyInstance } from 'fastify';
 import { UnauthorizedError } from '../errors/AppError.js';
 import * as vendorService from '../services/vendorService.js';
+import * as vendorRelationsService from '../services/vendorRelationsService.js';
+import { parseTradeIds } from '../services/shared/tradeIdsParam.js';
+import { SEARCH_QUERY_RAW_MAX_LENGTH, VENDOR_SORT_FIELDS } from '@cornerstone/shared';
 import type {
   CreateVendorRequest,
   UpdateVendorRequest,
@@ -14,11 +17,13 @@ const listVendorsSchema = {
     properties: {
       page: { type: 'integer', minimum: 1 },
       pageSize: { type: 'integer', minimum: 1, maximum: 100 },
-      q: { type: 'string' },
+      q: { type: 'string', maxLength: SEARCH_QUERY_RAW_MAX_LENGTH },
+      // Count and id length limits are enforced by parseTradeIds; this only caps the raw string.
+      tradeIds: { type: 'string', maxLength: 8000 },
       tradeId: { type: 'string' },
       sortBy: {
         type: 'string',
-        enum: ['name', 'trade', 'created_at', 'updated_at'],
+        enum: [...VENDOR_SORT_FIELDS],
       },
       sortOrder: { type: 'string', enum: ['asc', 'desc'] },
     },
@@ -92,7 +97,11 @@ export default async function vendorRoutes(fastify: FastifyInstance) {
         throw new UnauthorizedError();
       }
 
-      const result = vendorService.listVendors(fastify.db, request.query);
+      const result = vendorService.listVendors(
+        fastify.db,
+        request.query,
+        parseTradeIds(request.query.tradeIds),
+      );
       return reply.status(200).send(result);
     },
   );
@@ -130,6 +139,24 @@ export default async function vendorRoutes(fastify: FastifyInstance) {
 
       const vendor = vendorService.getVendorById(fastify.db, request.params.id);
       return reply.status(200).send({ vendor });
+    },
+  );
+
+  /**
+   * GET /api/vendors/:id/relations
+   * Work items, household items and budget lines attached to the company (contract 13).
+   * Auth required: Yes (both admin and member)
+   */
+  fastify.get<{ Params: { id: string } }>(
+    '/:id/relations',
+    { schema: vendorIdSchema },
+    async (request, reply) => {
+      if (!request.user) {
+        throw new UnauthorizedError();
+      }
+
+      const relations = vendorRelationsService.getVendorRelations(fastify.db, request.params.id);
+      return reply.status(200).send(relations);
     },
   );
 

@@ -20,8 +20,8 @@ import { PDFDocument } from 'pdf-lib';
 import type { SourceReportResponse, SourceReportInvoice } from '@cornerstone/shared';
 import type { Formatters } from '../formatters.js';
 import { formatCurrency, formatDate } from '../formatters.js';
-import { buildReportContent } from '../reportContent/index.js';
-import type { ReportContent } from '../reportContent/index.js';
+import { buildReportContent } from '@cornerstone/shared/reportPdf';
+import type { ReportContent } from '@cornerstone/shared/reportPdf';
 import enBudget from '../../i18n/en/budget.json';
 import deBudget from '../../i18n/de/budget.json';
 import { loadPdfLibs } from './loader.js';
@@ -128,7 +128,11 @@ const report: SourceReportResponse = {
   generatedAt: '2026-02-15T00:00:00.000Z',
 };
 const includedIds = new Set(['inv-1', 'inv-2', 'inv-3', 'inv-4']);
-const household = { householdName: 'The Smiths', householdAddress: '123 Main St' };
+const household = {
+  householdName: 'The Smiths',
+  householdAddress: '123 Main St',
+  entriesLanguage: 'en' as const,
+};
 
 // ─── Spy-wrapped real createPdf + fetch stub ──────────────────────────────────
 

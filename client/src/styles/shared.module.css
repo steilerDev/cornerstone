@@ -56,7 +56,7 @@
 }
 
 .btnPrimary:disabled {
-  background-color: var(--color-text-placeholder);
+  background-color: var(--color-text-disabled);
   cursor: not-allowed;
 }
 
@@ -87,7 +87,7 @@
 }
 
 .btnPrimaryCompact:disabled {
-  background-color: var(--color-text-placeholder);
+  background-color: var(--color-text-disabled);
   cursor: not-allowed;
 }
 
@@ -118,6 +118,81 @@
 }
 
 .btnSecondary:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/**
+ * Icon button — transparent square control (bell, menu triggers).
+ */
+.btnIcon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--spacing-10);
+  height: var(--spacing-10);
+  padding: 0;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  color: var(--color-text-secondary);
+  cursor: pointer;
+  transition: var(--transition-button-border);
+}
+
+.btnIcon:hover:not(:disabled, [aria-disabled='true']) {
+  background-color: var(--color-bg-tertiary);
+  color: var(--color-text-primary);
+}
+
+.btnIcon:focus-visible {
+  outline: none;
+  box-shadow: var(--shadow-focus);
+  border-color: var(--color-border-focus);
+}
+
+.btnIcon:disabled,
+.btnIcon[aria-disabled='true'] {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .btnIcon {
+    transition: none;
+  }
+}
+
+/**
+ * Text button — no fill or border, underlined on hover; for quiet inline actions
+ * ("Not now", "Show hidden", "Try again").
+ */
+.btnText {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--touch-target-min);
+  padding: var(--spacing-1) var(--spacing-2);
+  border: none;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-medium);
+  cursor: pointer;
+}
+
+.btnText:hover:not([aria-disabled='true']) {
+  color: var(--color-text-primary);
+  text-decoration: underline;
+}
+
+.btnText:focus-visible {
+  outline: none;
+  box-shadow: var(--shadow-focus);
+}
+
+.btnText[aria-disabled='true'] {
   opacity: 0.5;
   cursor: not-allowed;
 }
@@ -211,7 +286,7 @@
 }
 
 .btnConfirmDelete:disabled {
-  background-color: var(--color-text-placeholder);
+  background-color: var(--color-text-disabled);
   cursor: not-allowed;
 }
 
@@ -219,13 +294,20 @@
  * FORM INPUTS
  * ============================================================ */
 
+/* Field label: xs, semibold, secondary text */
+.fieldLabel {
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-text-secondary);
+}
+
 /**
  * Standard text / date / number input field.
  * Seen in BudgetCategoriesPage, BudgetSourcesPage, VendorsPage, SubsidyProgramsPage.
  */
 .input {
   padding: var(--spacing-2) var(--spacing-3);
-  border: 1px solid var(--color-border-strong);
+  border: 1px solid var(--color-border-control);
   border-radius: var(--radius-md);
   font-size: var(--font-size-sm);
   color: var(--color-text-primary);
@@ -254,7 +336,7 @@
  */
 .select {
   padding: var(--spacing-2) var(--spacing-3);
-  border: 1px solid var(--color-border-strong);
+  border: 1px solid var(--color-border-control);
   border-radius: var(--radius-md);
   font-size: var(--font-size-sm);
   color: var(--color-text-primary);
@@ -284,7 +366,7 @@
  */
 .textarea {
   padding: var(--spacing-2) var(--spacing-3);
-  border: 1px solid var(--color-border-strong);
+  border: 1px solid var(--color-border-control);
   border-radius: var(--radius-md);
   font-size: var(--font-size-sm);
   color: var(--color-text-primary);
@@ -381,6 +463,37 @@
   padding: var(--spacing-6);
 }
 
+/**
+ * Card grid of the Settings pages. `.settingsContainer` wraps `.settingsGrid` (a container cannot
+ * query itself). One 40rem column, two columns of cards from a 56rem page. The container exists only
+ * from 1024px: below that a non-portaled Sheet inside it would be positioned against it.
+ */
+@media (min-width: 1024px) {
+  .settingsContainer {
+    container-type: inline-size;
+  }
+}
+
+.settingsGrid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: stretch;
+  gap: var(--spacing-6);
+  max-width: 40rem;
+}
+
+@container (min-width: 56rem) {
+  .settingsGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    max-width: none;
+  }
+
+  /* A card that spans both columns */
+  .settingsGridFull {
+    grid-column: 1 / -1;
+  }
+}
+
 /* ============================================================
  * LOADING STATE
  * ============================================================ */
@@ -418,6 +531,16 @@
  * ============================================================ */
 
 /**
+ * Link inside a banner (e.g. "View invoices" after a success message) — inherits the banner
+ * text colour so it stays readable on tinted backgrounds.
+ */
+.bannerLink {
+  color: inherit;
+  font-weight: var(--font-weight-medium);
+  text-decoration: underline;
+}
+
+/**
  * Inline success banner — green-tinted, displayed after a successful
  * create / update operation. Auto-dismissed after a few seconds in most pages.
  */
@@ -426,6 +549,19 @@
   border: 1px solid var(--color-success-border);
   border-radius: var(--radius-md);
   color: var(--color-success-text-on-light);
+  padding: var(--spacing-3);
+  font-size: var(--font-size-sm);
+}
+
+/**
+ * Inline info banner — quiet, primary-tinted; for neutral notices such as a deep link whose
+ * target no longer exists. Pair with .bannerRow and a text dismiss button.
+ */
+.bannerInfo {
+  background-color: var(--color-primary-bg);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  color: var(--color-text-primary);
   padding: var(--spacing-3);
   font-size: var(--font-size-sm);
 }
@@ -507,13 +643,59 @@
 }
 
 /* ============================================================
+ * FACT LIST (label / value rows in a <dl>)
+ * ============================================================ */
+
+.factList {
+  margin: 0;
+}
+
+.factRow {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--spacing-4);
+  padding-block: var(--spacing-3);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.factRow:last-child {
+  border-bottom: none;
+}
+
+.factLabel {
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-medium);
+  color: var(--color-text-muted);
+}
+
+.factValue {
+  margin: 0;
+  font-size: var(--font-size-sm);
+  color: var(--color-text-primary);
+  overflow-wrap: anywhere;
+  text-align: right;
+}
+
+@media (max-width: 767px) {
+  .factRow {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--spacing-1);
+  }
+
+  .factValue {
+    text-align: left;
+  }
+}
+
+/* ============================================================
  * SCREEN READER ONLY
  * ============================================================ */
 
 /**
  * Visually hidden content — readable by screen readers only.
  * Used for skip links, aria-label supplements, and live region content.
- * Seen in AutoItemizePage, PaperlessInvoiceReviewPage, and AutoItemizeLineCard.
+ * Seen in AutoItemizePage, PaperlessInvoiceReviewPage, CostLineTable and CostLineGrid.
  */
 .srOnly {
   position: absolute;
@@ -525,4 +707,225 @@
   clip-path: inset(50%);
   white-space: nowrap;
   border-width: 0;
+}
+
+/* ============================================================
+ * FILTERS TOGGLE (phone)
+ * ============================================================ */
+
+/**
+ * "Filters" disclosure button of a filter area: hidden from 768px, a full-width button below.
+ * Pair with .filtersToggleOpen while the panel is expanded and .filtersToggleCount for the badge.
+ * Seen in the Site diary and HistoryFilters.
+ */
+.filtersToggle {
+  display: none;
+  width: 100%;
+  min-height: var(--touch-target-min);
+  padding: var(--spacing-3) var(--spacing-4);
+  background-color: var(--color-bg-tertiary);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-md);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-medium);
+  color: var(--color-text-primary);
+  cursor: pointer;
+  transition: var(--transition-normal);
+  text-align: left;
+  position: relative;
+}
+
+.filtersToggle:hover {
+  background-color: var(--color-bg-hover);
+}
+
+.filtersToggle:focus-visible {
+  outline: none;
+  box-shadow: var(--shadow-focus);
+}
+
+/* Open state: toggle is expanded, mark it with the primary accent */
+.filtersToggleOpen {
+  border-color: var(--color-primary);
+  background-color: var(--color-bg-hover);
+}
+
+.filtersToggleCount {
+  display: inline-block;
+  margin-left: var(--spacing-2);
+  padding: var(--spacing-0-5) var(--spacing-2);
+  background-color: var(--color-primary);
+  color: var(--color-primary-text);
+  border-radius: var(--radius-full);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-semibold);
+}
+
+@media (max-width: 767px) {
+  .filtersToggle {
+    display: block;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .filtersToggle {
+    transition: none;
+  }
+}
+
+/**
+ * User-entered text that wraps (titles, descriptions, notes, names, document titles). Pair it with
+ * `lang` through `userTextProps()` / `useUserText()`. Never on translated strings, formatted
+ * values or single-line ellipsised text (#2233).
+ */
+.userText {
+  hyphens: auto;
+  -webkit-hyphens: auto;
+  overflow-wrap: break-word;
+  word-break: normal;
+}
+
+/* ---- Object list: row link (company/relation link under a title) ---- */
+
+/* Above the title's stretched link; a 44px target below 1024px. */
+.rowLink {
+  position: relative;
+  z-index: var(--z-raised);
+  color: var(--color-text-secondary);
+  text-decoration: none;
+}
+
+.rowLink:hover {
+  color: var(--color-text-primary);
+  text-decoration: underline;
+}
+
+.rowLink:focus-visible {
+  outline: none;
+  border-radius: var(--radius-sm);
+  box-shadow: var(--shadow-focus);
+}
+
+@media (max-width: 1023px) {
+  .rowLink {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--touch-target-min);
+  }
+}
+
+/* ---- Object list: totals footer ---- */
+
+.listFooter {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--spacing-3);
+  padding: var(--spacing-3) var(--spacing-4);
+  border-top: 1px solid var(--color-border);
+  background-color: var(--color-bg-secondary);
+  color: var(--color-text-body);
+  font-size: var(--font-size-base);
+}
+
+.listFooterLabel {
+  color: var(--color-text-secondary);
+}
+
+.listFooterFigure {
+  color: var(--color-text-primary);
+  font-weight: var(--font-weight-semibold);
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 479px) {
+  .listFooter {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--spacing-1);
+  }
+}
+
+/* Segmented toggle (Schedule zoom, phone view): one radio-like choice among a few. */
+.segmented {
+  display: inline-flex;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+}
+
+.segmentedButton {
+  padding: var(--spacing-1-5) var(--spacing-4);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-medium);
+  color: var(--color-text-secondary);
+  background: var(--color-bg-primary);
+  border: none;
+  border-right: 1px solid var(--color-border-strong);
+  cursor: pointer;
+  transition: var(--transition-button-border);
+  min-height: 2.25rem;
+  line-height: 1;
+}
+
+.segmentedButton:last-child {
+  border-right: none;
+}
+
+.segmentedButton:hover:not(.segmentedButtonActive) {
+  background: var(--color-bg-hover);
+  color: var(--color-text-primary);
+}
+
+.segmentedButtonActive {
+  background: var(--color-primary);
+  color: var(--color-primary-text);
+  font-weight: var(--font-weight-semibold);
+}
+
+.segmentedButton:focus-visible {
+  outline: none;
+  box-shadow: var(--shadow-focus);
+  position: relative;
+  z-index: var(--z-raised);
+}
+
+@media (pointer: coarse) {
+  .segmentedButton {
+    min-height: var(--touch-target-min);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .segmentedButton {
+    transition: none;
+  }
+}
+
+/* Phone: buttons and form controls reach the 44 px touch target (#2261). The flex centring keeps
+   the label centred when the class sits on an <a>, which does not centre text vertically. */
+@media (max-width: 767px) {
+  .btnPrimary,
+  .btnPrimaryCompact,
+  .btnSecondary,
+  .btnSecondaryCompact,
+  .btnDanger,
+  .btnConfirmDelete {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: var(--touch-target-min);
+  }
+
+  .input,
+  .select {
+    min-height: var(--touch-target-min);
+  }
+}
+
+/* The one-line "does this count" note under a figure block (grant card, grant page). */
+.countNote {
+  margin: 0;
+  font-size: var(--font-size-sm);
+  color: var(--color-text-secondary);
 }

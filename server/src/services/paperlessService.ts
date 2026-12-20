@@ -19,6 +19,7 @@ import type {
   PaperlessDocumentListQuery,
   PaperlessTagListResponse,
   PaperlessCorrespondentListResponse,
+  PaperlessDocumentTypeListResponse,
   PaperlessStatusResponse,
   PaperlessUploadResponse,
 } from '@cornerstone/shared';
@@ -72,6 +73,8 @@ interface RawPaperlessDocument {
 
 interface RawPaperlessListResponse {
   count: number;
+  /** Ids of the whole filtered result (Paperless-ngx `all`). Omitted by API version 10. */
+  all?: number[];
   results: RawPaperlessDocument[];
 }
 
@@ -101,10 +104,18 @@ function upstreamErrorMessage(response: Response): string {
  * Perform an authenticated JSON request to Paperless-ngx.
  * Throws AppError with appropriate codes on failure.
  */
-async function fetchPaperless<T>(baseUrl: string, token: string, path: string): Promise<T> {
+async function fetchPaperless<T>(
+  baseUrl: string,
+  token: string,
+  path: string,
+  init?: { signal?: AbortSignal },
+): Promise<T> {
   let response: Response;
   try {
-    response = await fetch(`${baseUrl}${path}`, { headers: makeHeaders(token) });
+    response = await fetch(`${baseUrl}${path}`, {
+      headers: makeHeaders(token),
+      signal: init?.signal,
+    });
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     throw new AppError('PAPERLESS_UNREACHABLE', 502, `Cannot connect to Paperless-ngx: ${message}`);
@@ -169,11 +180,16 @@ function mapTag(raw: RawPaperlessTag): PaperlessTag {
  * Fetch all tags from Paperless-ngx and return them as a lookup map.
  * Uses a large page_size to avoid pagination (instances typically have <100 tags).
  */
-async function fetchTagsMap(baseUrl: string, token: string): Promise<Map<number, PaperlessTag>> {
+async function fetchTagsMap(
+  baseUrl: string,
+  token: string,
+  init?: { signal?: AbortSignal },
+): Promise<Map<number, PaperlessTag>> {
   const data = await fetchPaperless<{ count: number; results: RawPaperlessTag[] }>(
     baseUrl,
     token,
     '/api/tags/?page_size=1000',
+    init,
   );
   const map = new Map<number, PaperlessTag>();
   for (const raw of data.results) {
@@ -190,6 +206,7 @@ async function resolveCorrespondentName(
   baseUrl: string,
   token: string,
   id: number | null,
+  init?: { signal?: AbortSignal },
 ): Promise<string | null> {
   if (id === null) return null;
   try {
@@ -197,6 +214,7 @@ async function resolveCorrespondentName(
       baseUrl,
       token,
       `/api/correspondents/${id}/`,
+      init,
     );
     return data.name;
   } catch {
@@ -212,6 +230,7 @@ async function resolveDocumentTypeName(
   baseUrl: string,
   token: string,
   id: number | null,
+  init?: { signal?: AbortSignal },
 ): Promise<string | null> {
   if (id === null) return null;
   try {
@@ -219,6 +238,7 @@ async function resolveDocumentTypeName(
       baseUrl,
       token,
       `/api/document_types/${id}/`,
+      init,
     );
     return data.name;
   } catch {
@@ -287,6 +307,7 @@ export async function resolveFilterTagId(
   baseUrl: string,
   token: string,
   tagName: string,
+  init?: { signal?: AbortSignal },
 ): Promise<number | null> {
   if (resolvedFilterTagName === tagName && resolvedFilterTagId !== null) {
     return resolvedFilterTagId;
@@ -296,11 +317,12 @@ export async function resolveFilterTagId(
       baseUrl,
       token,
       '/api/tags/?page_size=1000',
+      init,
     );
     const match = data.results.find((t) => t.name.toLowerCase() === tagName.toLowerCase());
     if (!match) {
       console.warn(
-        `[paperlessService] PAPERLESS_FILTER_TAG="${tagName}" not found in Paperless-ngx. All documents will be shown.`,
+        `[paperlessService] PAPERLESS_FILTER_TAG="${tagName}" not found in Paperless-ngx. Document listing, search and reads will fail until the tag exists.`,
       );
       resolvedFilterTagId = null;
       resolvedFilterTagName = tagName;
@@ -315,6 +337,108 @@ export async function resolveFilterTagId(
 }
 
 /**
+ * Resolve the configured filter tag, failing closed: when a filter tag is configured but cannot
+ * be resolved (not found, lookup error, timeout), throw instead of exposing untagged documents.
+ * Returns null only when no filter tag is configured.
+ * @throws AppError('PAPERLESS_ERROR', 502)
+ */
+export async function requireFilterTagId(
+  baseUrl: string,
+  token: string,
+  filterTagName: string | null | undefined,
+  init?: { signal?: AbortSignal },
+): Promise<number | null> {
+  if (!filterTagName) return null;
+  const id = await resolveFilterTagId(baseUrl, token, filterTagName, init);
+  if (id == null) {
+    throw new AppError('PAPERLESS_ERROR', 502, 'Paperless-ngx filter tag could not be resolved');
+  }
+  return id;
+}
+
+/**
+ * Enforce the filter tag on a by-id read: a document that does not carry the configured tag is
+ * reported exactly like a missing one, so existence is not leaked.
+ */
+function assertCarriesFilterTag(tagIds: number[], filterTagId: number | null): void {
+  if (filterTagId !== null && !tagIds.includes(filterTagId)) {
+    throw new AppError('NOT_FOUND', 404, 'Document not found in Paperless-ngx');
+  }
+}
+
+/**
+ * Check, via one metadata request, that a document is readable under the configured filter tag
+ * before its binary (thumbnail, preview) is streamed. No-op when no filter tag is configured.
+ * @throws AppError('NOT_FOUND') for a missing document or one without the tag
+ * @throws AppError('PAPERLESS_ERROR') when the filter tag cannot be resolved
+ */
+export async function assertDocumentReadable(
+  baseUrl: string,
+  token: string,
+  id: number,
+  filterTagName: string | null | undefined,
+  init?: { signal?: AbortSignal },
+): Promise<void> {
+  const filterTagId = await requireFilterTagId(baseUrl, token, filterTagName, init);
+  if (filterTagId === null) return;
+  const rawDoc = await fetchPaperless<{ tags: number[] }>(
+    baseUrl,
+    token,
+    `/api/documents/${id}/`,
+    init,
+  );
+  assertCarriesFilterTag(rawDoc.tags ?? [], filterTagId);
+}
+
+/**
+ * Full-text search over Paperless-ngx documents for the global search.
+ * One request, no per-document enrichment (no tag/correspondent/type lookups), results in
+ * Paperless rank order. The caller owns the timeout via `signal`. Errors thrown here carry
+ * neither the token nor the query.
+ */
+export async function searchPaperlessDocuments(
+  baseUrl: string,
+  token: string,
+  query: string,
+  limit: number,
+  filterTagName: string | null | undefined,
+  signal: AbortSignal,
+): Promise<{
+  total: number;
+  documents: { id: number; title: string | null; created: string | null }[];
+}> {
+  const params = new URLSearchParams();
+  params.set('query', query);
+  params.set('page', '1');
+  params.set('page_size', String(limit));
+
+  // Fail closed: never return documents outside the configured filter tag.
+  const filterTagId = await requireFilterTagId(baseUrl, token, filterTagName, { signal });
+  if (filterTagId !== null) {
+    params.set('tags__id__all', String(filterTagId));
+  }
+
+  const raw = await fetchPaperless<RawPaperlessListResponse>(
+    baseUrl,
+    token,
+    `/api/documents/?${params.toString()}`,
+    { signal },
+  );
+
+  return {
+    total: raw.count,
+    documents: raw.results.map((doc) => ({
+      id: doc.id,
+      title: doc.title ?? null,
+      created: doc.created ?? null,
+    })),
+  };
+}
+
+/** Shared time limit (ms) for the status probe and the filter-tag lookup. */
+export const PAPERLESS_STATUS_TIMEOUT_MS = 5000;
+
+/**
  * Check the connectivity status of the Paperless-ngx integration.
  * Performs a lightweight probe request to verify reachability.
  */
@@ -322,17 +446,32 @@ export async function getStatus(
   baseUrl: string,
   token: string,
   filterTagName?: string,
+  timeoutMs: number = PAPERLESS_STATUS_TIMEOUT_MS,
 ): Promise<PaperlessStatusResponse> {
+  // One signal covers the probe and the filter-tag lookup.
+  const signal = AbortSignal.timeout(timeoutMs);
+  const timedOut = (): PaperlessStatusResponse => ({
+    configured: true,
+    reachable: false,
+    error: `Timed out after ${timeoutMs / 1000} s`,
+    paperlessUrl: null,
+    filterTag: null,
+  });
   try {
-    await fetchPaperless<{ count: number }>(baseUrl, token, '/api/documents/?page_size=1');
-    // paperlessUrl is always overridden by the route handler with fastify.config.paperlessUrl
+    await fetchPaperless<{ count: number }>(baseUrl, token, '/api/documents/?page_size=1', {
+      signal,
+    });
+    // paperlessUrl is always overridden by the route handler
     let filterTag: string | null = null;
     if (filterTagName) {
-      const tagId = await resolveFilterTagId(baseUrl, token, filterTagName);
+      const tagId = await resolveFilterTagId(baseUrl, token, filterTagName, { signal });
+      // resolveFilterTagId swallows errors, so check the signal explicitly.
+      if (signal.aborted) return timedOut();
       filterTag = tagId !== null ? filterTagName : null;
     }
     return { configured: true, reachable: true, error: null, paperlessUrl: null, filterTag };
   } catch (err) {
+    if (signal.aborted) return timedOut();
     const rawMessage = err instanceof Error ? err.message : String(err);
     const message = sanitizeErrorMessage(rawMessage);
     return {
@@ -346,37 +485,28 @@ export async function getStatus(
 }
 
 /**
- * List or search documents in Paperless-ngx with pagination, filtering, and sorting.
- * Tag, correspondent, and document type names are resolved server-side.
+ * Build the Paperless-ngx filter and ordering params of a listing (without paging), including the
+ * configured filter tag merged into `tags__id__all`.
+ * @throws AppError('PAPERLESS_ERROR', 502) when the configured filter tag cannot be resolved
  */
-export async function listDocuments(
+async function buildListParams(
   baseUrl: string,
   token: string,
   query: PaperlessDocumentListQuery,
-  filterTagName?: string | null,
-): Promise<PaperlessDocumentListResponse> {
-  const page = Math.max(1, query.page ?? 1);
-  const pageSize = Math.min(100, Math.max(1, query.pageSize ?? 25));
-
-  // Build Paperless-ngx query string
-  const params = new URLSearchParams();
-  params.set('page', String(page));
-  params.set('page_size', String(pageSize));
-
+  filterTagName: string | null | undefined,
+  params: URLSearchParams = new URLSearchParams(),
+): Promise<URLSearchParams> {
   if (query.query) {
     params.set('query', query.query);
   }
 
   // Handle tag filtering: merge filter tag with client-specified tags
   if (filterTagName) {
-    const filterTagId = await resolveFilterTagId(baseUrl, token, filterTagName);
-    if (filterTagId != null) {
-      const clientTagIds = query.tags ? query.tags.split(',').map((s) => s.trim()) : [];
-      const allTagIds = Array.from(new Set([...clientTagIds, String(filterTagId)]));
-      params.set('tags__id__all', allTagIds.join(','));
-    } else if (query.tags) {
-      params.set('tags__id__all', query.tags);
-    }
+    // Fail closed: throws when the configured tag cannot be resolved.
+    const filterTagId = await requireFilterTagId(baseUrl, token, filterTagName);
+    const clientTagIds = query.tags ? query.tags.split(',').map((s) => s.trim()) : [];
+    const allTagIds = Array.from(new Set([...clientTagIds, String(filterTagId)]));
+    params.set('tags__id__all', allTagIds.join(','));
   } else if (query.tags) {
     params.set('tags__id__all', query.tags);
   }
@@ -405,16 +535,25 @@ export async function listDocuments(
     : `${direction}${paperlessSortField},${direction}id`;
   params.set('ordering', ordering);
 
-  const path = `/api/documents/?${params.toString()}`;
-  const raw = await fetchPaperless<RawPaperlessListResponse>(baseUrl, token, path);
+  return params;
+}
 
+/**
+ * Map raw list rows to search results: tag map fetched once, unique correspondent and document
+ * type names resolved in parallel. List rows never carry content.
+ */
+async function enrichRawDocuments(
+  baseUrl: string,
+  token: string,
+  raw: RawPaperlessDocument[],
+): Promise<PaperlessDocumentSearchResult[]> {
   // Fetch tags once for the whole result set
   const tagsMap = await fetchTagsMap(baseUrl, token);
 
   // Collect unique correspondent and document type IDs to avoid N+1 calls
   const correspondentIds = new Set<number>();
   const documentTypeIds = new Set<number>();
-  for (const doc of raw.results) {
+  for (const doc of raw) {
     if (doc.correspondent !== null) correspondentIds.add(doc.correspondent);
     if (doc.document_type !== null) documentTypeIds.add(doc.document_type);
   }
@@ -438,8 +577,7 @@ export async function listDocuments(
   const correspondentMap = new Map<number, string | null>(correspondentNames);
   const documentTypeMap = new Map<number, string | null>(documentTypeNames);
 
-  // Map documents
-  const documents: PaperlessDocumentSearchResult[] = raw.results.map((rawDoc) => {
+  return raw.map((rawDoc) => {
     const correspondentName =
       rawDoc.correspondent !== null ? (correspondentMap.get(rawDoc.correspondent) ?? null) : null;
     const documentTypeName =
@@ -460,6 +598,176 @@ export async function listDocuments(
 
     return { ...doc, searchHit };
   });
+}
+
+/** Max ids per `id__in` request (counting excluded documents, fetching linked documents). */
+const ID_IN_CHUNK_SIZE = 100;
+
+/** Max simultaneous upstream requests of one per-chunk fan-out. */
+const CHUNK_REQUEST_CONCURRENCY = 4;
+
+/**
+ * Map `items` through `fn` with at most `limit` calls in flight. The result keeps the input order.
+ * The first rejection rejects the call and no further item is started.
+ */
+async function mapWithConcurrency<T, R>(
+  items: readonly T[],
+  limit: number,
+  fn: (item: T) => Promise<R>,
+): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  let next = 0;
+  let failed = false;
+  const worker = async (): Promise<void> => {
+    while (!failed && next < items.length) {
+      const index = next++;
+      try {
+        results[index] = await fn(items[index] as T);
+      } catch (err) {
+        failed = true;
+        throw err;
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+  return results;
+}
+
+/** Split ids into `id__in` request chunks. */
+function chunkIds(ids: readonly number[]): number[][] {
+  const chunks: number[][] = [];
+  for (let i = 0; i < ids.length; i += ID_IN_CHUNK_SIZE) {
+    chunks.push(ids.slice(i, i + ID_IN_CHUNK_SIZE));
+  }
+  return chunks;
+}
+
+const TITLE_COLLATOR = new Intl.Collator('en', { sensitivity: 'base' });
+
+/** Comparable value of a raw document for a sort field, or null when missing. */
+function sortValue(doc: RawPaperlessDocument, field: string): string | number | null {
+  switch (field) {
+    case 'added':
+    case 'modified': {
+      const t = Date.parse(doc[field] ?? '');
+      return Number.isNaN(t) ? null : t;
+    }
+    case 'archive_serial_number':
+      return doc.archive_serial_number ?? null;
+    case 'title':
+      return doc.title ? doc.title : null;
+    default:
+      return doc.created ? doc.created.slice(0, 10) : null;
+  }
+}
+
+function compareSortValues(field: string, a: string | number, b: string | number): number {
+  if (field === 'title') return TITLE_COLLATOR.compare(String(a), String(b));
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+/**
+ * Only the documents whose id is in `linkedIds`, with exact paging (#2393, ADR-015 §8).
+ * Every chunk of ids is fetched, sorted here (key, then id) and sliced to the requested page.
+ */
+export async function listLinkedDocuments(
+  baseUrl: string,
+  token: string,
+  query: PaperlessDocumentListQuery,
+  filterTagName: string | null | undefined,
+  linkedIds: readonly number[],
+): Promise<PaperlessDocumentListResponse> {
+  const page = Math.max(1, query.page ?? 1);
+  const pageSize = Math.min(100, Math.max(1, query.pageSize ?? 25));
+  // Resolved first, so an unresolvable filter tag is a 502 even with no linked ids.
+  const filterParams = await buildListParams(baseUrl, token, query, filterTagName);
+
+  if (linkedIds.length === 0) {
+    return { documents: [], pagination: { page, pageSize, totalItems: 0, totalPages: 0 } };
+  }
+
+  const chunks = await mapWithConcurrency(
+    chunkIds(linkedIds),
+    CHUNK_REQUEST_CONCURRENCY,
+    async (chunk) => {
+      const p = new URLSearchParams(filterParams);
+      p.set('id__in', chunk.join(','));
+      p.set('page', '1');
+      p.set('page_size', String(ID_IN_CHUNK_SIZE));
+      p.set('truncate_content', 'true');
+      const res = await fetchPaperless<RawPaperlessListResponse>(
+        baseUrl,
+        token,
+        `/api/documents/?${p.toString()}`,
+      );
+      return res.results;
+    },
+  );
+  const rows = chunks.flat();
+
+  const field = query.sortBy ?? 'created';
+  const dir = query.sortOrder === 'asc' ? 1 : -1;
+  rows.sort((a, b) => {
+    const va = sortValue(a, field);
+    const vb = sortValue(b, field);
+    if (va !== null && vb !== null) {
+      const c = compareSortValues(field, va, vb);
+      if (c !== 0) return c * dir;
+    } else if (va !== vb) {
+      return va === null ? 1 : -1; // missing last in both directions
+    }
+    return (a.id - b.id) * dir;
+  });
+
+  const totalItems = rows.length;
+  const pagination = { page, pageSize, totalItems, totalPages: Math.ceil(totalItems / pageSize) };
+  const slice = rows.slice((page - 1) * pageSize, page * pageSize);
+  if (slice.length === 0) return { documents: [], pagination };
+  return { documents: await enrichRawDocuments(baseUrl, token, slice), pagination };
+}
+
+/**
+ * List or search documents in Paperless-ngx with pagination, filtering, and sorting.
+ * Tag, correspondent, and document type names are resolved server-side.
+ *
+ * With a non-empty `excludeIds` (the ids linked to any record, #2252, ADR-015 §7) the listing
+ * hides those documents with exact paging: every page but the last is full and `totalItems`
+ * counts only the remaining documents. Mechanism: one probe (`count` + `all`), the total from
+ * `all` or from `id__in` counts, then one page call (an `id__in` fetch of the page's ids when
+ * there is no full-text query and `all` is usable, else a single bounded over-fetch window).
+ */
+export async function listDocuments(
+  baseUrl: string,
+  token: string,
+  query: PaperlessDocumentListQuery,
+  filterTagName?: string | null,
+  excludeIds: readonly number[] = [],
+): Promise<PaperlessDocumentListResponse> {
+  const page = Math.max(1, query.page ?? 1);
+  const pageSize = Math.min(100, Math.max(1, query.pageSize ?? 25));
+
+  if (excludeIds.length > 0) {
+    const filterParams = await buildListParams(baseUrl, token, query, filterTagName);
+    return listDocumentsExcluding(
+      baseUrl,
+      token,
+      filterParams,
+      page,
+      pageSize,
+      excludeIds,
+      !!query.query,
+    );
+  }
+
+  const params = new URLSearchParams();
+  params.set('page', String(page));
+  params.set('page_size', String(pageSize));
+  await buildListParams(baseUrl, token, query, filterTagName, params);
+
+  const path = `/api/documents/?${params.toString()}`;
+  const raw = await fetchPaperless<RawPaperlessListResponse>(baseUrl, token, path);
+
+  const documents = await enrichRawDocuments(baseUrl, token, raw.results);
 
   return {
     documents,
@@ -473,19 +781,109 @@ export async function listDocuments(
 }
 
 /**
+ * The exact "hide linked" listing (see listDocuments). `params` carries the filters, the filter tag
+ * and the ordering, but no paging.
+ */
+async function listDocumentsExcluding(
+  baseUrl: string,
+  token: string,
+  params: URLSearchParams,
+  page: number,
+  pageSize: number,
+  excludeIds: readonly number[],
+  hasQuery: boolean,
+): Promise<PaperlessDocumentListResponse> {
+  const excluded = new Set(excludeIds);
+  const offset = (page - 1) * pageSize;
+  const withParams = (extra: Record<string, string>): string => {
+    const p = new URLSearchParams(params);
+    for (const [key, value] of Object.entries(extra)) p.set(key, value);
+    return `/api/documents/?${p.toString()}`;
+  };
+
+  // 1. Probe: count and, when Paperless sends `all` (omitted by API version 10), the ids of the whole filtered result.
+  const probe = await fetchPaperless<RawPaperlessListResponse>(
+    baseUrl,
+    token,
+    withParams({ page: '1', page_size: '1' }),
+  );
+  const count = probe.count;
+  const all = Array.isArray(probe.all) && probe.all.length === count ? probe.all : null;
+
+  // 2. Exact total of unlinked documents in the result.
+  let totalItems: number;
+  if (all) {
+    totalItems = all.filter((id) => !excluded.has(id)).length;
+  } else {
+    const chunks = chunkIds(excludeIds);
+    const linkedCounts = await mapWithConcurrency(
+      chunks,
+      CHUNK_REQUEST_CONCURRENCY,
+      async (chunk) => {
+        const res = await fetchPaperless<RawPaperlessListResponse>(
+          baseUrl,
+          token,
+          withParams({ id__in: chunk.join(','), page: '1', page_size: '1' }),
+        );
+        return res.count;
+      },
+    );
+    totalItems = count - linkedCounts.reduce((sum, n) => sum + n, 0);
+  }
+  const linkedInResult = count - totalItems;
+  const pagination = { page, pageSize, totalItems, totalPages: Math.ceil(totalItems / pageSize) };
+
+  // 3. Past the end: nothing to fetch.
+  if (offset >= totalItems) {
+    return { documents: [], pagination };
+  }
+
+  // 4./5. The page itself.
+  let rawPage: RawPaperlessDocument[];
+  if (!hasQuery && all) {
+    // `all` is in list order: slice the unlinked ids and fetch exactly those documents
+    // (the filter tag is part of `params`, so it is enforced on this call too).
+    const ids = all.filter((id) => !excluded.has(id)).slice(offset, offset + pageSize);
+    const res = await fetchPaperless<RawPaperlessListResponse>(
+      baseUrl,
+      token,
+      withParams({ id__in: ids.join(','), page: '1', page_size: String(ids.length) }),
+    );
+    rawPage = res.results;
+  } else {
+    // At most `linkedInResult` of the first `windowSize` results are linked, so the window
+    // contains the requested page of unlinked documents.
+    const windowSize = Math.min(count, offset + pageSize + linkedInResult);
+    const res = await fetchPaperless<RawPaperlessListResponse>(
+      baseUrl,
+      token,
+      withParams({ page: '1', page_size: String(windowSize), truncate_content: 'true' }),
+    );
+    rawPage = res.results.filter((d) => !excluded.has(d.id)).slice(offset, offset + pageSize);
+  }
+
+  const documents = await enrichRawDocuments(baseUrl, token, rawPage);
+  return { documents, pagination };
+}
+
+/**
  * Fetch metadata for a single Paperless-ngx document (includes full text content).
+ * When a filter tag is configured, a document without it is reported as NOT_FOUND.
  * @throws AppError('NOT_FOUND') if the document does not exist in Paperless-ngx
  */
 export async function getDocument(
   baseUrl: string,
   token: string,
   id: number,
+  filterTagName?: string | null,
 ): Promise<PaperlessDocument> {
+  const filterTagId = await requireFilterTagId(baseUrl, token, filterTagName);
   const rawDoc = await fetchPaperless<RawPaperlessDocument>(
     baseUrl,
     token,
     `/api/documents/${id}/`,
   );
+  assertCarriesFilterTag(rawDoc.tags ?? [], filterTagId);
 
   const tagsMap = await fetchTagsMap(baseUrl, token);
   const [correspondentName, documentTypeName] = await Promise.all([
@@ -504,7 +902,8 @@ export async function getDocument(
  * request, combined with a single tag-list fetch. Unique correspondents and document
  * types are resolved once per batch.
  *
- * Documents that no longer exist in Paperless-ngx are simply absent from the returned map.
+ * Documents that no longer exist in Paperless-ngx, or that lack the configured filter tag, are
+ * simply absent from the returned map.
  *
  * @returns A map of paperless document ID → PaperlessDocument (content is null — list view)
  */
@@ -512,8 +911,18 @@ export async function getDocuments(
   baseUrl: string,
   token: string,
   ids: number[],
+  filterTagName?: string | null,
+  init?: { signal?: AbortSignal },
 ): Promise<Map<number, PaperlessDocument>> {
   if (ids.length === 0) return new Map();
+
+  // Fail closed without failing the caller: when the configured tag cannot be resolved, return
+  // no metadata at all (every document is treated as missing) so enrichment still degrades to null.
+  let filterTagId: number | null = null;
+  if (filterTagName) {
+    filterTagId = await resolveFilterTagId(baseUrl, token, filterTagName, init);
+    if (filterTagId === null) return new Map();
+  }
 
   const params = new URLSearchParams();
   params.set('id__in', ids.join(','));
@@ -521,15 +930,18 @@ export async function getDocuments(
 
   // Fetch tags and all documents in parallel — just 2 API calls regardless of N
   const [tagsMap, raw] = await Promise.all([
-    fetchTagsMap(baseUrl, token),
+    fetchTagsMap(baseUrl, token, init),
     fetchPaperless<RawPaperlessListResponse>(
       baseUrl,
       token,
       `/api/documents/?${params.toString()}`,
+      init,
     ),
   ]);
 
-  const presentDocs = raw.results;
+  // Documents without the configured tag are treated like missing ones (absent from the map).
+  const presentDocs =
+    filterTagId === null ? raw.results : raw.results.filter((d) => d.tags?.includes(filterTagId));
 
   // Resolve unique correspondents and document types in one pass
   const correspondentIds = new Set<number>();
@@ -542,13 +954,13 @@ export async function getDocuments(
   const [correspondentEntries, documentTypeEntries] = await Promise.all([
     Promise.all(
       [...correspondentIds].map(async (id) => {
-        const name = await resolveCorrespondentName(baseUrl, token, id);
+        const name = await resolveCorrespondentName(baseUrl, token, id, init);
         return [id, name] as [number, string | null];
       }),
     ),
     Promise.all(
       [...documentTypeIds].map(async (id) => {
-        const name = await resolveDocumentTypeName(baseUrl, token, id);
+        const name = await resolveDocumentTypeName(baseUrl, token, id, init);
         return [id, name] as [number, string | null];
       }),
     ),
@@ -575,6 +987,11 @@ export interface UploadDocumentInput {
   filename: string;
   title: string;
   filterTagName?: string;
+  /** Extra Paperless tag ids (the filter tag is added to them, once). */
+  tagIds?: number[];
+  correspondentId?: number;
+  documentTypeId?: number;
+  signal?: AbortSignal;
 }
 
 /**
@@ -587,11 +1004,11 @@ export async function uploadDocument(
   token: string,
   input: UploadDocumentInput,
 ): Promise<PaperlessUploadResponse> {
-  let tagId: number | null = null;
-  if (input.filterTagName) {
-    tagId = await resolveFilterTagId(baseUrl, token, input.filterTagName);
-    // resolveFilterTagId already warns+returns null on failure — upload proceeds untagged.
-  }
+  // Fail closed: an untagged upload would be invisible in Cornerstone, so nothing is sent
+  // to Paperless-ngx when the configured tag cannot be resolved.
+  const tagId = await requireFilterTagId(baseUrl, token, input.filterTagName, {
+    signal: input.signal,
+  });
 
   const form = new FormData();
   form.append(
@@ -600,8 +1017,16 @@ export async function uploadDocument(
     input.filename,
   );
   form.append('title', input.title);
-  if (tagId !== null) {
-    form.append('tags', String(tagId));
+  const tagIds = new Set<number>(input.tagIds ?? []);
+  if (tagId !== null) tagIds.add(tagId);
+  for (const id of tagIds) {
+    form.append('tags', String(id));
+  }
+  if (input.correspondentId !== undefined) {
+    form.append('correspondent', String(input.correspondentId));
+  }
+  if (input.documentTypeId !== undefined) {
+    form.append('document_type', String(input.documentTypeId));
   }
 
   let response: Response;
@@ -610,6 +1035,7 @@ export async function uploadDocument(
       method: 'POST',
       headers: makeHeaders(token),
       body: form,
+      signal: input.signal,
     });
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
@@ -629,6 +1055,150 @@ export async function uploadDocument(
     );
   }
   return { taskId };
+}
+
+/**
+ * Fetch a document's preview PDF as bytes for a server-built report (#2426). `redirect: 'error'`
+ * keeps the request on the configured Paperless-ngx host; the body is read with a byte counter and
+ * aborted as soon as it passes `maxBytes` (not only by `Content-Length`).
+ * @throws AppError('NOT_FOUND') for a missing document
+ * @throws AppError('PAYLOAD_TOO_LARGE') over `maxBytes`
+ * @throws AppError('PAPERLESS_UNREACHABLE' | 'PAPERLESS_ERROR') otherwise
+ */
+export async function fetchDocumentPreviewBytes(
+  baseUrl: string,
+  token: string,
+  id: number,
+  options: { signal?: AbortSignal; maxBytes: number },
+): Promise<Uint8Array> {
+  const { signal, maxBytes } = options;
+  let response: Response;
+  try {
+    // Deliberately no Accept header, as fetchBinary: the preview endpoint serves a PDF.
+    response = await fetch(`${baseUrl}/api/documents/${id}/preview/`, {
+      headers: { Authorization: `Token ${token}` },
+      redirect: 'error',
+      signal,
+    });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    throw new AppError('PAPERLESS_UNREACHABLE', 502, `Cannot connect to Paperless-ngx: ${message}`);
+  }
+
+  if (response.status === 404) {
+    throw new AppError('NOT_FOUND', 404, 'Document not found in Paperless-ngx');
+  }
+  if (!response.ok) {
+    throw new AppError(
+      'PAPERLESS_ERROR',
+      502,
+      `Paperless-ngx returned ${response.status}: ${response.statusText}`,
+    );
+  }
+
+  const tooLarge = (): AppError =>
+    new AppError('PAYLOAD_TOO_LARGE', 413, 'Document is larger than the report limit');
+  const declared = Number(response.headers.get('content-length'));
+  if (Number.isFinite(declared) && declared > maxBytes) {
+    void response.body?.cancel().catch(() => undefined);
+    throw tooLarge();
+  }
+
+  const reader = response.body?.getReader();
+  if (!reader) return new Uint8Array(0);
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        void reader.cancel().catch(() => undefined);
+        throw tooLarge();
+      }
+      chunks.push(value);
+    }
+  } catch (err) {
+    if (err instanceof AppError) throw err;
+    const message = err instanceof Error ? err.message : String(err);
+    throw new AppError('PAPERLESS_UNREACHABLE', 502, `Cannot connect to Paperless-ngx: ${message}`);
+  }
+
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return bytes;
+}
+
+/**
+ * Check that the Paperless-ngx tag, correspondent and document-type ids of a report upload exist,
+ * before anything is generated (#2426). One request per id, each limited to `timeoutMs`;
+ * `signal` bounds the whole check.
+ * @throws AppError('VALIDATION_ERROR', 400, …, { field, id }) for an id Paperless-ngx does not have
+ * @throws AppError('PAPERLESS_UNREACHABLE' | 'PAPERLESS_ERROR') when Paperless-ngx cannot answer
+ */
+export async function assertPaperlessMetadataIds(
+  baseUrl: string,
+  token: string,
+  ids: { tagIds?: number[]; correspondentId?: number; documentTypeId?: number },
+  options: { signal?: AbortSignal; timeoutMs: number },
+): Promise<void> {
+  const checks: Array<{
+    field: 'tags' | 'correspondent' | 'documentType';
+    id: number;
+    path: string;
+  }> = [];
+  for (const id of ids.tagIds ?? []) checks.push({ field: 'tags', id, path: `/api/tags/${id}/` });
+  if (ids.correspondentId !== undefined) {
+    checks.push({
+      field: 'correspondent',
+      id: ids.correspondentId,
+      path: `/api/correspondents/${ids.correspondentId}/`,
+    });
+  }
+  if (ids.documentTypeId !== undefined) {
+    checks.push({
+      field: 'documentType',
+      id: ids.documentTypeId,
+      path: `/api/document_types/${ids.documentTypeId}/`,
+    });
+  }
+
+  for (const check of checks) {
+    let response: Response;
+    try {
+      response = await fetch(`${baseUrl}${check.path}`, {
+        headers: makeHeaders(token),
+        redirect: 'error',
+        signal: options.signal
+          ? AbortSignal.any([options.signal, AbortSignal.timeout(options.timeoutMs)])
+          : AbortSignal.timeout(options.timeoutMs),
+      });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      throw new AppError(
+        'PAPERLESS_UNREACHABLE',
+        502,
+        `Cannot connect to Paperless-ngx: ${message}`,
+      );
+    }
+    void response.body?.cancel().catch(() => undefined);
+    if (response.status === 404) {
+      throw new AppError(
+        'VALIDATION_ERROR',
+        400,
+        `${check.field} ${check.id} does not exist in Paperless-ngx`,
+        { field: check.field, id: check.id },
+      );
+    }
+    if (!response.ok) {
+      throw new AppError('PAPERLESS_ERROR', 502, upstreamErrorMessage(response));
+    }
+  }
 }
 
 /**
@@ -662,4 +1232,27 @@ export async function listCorrespondents(
     .map((r) => ({ id: r.id, name: r.name }))
     .sort((a, b) => a.id - b.id);
   return { correspondents };
+}
+
+/**
+ * List all document types available in Paperless-ngx, sorted by ID ascending (#2252).
+ */
+export async function listDocumentTypes(
+  baseUrl: string,
+  token: string,
+): Promise<PaperlessDocumentTypeListResponse> {
+  interface RawPaperlessDocumentType {
+    id: number;
+    name: string;
+  }
+
+  const data = await fetchPaperless<{ count: number; results: RawPaperlessDocumentType[] }>(
+    baseUrl,
+    token,
+    '/api/document_types/?page_size=1000',
+  );
+  const documentTypes = data.results
+    .map((r) => ({ id: r.id, name: r.name }))
+    .sort((a, b) => a.id - b.id);
+  return { documentTypes };
 }

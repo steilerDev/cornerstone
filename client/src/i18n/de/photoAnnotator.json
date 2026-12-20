@@ -10,12 +10,14 @@
   "toolText": "Text-Werkzeug",
   "toolMeasurement": "Maß-Werkzeug",
   "toolFreehand": "Freihand-Werkzeug",
-  "colorRed": "Rot",
-  "colorYellow": "Gelb",
-  "colorGreen": "Grün",
-  "colorBlue": "Blau",
-  "colorBlack": "Schwarz",
-  "colorWhite": "Weiß",
+  "color": {
+    "red": "Rot",
+    "yellow": "Gelb",
+    "green": "Grün",
+    "blue": "Blau",
+    "black": "Schwarz",
+    "white": "Weiß"
+  },
   "colorPalette": "Annotationsfarbe",
   "strokeExtra-thin": "Sehr dünn",
   "strokeThin": "Dünn",
@@ -32,10 +34,8 @@
   "shapeAddedArrow": "Pfeil hinzugefügt",
   "shapeAddedLine": "Linie hinzugefügt",
   "shapeAddedEllipse": "Ellipse hinzugefügt",
-  "shapeAddedText": "Text hinzugefügt",
   "shapeAddedMeasurement": "Maß hinzugefügt",
   "shapeAddedFreehand": "Freihandlinie hinzugefügt",
-  "shapeSelected": "Form ausgewählt",
   "shapeDeleted": "Form gelöscht",
   "undoPerformed": "Rückgängig gemacht",
   "redoPerformed": "Wiederholt",
@@ -48,8 +48,5 @@
   "fontSizeSmall": "Klein",
   "fontSizeMedium": "Mittel",
   "fontSizeLarge": "Groß",
-  "fontSizeXlarge": "Sehr groß",
-  "editText": "Text bearbeiten",
-  "editMeasurement": "Maßbeschriftung bearbeiten",
-  "measurementPlaceholder": "Maß eingeben"
+  "fontSizeXlarge": "Sehr groß"
 }

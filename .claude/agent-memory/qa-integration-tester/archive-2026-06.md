@@ -37,7 +37,7 @@ metadata:
 
 **Inner VAT checkbox in household item inline draft**: For household_item lines, `hideVatField=false` so BudgetLineForm renders its own VAT checkbox. To get the inner one vs outer, use `vatCheckboxes[vatCheckboxes.length - 1]` (last match).
 
-**Multi-worktree local test run failure**: Running tests from `/home/FrankSteiler/cornerstone` with multiple worktrees causes `@cornerstone/shared` haste-map duplicate error. This is a pre-existing sandbox limitation — tests must be verified in CI.
+**Multi-worktree local test run failure**: Running tests from the base checkout (`<repo-root>`) with multiple worktrees causes `@cornerstone/shared` haste-map duplicate error. This is a pre-existing sandbox limitation — tests must be verified in CI.
 
 ## Story #1693 — AutoItemizePage.queueSave: new save flow (2026-06-18)
 

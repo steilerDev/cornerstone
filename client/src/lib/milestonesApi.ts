@@ -1,13 +1,15 @@
 import { get, post, patch, del } from './apiClient.js';
+import type { UndoableDeleteResponse } from '@cornerstone/shared';
 import type {
   MilestoneSummary,
   MilestoneDetail,
   MilestoneListResponse,
+  MilestoneListRow,
+  MilestoneListRowsResponse,
   CreateMilestoneRequest,
   UpdateMilestoneRequest,
   LinkWorkItemRequest,
   MilestoneWorkItemLinkResponse,
-  WorkItemLinkedHouseholdItemSummary,
 } from '@cornerstone/shared';
 
 /**
@@ -15,6 +17,14 @@ import type {
  */
 export function listMilestones(): Promise<MilestoneSummary[]> {
   return get<MilestoneListResponse>('/milestones').then((r) => r.milestones);
+}
+
+/**
+ * Fetches every milestone as a list row: the summary plus the projected date and the Holds up
+ * count (same endpoint as `listMilestones`, typed rows).
+ */
+export function listMilestoneRows(): Promise<MilestoneListRow[]> {
+  return get<MilestoneListRowsResponse>('/milestones').then((r) => r.milestones);
 }
 
 /**
@@ -62,8 +72,11 @@ export function linkWorkItem(
 /**
  * Unlinks a work item from a milestone.
  */
-export function unlinkWorkItem(milestoneId: number, workItemId: string): Promise<void> {
-  return del<void>(`/milestones/${milestoneId}/work-items/${workItemId}`);
+export function unlinkWorkItem(
+  milestoneId: number,
+  workItemId: string,
+): Promise<UndoableDeleteResponse> {
+  return del<UndoableDeleteResponse>(`/milestones/${milestoneId}/work-items/${workItemId}`);
 }
 
 /**
@@ -83,17 +96,9 @@ export function addDependentWorkItem(
 /**
  * Removes a work item from the dependents of a milestone.
  */
-export function removeDependentWorkItem(milestoneId: number, workItemId: string): Promise<void> {
-  return del<void>(`/milestones/${milestoneId}/dependents/${workItemId}`);
-}
-
-/**
- * Fetches household items that depend on a milestone.
- */
-export function fetchMilestoneLinkedHouseholdItems(
+export function removeDependentWorkItem(
   milestoneId: number,
-): Promise<WorkItemLinkedHouseholdItemSummary[]> {
-  return get<{ householdItems: WorkItemLinkedHouseholdItemSummary[] }>(
-    `/milestones/${milestoneId}/dependent-household-items`,
-  ).then((r) => r.householdItems);
+  workItemId: string,
+): Promise<UndoableDeleteResponse> {
+  return del<UndoableDeleteResponse>(`/milestones/${milestoneId}/dependents/${workItemId}`);
 }

@@ -10,16 +10,21 @@ const baseConfig = {
     '\\.module\\.css$': 'identity-obj-proxy',
     '\\.css$': '<rootDir>/client/src/test/styleMock.js',
   },
+  // Transpile-only: ts-jest no longer type-checks per file (#2431, ~3x faster). Test and source
+  // types are checked by `npm run typecheck` (server/client tsc --noEmit, shared tsc build,
+  // tsconfig.mocks.json for __mocks__), which the Static Analysis "Type check" step runs.
   transform: {
     '^.+\\.tsx?$': [
       'ts-jest',
       {
         useESM: true,
+        diagnostics: false,
         tsconfig: {
           module: 'ESNext',
           moduleResolution: 'bundler',
           esModuleInterop: true,
           jsx: 'react-jsx',
+          isolatedModules: true,
         },
       },
     ],
@@ -61,11 +66,12 @@ const config: Config = {
           'ts-jest',
           {
             useESM: true,
-            diagnostics: { ignoreCodes: [151002] },
+            diagnostics: false,
             tsconfig: {
               module: 'NodeNext',
               moduleResolution: 'NodeNext',
               esModuleInterop: true,
+              isolatedModules: true,
             },
           },
         ],
@@ -78,6 +84,7 @@ const config: Config = {
       testMatch: ['<rootDir>/client/src/**/*.test.{ts,tsx}'],
       moduleNameMapper: {
         ...baseConfig.moduleNameMapper,
+        '^@cornerstone/shared/reportPdf$': '<rootDir>/shared/src/reportPdf/index.ts',
         '^@cornerstone/shared$': '<rootDir>/shared/src/index.ts',
         '^nanoid$': '<rootDir>/client/src/test/nanoidMock.cjs',
         // Konva requires node-canvas (native binary, project policy forbids it).
@@ -96,12 +103,14 @@ const config: Config = {
           'ts-jest',
           {
             useESM: true,
+            diagnostics: false,
             tsconfig: {
               module: 'ESNext',
               moduleResolution: 'bundler',
               esModuleInterop: true,
               jsx: 'react-jsx',
               resolveJsonModule: true,
+              isolatedModules: true,
               types: ['jest', '@testing-library/jest-dom'],
             },
           },
@@ -113,6 +122,21 @@ const config: Config = {
       displayName: 'shared',
       testEnvironment: 'node',
       testMatch: ['<rootDir>/shared/src/**/*.test.ts'],
+      transform: {
+        '^.+\\.tsx?$': [
+          'ts-jest',
+          {
+            useESM: true,
+            tsconfig: {
+              module: 'ESNext',
+              moduleResolution: 'bundler',
+              esModuleInterop: true,
+              jsx: 'react-jsx',
+              resolveJsonModule: true,
+            },
+          },
+        ],
+      },
     },
   ],
 };

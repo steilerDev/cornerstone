@@ -170,6 +170,16 @@ describe('App - Not-Found Handler', () => {
     expect(body.error.message).toContain('/api/nonexistent');
   });
 
+  it('/mcp/x returns the JSON ROUTE_NOT_FOUND 404 like /api/ (development handler)', async () => {
+    const response = await app.inject({ method: 'GET', url: '/mcp/x' });
+
+    expect(response.statusCode).toBe(404);
+    expect(response.headers['content-type']).toContain('application/json');
+    const body = response.json() as { error: { code: string; message: string } };
+    expect(body.error.code).toBe('ROUTE_NOT_FOUND');
+    expect(body.error.message).toContain('/mcp/x');
+  });
+
   it('SPA route /work-items returns 200 or 404 depending on client/dist existence', async () => {
     const response = await app.inject({
       method: 'GET',
@@ -390,6 +400,20 @@ describe('App - Not-Found Handler (production mode with client/dist)', () => {
     expect(body.error.message).toBe('Static asset not found');
   });
 
+  it('GET /mcp/ with Accept: text/html returns the JSON 404, not the SPA shell', async () => {
+    const response = await app.inject({
+      method: 'GET',
+      url: '/mcp/',
+      headers: { accept: 'text/html, */*' },
+    });
+
+    expect(response.statusCode).toBe(404);
+    expect(response.headers['content-type']).toContain('application/json');
+    expect(response.body).not.toContain('<html');
+    const body = response.json() as ApiErrShape;
+    expect(body.error.code).toBe('ROUTE_NOT_FOUND');
+  });
+
   it('GET /api/nonexistent returns 404 ROUTE_NOT_FOUND (regression)', async () => {
     const response = await app.inject({
       method: 'GET',
@@ -424,5 +448,35 @@ describe('App - Not-Found Handler (production mode with client/dist)', () => {
     const cc = response.headers['cache-control'];
     // @fastify/static serves with maxAge + immutable
     expect(cc).toContain('immutable');
+  });
+});
+
+describe('App - schema compilation', () => {
+  let app: FastifyInstance | undefined;
+  let tempDir: string;
+  let warn: jest.SpiedFunction<typeof console.warn>;
+
+  beforeEach(() => {
+    tempDir = mkdtempSync(join(tmpdir(), 'cornerstone-test-'));
+    process.env.DATABASE_URL = join(tempDir, 'test.db');
+    warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+  });
+
+  afterEach(async () => {
+    warn.mockRestore();
+    if (app) await app.close();
+    app = undefined;
+    rmSync(tempDir, { recursive: true, force: true });
+    delete process.env.DATABASE_URL;
+  });
+
+  it('compiles every route schema without Ajv strict-mode warnings', async () => {
+    app = await buildApp();
+    await app.ready();
+
+    const strictWarnings = warn.mock.calls
+      .map((args: unknown[]) => args[0])
+      .filter((first: unknown) => typeof first === 'string' && first.startsWith('strict mode:'));
+    expect(strictWarnings).toEqual([]);
   });
 });

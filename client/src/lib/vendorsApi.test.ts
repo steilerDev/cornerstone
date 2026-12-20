@@ -2,6 +2,8 @@ import { jest, describe, it, expect, beforeEach, afterEach } from '@jest/globals
 import {
   fetchVendors,
   fetchVendor,
+  searchCompanies,
+  COMPANY_PICKER_PAGE_SIZE,
   createVendor,
   updateVendor,
   deleteVendor,
@@ -38,7 +40,12 @@ describe('vendorsApi', () => {
   const sampleVendorDetail: VendorDetail = {
     ...sampleVendor,
     invoiceCount: 3,
-    outstandingBalance: 800,
+    stillToPay: 800,
+    paid: 120,
+    offers: { count: 0, amount: 0, paid: 0, stillToPay: 0, remainingOnOffer: 0 },
+    openTaskCount: 1,
+    onSiteDays: 2,
+    lastOnSite: '2026-03-05',
     contacts: [],
   };
 
@@ -128,6 +135,55 @@ describe('vendorsApi', () => {
 
       expect(mockFetch).toHaveBeenCalledWith(
         expect.stringContaining('q=smith'),
+        expect.any(Object),
+      );
+    });
+
+    it('sends tradeId and tradeIds (#2213)', async () => {
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          vendors: [],
+          pagination: { page: 1, pageSize: 25, totalItems: 0, totalPages: 0 },
+        }),
+      } as Response);
+
+      await fetchVendors({ q: 'tile', tradeId: 'trade-1', tradeIds: 't1,t2' });
+
+      const url = new URL(String(mockFetch.mock.calls[0]![0]), 'http://localhost');
+      expect(url.searchParams.get('tradeId')).toBe('trade-1');
+      expect(url.searchParams.get('tradeIds')).toBe('t1,t2');
+      expect(url.searchParams.get('q')).toBe('tile');
+    });
+
+    it('omits tradeId and tradeIds when they are not given (#2213)', async () => {
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          vendors: [],
+          pagination: { page: 1, pageSize: 25, totalItems: 0, totalPages: 0 },
+        }),
+      } as Response);
+
+      await fetchVendors({ q: 'tile' });
+
+      const call = String(mockFetch.mock.calls[0]![0]);
+      expect(call).not.toContain('tradeId');
+    });
+
+    it('sends the last_on_site sort (#2213)', async () => {
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          vendors: [],
+          pagination: { page: 1, pageSize: 25, totalItems: 0, totalPages: 0 },
+        }),
+      } as Response);
+
+      await fetchVendors({ sortBy: 'last_on_site', sortOrder: 'desc' });
+
+      expect(mockFetch).toHaveBeenCalledWith(
+        expect.stringContaining('sortBy=last_on_site'),
         expect.any(Object),
       );
     });
@@ -225,7 +281,7 @@ describe('vendorsApi', () => {
       expect(mockFetch).toHaveBeenCalledWith('/api/vendors/vendor-1', expect.any(Object));
     });
 
-    it('returns VendorDetail with invoiceCount and outstandingBalance', async () => {
+    it('returns VendorDetail with invoiceCount and money figures', async () => {
       mockFetch.mockResolvedValueOnce({
         ok: true,
         json: async () => ({ vendor: sampleVendorDetail }),
@@ -236,7 +292,8 @@ describe('vendorsApi', () => {
       expect(result.id).toBe('vendor-1');
       expect(result.name).toBe('Smith Plumbing');
       expect(result.invoiceCount).toBe(3);
-      expect(result.outstandingBalance).toBe(800);
+      expect(result.stillToPay).toBe(800);
+      expect(result.lastOnSite).toBe('2026-03-05');
     });
 
     it('unwraps the vendor from the response envelope', async () => {
@@ -547,6 +604,81 @@ describe('vendorsApi', () => {
       } as Response);
 
       await expect(deleteVendor('vendor-1')).rejects.toThrow();
+    });
+  });
+
+  describe('fetchVendors request options', () => {
+    it('forwards the abort signal to fetch', async () => {
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ vendors: [] }),
+      } as Response);
+      const controller = new AbortController();
+
+      await fetchVendors({ q: 'acme' }, { signal: controller.signal });
+
+      expect(mockFetch).toHaveBeenCalledWith(
+        '/api/vendors?q=acme',
+        expect.objectContaining({ signal: controller.signal }),
+      );
+    });
+  });
+
+  describe('searchCompanies', () => {
+    const response = {
+      vendors: [{ id: 'v-1', name: 'Acme Roofing' }],
+      pagination: { page: 1, pageSize: 50, totalItems: 1, totalPages: 1 },
+    };
+
+    it("sends no q and pageSize=50 for ''", async () => {
+      mockFetch.mockResolvedValueOnce({ ok: true, json: async () => response } as Response);
+
+      const result = await searchCompanies('');
+
+      expect(mockFetch).toHaveBeenCalledTimes(1);
+      const url = mockFetch.mock.calls[0]![0] as string;
+      expect(url).toBe('/api/vendors?pageSize=50');
+      expect(url).not.toContain('q=');
+      expect(result).toEqual(response.vendors);
+    });
+
+    it('trims the query before sending it', async () => {
+      mockFetch.mockResolvedValueOnce({ ok: true, json: async () => response } as Response);
+
+      await searchCompanies(' x ');
+
+      expect(mockFetch.mock.calls[0]![0]).toBe('/api/vendors?pageSize=50&q=x');
+    });
+
+    it('treats a whitespace-only query as empty', async () => {
+      mockFetch.mockResolvedValueOnce({ ok: true, json: async () => response } as Response);
+
+      await searchCompanies('   ');
+
+      expect(mockFetch.mock.calls[0]![0]).toBe('/api/vendors?pageSize=50');
+    });
+
+    it('forwards the abort signal to fetch', async () => {
+      mockFetch.mockResolvedValueOnce({ ok: true, json: async () => response } as Response);
+      const controller = new AbortController();
+
+      await searchCompanies('acme', controller.signal);
+
+      expect(mockFetch.mock.calls[0]![1]).toEqual(
+        expect.objectContaining({ signal: controller.signal }),
+      );
+    });
+
+    it('sends no signal when none is given', async () => {
+      mockFetch.mockResolvedValueOnce({ ok: true, json: async () => response } as Response);
+
+      await searchCompanies('acme');
+
+      expect(mockFetch.mock.calls[0]![1]!.signal).toBeUndefined();
+    });
+
+    it('exposes the page size as 50', () => {
+      expect(COMPANY_PICKER_PAGE_SIZE).toBe(50);
     });
   });
 });

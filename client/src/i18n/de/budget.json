@@ -1,212 +1,121 @@
 {
   "overview": {
-    "title": "Budget",
-    "loading": "Budget-Übersicht wird geladen...",
+    "loading": "Finanzen werden geladen...",
     "error": "Fehler",
-    "errorMessage": "Budget-Übersicht konnte nicht geladen werden. Bitte versuchen Sie es später erneut.",
-    "retry": "Erneut versuchen",
-    "emptyStateTitle": "Noch keine Budgetdaten",
-    "emptyStateDescription": "Beginnen Sie mit dem Hinzufügen von Budgekategorien, Arbeitspaketen mit geplanten Kosten und Finanzierungsquellen. Ihre Projektbudget-Übersicht wird hier angezeigt, sobald Daten eingegeben werden.",
-    "actions": {
-      "addButton": "Hinzufügen",
-      "addInvoice": "Rechnung Hinzufügen",
-      "addVendor": "Auftragnehmer Hinzufügen"
+    "errorMessage": "Finanzen konnten nicht geladen werden. Bitte versuche es erneut.",
+    "bankOverview": "Kostenaufstellung für die Bank",
+    "headline": {
+      "label": "Noch verfügbar",
+      "wholeProject": "Gesamter Bau",
+      "noFigure": "Noch keine Angabe",
+      "needsSetup": "Füge eine Finanzierungsquelle und Kosten hinzu, um dies zu sehen.",
+      "range": "Spanne {{from}} bis {{to}}",
+      "howCalculated": "Wie wird das berechnet?",
+      "formula": "Finanzierung gesamt plus erwartete Förderung minus erwartete Kosten.",
+      "grantsCounted": "Nur genehmigte und erhaltene Förderprogramme zählen zu „Noch verfügbar“.",
+      "cappedLead": "Diese Förderprogramme zählen nur bis zu ihrer Obergrenze:"
     },
-    "expectedPayback": "Erwartete Rückzahlung",
-    "costBreakdown": {
-      "tableCaption": "Kostenaufschlüsselung nach Bereich und Element",
-      "loading": "Kostenaufschlüsselung wird geladen…",
-      "title": "Kostenaufschlüsselung",
-      "emptyState": "Keine Budgetdaten zum Anzeigen",
-      "workItems": "Arbeitspakete",
-      "householdItems": "Haushaltsartikel",
-      "sum": "Summe",
-      "availableFunds": "Verfügbare Mittel",
-      "availableFundsFilter": {
-        "activeFilterCaption": "({{selected}} von {{total}} ausgewählt)"
+    "facts": {
+      "fundingTotal": "Finanzierung gesamt",
+      "expectedCost": "Erwartete Kosten",
+      "expectedGrants": "Erwartete Förderung",
+      "paid": "Bezahlt",
+      "stillToPay": "Noch zu zahlen"
+    },
+    "funding": {
+      "heading": "Finanzierungsquellen",
+      "manage": "Finanzierungsquellen bearbeiten oder hinzufügen",
+      "allocatedLabel": "Zugeordnet",
+      "amountOf": "{{allocated}} von {{amount}}",
+      "overAllocated": "Überzogen um {{amount}}",
+      "empty": "Noch keine Finanzierungsquellen hinzugefügt",
+      "emptyAction": "Füge deine erste Finanzierungsquelle hinzu"
+    },
+    "breakdown": {
+      "heading": "Aufschlüsselung",
+      "viewLabel": "Aufschlüsseln nach",
+      "view": {
+        "area": "Bereich",
+        "type": "Typ",
+        "category": "Kostenkategorie",
+        "source": "Finanzierungsquelle"
       },
-      "remainingBudget": "Verbleibendes Budget",
-      "quoted": "Angebot",
-      "tableHeaders": {
-        "name": "Name",
-        "cost": "Kosten",
-        "payback": "Rückzahlung",
-        "net": "Netto"
-      },
-      "subsidyAdjustments": "Förderprogramme",
-      "oversubscribed": "Dieses Förderprogramm ist überzeichnet, der Maximalbetrag beträgt {{amount}}",
-      "area": {
-        "expandArea": "{{name}} ausklappen",
-        "collapseArea": "{{name}} einklappen",
-        "unassigned": "Kein Bereich",
-        "expandWorkItemsLabel": "Arbeitspakete nach Bereich aufklappen",
-        "expandHouseholdItemsLabel": "Haushaltsartikel nach Bereich aufklappen"
-      },
-      "sourceFilter": {
-        "unassigned": "Nicht zugewiesen",
-        "allSourcesAnnouncement": "Es werden alle Budgetpositionen angezeigt",
-        "statusAnnouncement": "{{selected}} von {{total}} Budgetquellen ausgewählt",
-        "empty": "Keine Budgetpositionen entsprechen dem ausgewählten Quellenfilter.",
-        "clear": "Filter Löschen"
-      },
-      "costBasis": {
-        "label": "Kostenbasis",
+      "paymentLabel": "Zahlung",
+      "payment": {
         "all": "Alle",
         "paid": "Bezahlt",
-        "outstanding": "Ausstehend"
+        "outstanding": "Noch nicht bezahlt"
       },
-      "refetchError": "Aufschlüsselung konnte nicht aktualisiert werden. Bitte erneut versuchen.",
+      "estimateLabel": "Schätzungen anzeigen bei",
+      "estimate": {
+        "low": "Niedrig",
+        "expected": "Erwartet",
+        "high": "Hoch"
+      },
+      "showLabel": "Anzeigen",
+      "sourceButton": "Finanzierungsquelle",
+      "sourceCount": "{{selected}} von {{total}}",
+      "sourceTitle": "Finanzierungsquelle",
+      "selectAll": "Alle auswählen",
+      "done": "Fertig",
+      "unassigned": "Nicht zugewiesen",
+      "keepOne": "Mindestens eine Finanzierungsquelle bleibt ausgewählt",
+      "announceSome": "{{selected}} von {{total}} Finanzierungsquellen werden angezeigt. Erwartete Kosten {{amount}}.",
+      "announceAll": "Alle Finanzierungsquellen werden angezeigt. Erwartete Kosten {{amount}}.",
+      "colName": "Name",
+      "colExpectedCost": "Erwartete Kosten",
+      "colGrants": "Förderung",
+      "colAfterGrants": "Nach Förderung",
+      "colPaid": "Bezahlt",
+      "colStillToPay": "Noch zu zahlen",
+      "colNotYetPaid": "Noch nicht bezahlt",
+      "total": "Gesamt",
+      "totalAdjusted": "Gesamt für die aktuellen Einstellungen",
+      "noArea": "Kein Bereich",
+      "noCategory": "Keine Kategorie",
+      "tasks": "Aufgaben",
+      "purchases": "Anschaffungen",
+      "notYetSplit": "Nicht aufgeschlüsselt",
+      "withoutTask": "Ohne Aufgabe",
+      "expand": "{{name}} anzeigen",
+      "collapse": "{{name}} ausblenden",
+      "back": "Zurück zu {{name}}",
+      "backToAll": "die Aufschlüsselung",
+      "drilledIn": "{{name}} wird angezeigt",
+      "caption": "Aufschlüsselung des Baus nach {{view}}",
+      "emptyNoLines": "Kosten erscheinen hier, sobald Aufgaben oder Anschaffungen Kostenpositionen haben.",
+      "empty": "Nichts passt zu diesen Einstellungen.",
+      "resetSettings": "Aufschlüsselungseinstellungen zurücksetzen",
+      "refetchError": "Die Aufschlüsselung konnte nicht aktualisiert werden. Bitte versuche es erneut.",
       "dismissError": "Schließen",
-      "sourceRow": {
-        "selectedAriaLabel": "{{name}}, ausgewählt – zum Abwählen klicken",
-        "deselectedAriaLabel": "{{name}}, abgewählt – zum Auswählen klicken"
-      },
-      "sourceImpact": {
-        "allocated": "Zugeordnet",
-        "remaining": "Verbleibend"
-      },
-      "sourceBadge": {
-        "ariaLabel": "Budgetquelle: {{name}}",
-        "unassigned": "Nicht zugewiesen"
-      },
-      "perspectiveAriaLabel": "Kostenperspektive",
-      "perspective": {
-        "min": "Min",
-        "avg": "Ø",
-        "max": "Max"
-      },
-      "expandSubsidyAdjustments": "Förderprogramm-Anpassungen aufklappen",
-      "expandAvailableFunds": "Verfügbare Mittelquellen aufklappen"
+      "printSummary": {
+        "pair": "{{label}}: {{value}}",
+        "view": "Ansicht",
+        "payment": "Zahlung",
+        "estimates": "Schätzungen",
+        "columns": "Spalten",
+        "sources": "Finanzierungsquellen"
+      }
     }
   },
   "sources": {
-    "title": "Budget",
-    "sectionTitle": "Quellen",
-    "addSource": "Quelle Hinzufügen",
-    "loading": "Budgetquellen werden geladen...",
-    "error": "Fehler",
-    "errorMessage": "Budgetquellen konnten nicht geladen werden. Bitte versuchen Sie es später erneut.",
-    "retry": "Erneut versuchen",
-    "newBudgetSource": "Neue Budgetquelle",
-    "newBudgetSourceDescription": "Budgetquellen stellen Finanzierung für Ihr Projekt dar (z. B. Bankkredite, Kreditlinien, Ersparnisse).",
-    "form": {
-      "name": "Name",
-      "type": "Typ",
-      "status": "Status",
-      "totalAmount": "Gesamtbetrag (€)",
-      "interestRate": "Zinssatz (%)",
-      "terms": "Bedingungen",
-      "reference": "Referenz",
-      "contactAddress": "Kontaktadresse",
-      "notes": "Notizen",
-      "required": "*",
-      "placeholders": {
-        "name": "z. B. Hauptbankkredite",
-        "interestRate": "z. B. 3,50",
-        "terms": "z. B. 30-jähriger fester Satz, monatliche Zahlungen",
-        "reference": "z. B. Darlehen Nr. 12345",
-        "contactAddress": "z. B. Musterstraße 1, 12345 Musterstadt",
-        "notes": "Optionale Notizen"
-      }
-    },
-    "validation": {
-      "nameRequired": "Quellenname ist erforderlich",
-      "amountRequired": "Gesamtbetrag muss eine nicht-negative Zahl sein",
-      "interestRateInvalid": "Zinssatz muss eine nicht-negative Zahl sein"
-    },
-    "buttons": {
-      "create": "Quelle Erstellen",
-      "creating": "Wird erstellt...",
-      "save": "Speichern",
-      "saving": "Wird gespeichert...",
-      "cancel": "Abbrechen",
-      "edit": "Bearbeiten",
-      "delete": "Löschen",
-      "deleting": "Wird gelöscht...",
-      "deleteConfirm": "Quelle Löschen"
-    },
-    "sourcesList": {
-      "title": "Quellen",
-      "empty": "Noch keine Budgetquellen. Fügen Sie Ihre erste Finanzierungsquelle hinzu, um die Projektfinanzierung zu verfolgen.",
-      "system": "System"
-    },
-    "deleteModal": {
-      "title": "Budgetquelle Löschen",
-      "confirm": "Sind Sie sicher, dass Sie die Budgetquelle „{{name}}“ löschen möchten?",
-      "warning": "Diese Aktion kann nicht rückgängig gemacht werden. Die Quelle wird dauerhaft entfernt.",
-      "conflictError": "Diese Budgetquelle kann nicht gelöscht werden, da sie derzeit von einem oder mehreren Budgeteinträgen referenziert wird."
-    },
-    "messages": {
-      "created": "Budgetquelle „{{name}}“ erfolgreich erstellt",
-      "updated": "Budgetquelle „{{name}}“ erfolgreich aktualisiert",
-      "deleted": "Budgetquelle „{{name}}“ erfolgreich gelöscht",
-      "createError": "Budgetquelle konnte nicht erstellt werden. Bitte versuchen Sie es später erneut.",
-      "updateError": "Budgetquelle konnte nicht aktualisiert werden. Bitte versuchen Sie es später erneut.",
-      "deleteError": "Budgetquelle konnte nicht gelöscht werden. Bitte versuchen Sie es später erneut."
-    },
-    "sourceTypes": {
-      "bank_loan": "Bankdarlehen",
-      "credit_line": "Kreditlinie",
-      "savings": "Ersparnisse",
-      "other": "Sonstiges",
-      "discretionary": "Diskretionär"
-    },
-    "sourceStatus": {
-      "active": "Aktiv",
-      "exhausted": "Erschöpft",
-      "closed": "Geschlossen"
-    },
-    "barChart": {
-      "claimed": "Eingereicht",
-      "paidUnclaimed": "Bezahlt (nicht eingereicht)",
-      "projected": "Projiziert",
-      "projectedRange": "Projiziert",
-      "projectedUncertainty": "Prognoseunsicherheit",
-      "overflow": "Überlauf",
-      "ofTotal": "der Summe",
-      "remaining": "Verbleibend",
-      "rate": "Rate",
-      "headroom": "Spielraum",
-      "totalBadge": "Gesamt: {{amount}}",
-      "totalBadgeAriaLabel": "Gesamtbetrag: {{amount}}",
-      "summaryProjectedLabel": "Projiziert",
-      "summaryPaidLabel": "Bezahlt",
-      "summaryClaimedLabel": "Eingereicht",
-      "srOnly": "Eingereicht {{claimed}}, Bezahlt {{paid}}, Projiziert {{projectedMin}} bis {{projectedMax}}, von Gesamt {{total}}"
-    },
     "lines": {
-      "expand": "Positionen einblenden",
-      "collapse": "Positionen ausblenden",
-      "loadingLabel": "Budgetpositionen werden geladen…",
-      "empty": "Keine Budgetpositionen zugeordnet",
-      "emptyDescription": "Budgetpositionen aus Arbeitspaketen und Haushaltsartikeln erscheinen hier, wenn sie dieser Quelle zugeordnet sind.",
-      "workItemSection": "Arbeitspaket-Positionen",
-      "householdItemSection": "Haushaltsartikel-Positionen",
+      "loadingLabel": "Kostenpositionen werden geladen…",
+      "empty": "Keine Kostenposition nutzt diese Finanzierungsquelle",
+      "emptyDescription": "Kostenpositionen von Aufgaben und Anschaffungen erscheinen hier, wenn diese Finanzierungsquelle sie bezahlt.",
       "unassignedArea": "Kein Bereich",
-      "fetchError": "Budgetpositionen konnten nicht geladen werden.",
-      "retry": "Erneut versuchen",
       "areaLineCount_one": "{{count}} Position",
       "areaLineCount_other": "{{count}} Positionen",
-      "expandAriaLabel": "Budgetpositionen für {{name}} einblenden",
-      "collapseAriaLabel": "Budgetpositionen für {{name}} ausblenden",
-      "panelAriaLabel": "Budgetpositionen für {{name}}",
+      "panelAriaLabel": "Kostenpositionen, für die {{name}} aufkommt",
       "confidence": {
         "own_estimate": "Eigene Schätzung",
         "professional_estimate": "Fachschätzung",
         "quote": "Angebot",
         "invoice": "Rechnung"
       },
-      "invoiceLinked": "Verrechnet",
       "invoiceStatus": {
-        "none": "Nicht abgerechnet",
-        "pending": "Ausstehend",
-        "paid": "Bezahlt",
-        "claimed": "Eingereicht",
-        "quotation": "Angebot"
-      },
-      "categoryVendorSeparator": " · ",
-      "typeColumnHeader": "Typ",
-      "statusColumnHeader": "Status"
+        "none": "Nicht abgerechnet"
+      }
     },
     "budgetLines": {
       "move": {
@@ -216,446 +125,50 @@
         "navigateToItem": "{{name}} öffnen",
         "selectedCount_one": "{{count}} Position ausgewählt",
         "selectedCount_other": "{{count}} Positionen ausgewählt",
-        "openModalButton": "In andere Quelle verschieben…",
-        "modalTitle": "Positionen in andere Quelle verschieben",
+        "modalTitle": "Kostenpositionen auf eine andere Finanzierungsquelle verschieben",
         "movingCount_one": "{{count}} Position von {{sourceName}} wird verschoben",
         "movingCount_other": "{{count}} Positionen von {{sourceName}} werden verschoben",
-        "targetLabel": "Zielquelle",
-        "pickerPlaceholder": "Quellen suchen…",
-        "pickerEmpty": "Keine weiteren Quellen gefunden",
+        "targetLabel": "Ziel der Positionen",
+        "pickerPlaceholder": "Finanzierungsquelle nach Namen suchen…",
+        "pickerEmpty": "Keine andere Finanzierungsquelle gefunden",
         "claimedWarningHeading_one": "{{count}} Position hat eine eingereichte Rechnung",
         "claimedWarningHeading_other": "{{count}} Positionen haben eine eingereichte Rechnung",
-        "claimedWarningBody": "Die Neuzuordnung dieser Positionen hat keinen Einfluss auf den Rechnungsantrag. Bitte prüfen Sie die Auswirkungen mit Ihrem Steuerberater, bevor Sie fortfahren.",
+        "claimedWarningBody": "Das Verschieben dieser Positionen ändert nicht, was bereits bei der Bank eingereicht wurde. Kläre das mit deinem Steuerberater, bevor du fortfährst.",
         "understoodLabel": "Ich verstehe, dass hierdurch Positionen mit einer eingereichten Rechnung neu zugeordnet werden",
         "confirmButton": "Positionen verschieben",
-        "confirmDisabledHint": "Aktivieren Sie das Kontrollkästchen „Ich verstehe“, um die Bestätigung zu ermöglichen",
-        "confirmDisabledNoTarget": "Wählen Sie eine Zielquelle aus, um die Bestätigung zu ermöglichen",
-        "successToast_one": "{{count}} Position wurde nach {{targetName}} verschoben",
-        "successToast_other": "{{count}} Positionen wurden nach {{targetName}} verschoben",
-        "genericError": "Positionen konnten nicht verschoben werden. Bitte versuchen Sie es erneut."
+        "confirmDisabledHint": "Aktiviere das Kontrollkästchen „Ich verstehe“, um die Bestätigung zu ermöglichen",
+        "confirmDisabledNoTarget": "Wähle zuerst die neue Finanzierungsquelle aus",
+        "genericError": "Positionen konnten nicht verschoben werden. Bitte versuche es erneut."
       }
-    },
-    "docs": {
-      "expand": "Dokumente einblenden",
-      "collapse": "Dokumente ausblenden",
-      "expandAriaLabel": "Dokumente für {{name}} einblenden",
-      "collapseAriaLabel": "Dokumente für {{name}} ausblenden",
-      "panelAriaLabel": "Dokumente für {{name}}"
-    },
-    "summary": {
-      "remainingLabel": "Verbleibend"
-    },
-    "generateReport": "Bericht erstellen",
-    "generateReportMenuAriaLabel": "Bericht für {{name}} erstellen"
-  },
-  "vendors": {
-    "title": "Auftragnehmer",
-    "sectionTitle": "Auftragnehmer",
-    "addVendor": "Auftragnehmer Hinzufügen",
-    "addFirstVendor": "Ersten Auftragnehmer Hinzufügen",
-    "loading": "Auftragnehmer werden geladen...",
-    "error": "Fehler",
-    "errorMessage": "Auftragnehmer konnten nicht geladen werden. Bitte versuchen Sie es später erneut.",
-    "retry": "Erneut versuchen",
-    "noVendorsTitle": "Noch keine Auftragnehmer",
-    "noVendorsDescription": "Fügen Sie Ihren ersten Auftragnehmer oder Unternehmer hinzu, um zu verfolgen, wer an Ihrem Projekt arbeitet.",
-    "searchPlaceholder": "Auftragnehmer nach Name oder Fachrichtung suchen...",
-    "sortBy": "Sortieren nach:",
-    "sortAsc": "↑ Aufsteigend",
-    "sortDesc": "↓ Absteigend",
-    "dateAdded": "Hinzugefügt am",
-    "lastUpdated": "Zuletzt aktualisiert",
-    "noSearchResults": "Keine Auftragnehmer stimmen Ihrer Suche überein",
-    "tryDifferentSearch": "Versuchen Sie unterschiedliche Suchbegriffe oder löschen Sie die Suche, um alle Auftragnehmer zu sehen.",
-    "clearSearch": "Suche Löschen",
-    "pagination": "Anzeige {{from}} bis {{to}} von {{total}} Auftragnehmern",
-    "previous": "Zurück",
-    "next": "Weiter",
-    "form": {
-      "name": "Name",
-      "specialty": "Fachrichtung",
-      "phone": "Telefon",
-      "email": "E-Mail",
-      "address": "Adresse",
-      "notes": "Notizen",
-      "trade": "Gewerk",
-      "required": "*",
-      "placeholders": {
-        "name": "z. B. Müller Klempner GmbH",
-        "specialty": "z. B. Sanitär, Elektrik, Dachdeckerei",
-        "phone": "z. B. +49 555-123-4567",
-        "email": "z. B. kontakt@mueller-klemner.de",
-        "address": "z. B. Hauptstr. 123, 12345 Musterstadt",
-        "notes": "Zusätzliche Notizen zu diesem Auftragnehmer...",
-        "trade": "Gewerk auswählen..."
-      }
-    },
-    "validation": {
-      "nameRequired": "Name des Auftragnehmers ist erforderlich.",
-      "nameTooLong": "Name des Auftragnehmers darf maximal 200 Zeichen lang sein."
-    },
-    "buttons": {
-      "create": "Auftragnehmer Hinzufügen",
-      "creating": "Wird hinzugefügt...",
-      "save": "Änderungen Speichern",
-      "saving": "Wird gespeichert...",
-      "cancel": "Abbrechen",
-      "edit": "Bearbeiten",
-      "delete": "Löschen",
-      "deleting": "Wird gelöscht...",
-      "view": "Anzeigen",
-      "viewDetails": "Details Anzeigen",
-      "retry": "Erneut versuchen"
-    },
-    "tableHeaders": {
-      "name": "Name",
-      "trade": "Gewerk",
-      "contactInfo": "Kontakt",
-      "address": "Adresse",
-      "notes": "Notizen",
-      "createdAt": "Hinzugefügt am",
-      "updatedAt": "Zuletzt aktualisiert"
-    },
-    "searchAriaLabel": "Auftragnehmer durchsuchen",
-    "modal": {
-      "title": "Auftragnehmer Hinzufügen",
-      "description": "Fügen Sie einen Auftragnehmer oder Unternehmer hinzu, der an Ihrem Bauprojekt beteiligt ist.",
-      "deleteTitle": "Auftragnehmer Löschen",
-      "deleteConfirm": "Sind Sie sicher, dass Sie „{{name}}“ löschen möchten?",
-      "deleteWarning": "Diese Aktion kann nicht rückgängig gemacht werden.",
-      "deleteError": "Dieser Auftragnehmer kann nicht gelöscht werden, da er zugehörige Rechnungen oder Arbeitspakete hat. Entfernen Sie zuerst diese Verweise."
-    },
-    "messages": {
-      "createError": "Auftragnehmer konnte nicht erstellt werden. Bitte versuchen Sie es später erneut.",
-      "updateError": "Auftragnehmer konnte nicht aktualisiert werden. Bitte versuchen Sie es später erneut.",
-      "deleteError": "Auftragnehmer konnte nicht gelöscht werden. Bitte versuchen Sie es später erneut."
     }
-  },
-  "vendorDetail": {
-    "loading": "Auftragnehmer wird geladen...",
-    "error": "Fehler",
-    "backToVendors": "Zurück zu Auftragnehmern",
-    "retry": "Erneut versuchen",
-    "vendorNotFound": "Auftragnehmer nicht gefunden. Er wurde möglicherweise gelöscht.",
-    "vendorInformation": "Auftragnehmerinformationen",
-    "totalInvoices": "Gesamtrechnungen",
-    "outstandingBalance": "Ausstehender Saldo",
-    "invoices": "Rechnungen",
-    "addInvoice": "Rechnung Hinzufügen",
-    "invoicesLoading": "Rechnungen werden geladen...",
-    "noInvoicesYet": "Noch keine Rechnungen.",
-    "noInvoicesHint": "Klicken Sie auf „Rechnung Hinzufügen“, um die erste Rechnung für diesen Auftragnehmer zu erfassen.",
-    "outstanding": "Ausstehend:",
-    "createdBy": "Erstellt von",
-    "detailFields": {
-      "name": "Name",
-      "specialty": "Fachrichtung",
-      "phone": "Telefon",
-      "email": "E-Mail",
-      "address": "Adresse",
-      "notes": "Notizen",
-      "trade": "Gewerk",
-      "createdBy": "Erstellt von"
-    },
-    "form": {
-      "name": "Name",
-      "specialty": "Fachrichtung",
-      "phone": "Telefon",
-      "email": "E-Mail",
-      "address": "Adresse",
-      "notes": "Notizen",
-      "trade": "Gewerk",
-      "required": "*",
-      "tradePlaceholder": "Gewerk auswählen...",
-      "placeholders": {
-        "specialty": "z. B. Sanitär, Elektrik, Dachdeckerei",
-        "phone": "z. B. +49 555-123-4567",
-        "email": "z. B. kontakt@auftragnehmer.de",
-        "address": "z. B. Hauptstr. 123, 12345 Musterstadt"
-      }
-    },
-    "buttons": {
-      "edit": "Bearbeiten",
-      "delete": "Löschen",
-      "save": "Änderungen Speichern",
-      "saving": "Wird gespeichert...",
-      "cancel": "Abbrechen",
-      "retry": "Erneut versuchen",
-      "editRow": "Bearbeiten",
-      "deleteRow": "Löschen"
-    },
-    "deleteModal": {
-      "title": "Auftragnehmer Löschen",
-      "confirm": "Sind Sie sicher, dass Sie „{{name}}“ löschen möchten?",
-      "warning": "Diese Aktion kann nicht rückgängig gemacht werden.",
-      "delete": "Auftragnehmer Löschen",
-      "deleting": "Wird gelöscht..."
-    },
-    "invoiceForm": {
-      "title": "Rechnung Hinzufügen",
-      "invoiceNumber": "Rechnung #",
-      "invoiceNumberPlaceholder": "z. B. RE-001",
-      "amount": "Betrag",
-      "invoiceDate": "Rechnungsdatum",
-      "dueDate": "Fälligkeitsdatum",
-      "status": "Status",
-      "statusQuotation": "Angebot",
-      "statusPending": "Ausstehend",
-      "statusPaid": "Bezahlt",
-      "statusClaimed": "Eingereicht",
-      "notes": "Notizen",
-      "add": "Rechnung Hinzufügen",
-      "adding": "Wird hinzugefügt..."
-    },
-    "deleteInvoiceModal": {
-      "title": "Rechnung Löschen",
-      "confirm": "Sind Sie sicher, dass Sie die Rechnung {{number}} über {{amount}} löschen möchten?",
-      "noNumber": "diese Rechnung",
-      "warning": "Diese Aktion kann nicht rückgängig gemacht werden.",
-      "delete": "Rechnung Löschen",
-      "deleting": "Wird gelöscht..."
-    },
-    "invoiceStatusLabels": {
-      "pending": "Ausstehend",
-      "paid": "Bezahlt",
-      "claimed": "Eingereicht",
-      "quotation": "Angebot"
-    },
-    "quotedLabel": "Angebot",
-    "quotedAmount": "Angebotsbetrag",
-    "invoicedAmount": "Rechnungsbetrag",
-    "invoiceTable": {
-      "invoiceNumber": "Rechnung #",
-      "amount": "Betrag",
-      "date": "Datum",
-      "dueDate": "Fälligkeitsdatum",
-      "status": "Status",
-      "actions": "Aktionen"
-    },
-    "invoiceCard": {
-      "noInvoiceNumber": "Keine Rechnungsnummer"
-    },
-    "modal": {
-      "addInvoiceTitle": "Rechnung Hinzufügen",
-      "editInvoiceTitle": "Rechnung Bearbeiten",
-      "deleteInvoiceTitle": "Rechnung Löschen",
-      "deleteInvoiceConfirm": "Sind Sie sicher, dass Sie die Rechnung {{number}} löschen möchten?",
-      "deleteInvoiceWarning": "Diese Aktion kann nicht rückgängig gemacht werden."
-    },
-    "messages": {
-      "updateError": "Auftragnehmer konnte nicht aktualisiert werden. Bitte versuchen Sie es später erneut.",
-      "deleteError": "Auftragnehmer konnte nicht gelöscht werden. Bitte versuchen Sie es später erneut.",
-      "invoiceCreateError": "Rechnung konnte nicht erstellt werden. Bitte versuchen Sie es später erneut.",
-      "invoiceUpdateError": "Rechnung konnte nicht aktualisiert werden. Bitte versuchen Sie es später erneut.",
-      "invoiceDeleteError": "Rechnung konnte nicht gelöscht werden. Bitte versuchen Sie es später erneut."
-    },
-    "confirmDelete": "Löschen bestätigen",
-    "cancelDelete": "Löschen abbrechen",
-    "unlinkFromInvoice": "Von Rechnung trennen"
   },
   "invoiceDetail": {
     "loading": "Rechnung wird geladen...",
     "error": "Fehler",
-    "backToInvoices": "Zurück zu Rechnungen",
-    "retry": "Erneut versuchen",
     "invoiceNotFound": "Rechnung nicht gefunden. Sie wurde möglicherweise gelöscht.",
-    "invoiceDetails": "Rechnungsdetails",
-    "createdBy": "Erstellt von",
-    "detailFields": {
-      "invoiceNumber": "Rechnung #",
-      "vendor": "Auftragnehmer",
-      "amount": "Betrag",
-      "date": "Datum",
-      "dueDate": "Fälligkeitsdatum",
-      "status": "Status",
-      "notes": "Notizen",
-      "createdBy": "Erstellt von"
-    },
-    "form": {
-      "invoiceNumber": "Rechnung #",
-      "vendor": "Auftragnehmer",
-      "amount": "Betrag",
-      "date": "Datum",
-      "dueDate": "Fälligkeitsdatum",
-      "invoiceDate": "Rechnungsdatum",
-      "status": "Status",
-      "notes": "Notizen",
-      "required": "*",
-      "placeholders": {
-        "invoiceNumber": "z. B. RE-001",
-        "vendor": "Auftragnehmer suchen…"
-      },
-      "noVendorsFound": "Keine Auftragnehmer gefunden"
-    },
-    "validation": {
-      "amountRequired": "Betrag muss eine positive Zahl sein.",
-      "dateRequired": "Rechnungsdatum ist erforderlich.",
-      "vendorRequired": "Bitte wählen Sie einen Auftragnehmer aus"
-    },
     "buttons": {
-      "edit": "Bearbeiten",
-      "delete": "Löschen",
-      "save": "Änderungen Speichern",
-      "saving": "Wird gespeichert...",
-      "cancel": "Abbrechen",
-      "deleting": "Wird gelöscht...",
       "convertToFinal": "In Endrechnung umwandeln"
     },
-    "statusLabels": {
-      "pending": "Ausstehend",
-      "paid": "Bezahlt",
-      "claimed": "Eingereicht",
-      "quotation": "Angebot"
-    },
     "modal": {
-      "editTitle": "Rechnung Bearbeiten",
-      "deleteTitle": "Rechnung Löschen",
-      "deleteConfirm": "Sind Sie sicher, dass Sie die Rechnung {{number}} für {{amount}} löschen möchten?",
-      "deleteWarning": "Diese Aktion kann nicht rückgängig gemacht werden.",
-      "deleteConfirmShort": "Sind Sie sicher, dass Sie diese Rechnung löschen möchten?"
+      "editTitle": "Details bearbeiten"
     },
     "messages": {
-      "updateError": "Rechnung konnte nicht aktualisiert werden. Bitte versuchen Sie es später erneut.",
-      "deleteError": "Rechnung konnte nicht gelöscht werden. Bitte versuchen Sie es später erneut.",
-      "vendorNotFound": "Der ausgewählte Auftragnehmer konnte nicht gefunden werden",
-      "amountBelowItemized": "Der Betrag kann nicht niedriger als der aufgeschlüsselte Gesamtbetrag von {{itemizedTotal}} sein. Reduzieren Sie zuerst die aufgeschlüsselten Budgetpositionen.",
-      "amountBelowNetDeposits": "Der Betrag kann nicht niedriger als die Abschlagszahlungen abzüglich Rückerstattungen ({{netDeposits}}) sein. Fügen Sie einen Rückerstattungseintrag hinzu oder reduzieren Sie die Abschlagszahlungen."
-    },
-    "budgetLines": {
-      "createFormLegend": "Neue Budgetposition erstellen",
-      "autoLinkedSuccess": "Budgetposition erstellt und mit {{amount}} hinzugefügt",
-      "sectionTitle": "Budgetpositionen",
-      "addButton": "Budgetposition Hinzufügen",
-      "loading": "Budgetpositionen werden geladen…",
-      "empty": {
-        "message": "Keine Budgetpositionen verknüpft",
-        "description": "Verknüpfen Sie Budgetpositionen, um Teile dieser Rechnung bestimmten Arbeitspaketen oder Haushaltsartikeln zuzuordnen."
-      },
-      "countLabel_one": "{{count}} Budgetposition verknüpft",
-      "countLabel_other": "{{count}} Budgetpositionen verknüpft",
-      "columns": {
-        "description": "Beschreibung",
-        "category": "Kategorie",
-        "planned": "Geplant",
-        "itemized": "Aufgeschlüsselt",
-        "linkedItem": "Verknüpftes Element",
-        "actions": "Aktionen",
-        "remaining": "Verbleibend"
-      },
-      "menu": {
-        "edit": "Bearbeiten",
-        "remove": "Entfernen",
-        "ariaLabel": "Aktionen für Budgetposition {{description}}"
-      },
-      "modal": {
-        "editTitle": "Budgetposition Bearbeiten",
-        "removeTitle": "Budgetposition Entfernen",
-        "removeConfirm": "Diese Budgetposition wird von der Rechnung getrennt. Die Budgetposition selbst verbleibt im Arbeitspaket oder Haushaltsartikel.",
-        "removeConfirmButton": "Entfernen",
-        "removing": "Wird entfernt…"
-      },
-      "form": {
-        "itemizedAmount": "Aufgeschlüsselter Betrag",
-        "saving": "Wird gespeichert…",
-        "required": "*"
-      },
-      "editError": {
-        "amountInvalid": "Betrag muss eine nicht-negative Zahl sein.",
-        "exceedsTotal": "Der neue Betrag würde den Rechnungsgesamtbetrag überschreiten.",
-        "saveFailed": "Budgetposition konnte nicht aktualisiert werden. Bitte versuchen Sie es erneut."
-      },
-      "picker": {
-        "title": "Budgetposition Hinzufügen",
-        "step2Title": "Budgetposition für {{itemTitle}} auswählen",
-        "closeAriaLabel": "Budgetpositions-Auswahl schließen",
-        "workItemTab": "Arbeitspaket",
-        "householdItemTab": "Haushaltsartikel",
-        "separator": "oder",
-        "loadingLines": "Budgetpositionen werden geladen…",
-        "noUnlinkedLines": "Keine nicht verknüpften Budgetpositionen für dieses Element.",
-        "createLine": "Budgetposition Erstellen",
-        "unnamedBudgetLine": "Unbenannte Budgetposition",
-        "plannedLabel": "Geplant: {{amount}}",
-        "itemizedAmountAriaLabel": "Aufgeschlüsselter Betrag für {{description}}",
-        "budgetLineGeneric": "Budgetposition",
-        "remainingToAllocate": "Noch zuzuordnen:",
-        "addSelectedLines": "Ausgewählte Positionen Hinzufügen",
-        "backButton": "← Zurück",
-        "loadError": "Budgetpositionen konnten nicht geladen werden.",
-        "loadFormError": "Formulardaten konnten nicht geladen werden.",
-        "error": {
-          "plannedAmountInvalid": "Geplanter Betrag muss eine gültige nicht-negative Zahl sein.",
-          "quantityInvalid": "Menge muss eine gültige positive Zahl sein.",
-          "unitPriceInvalid": "Stückpreis muss eine gültige nicht-negative Zahl sein.",
-          "exceedsTotal": "Das Verknüpfen dieser Budgetposition würde den Rechnungsgesamtbetrag überschreiten.",
-          "alreadyLinked": "Diese Budgetposition ist bereits mit einer anderen Rechnung verknüpft.",
-          "linkFailed": "Budgetposition konnte nicht verknüpft werden. Bitte versuchen Sie es erneut.",
-          "createFailed": "Budgetposition konnte nicht erstellt werden."
-        },
-        "selectAriaLabel": "{{description}} auswählen"
-      },
-      "remainingAriaLabel": "Verbleibender Betrag: {{amount}}",
-      "loadError": "Budgetpositionen konnten nicht geladen werden. Bitte versuchen Sie es erneut.",
-      "dismissError": "Schließen",
-      "dismissErrorAriaLabel": "Fehler schließen",
-      "unassigned": "Nicht zugewiesen",
-      "unassignedAriaLabel": "Nicht zugewiesen – kein Arbeitspaket oder Haushaltsartikel verknüpft",
-      "assignButton": "Zuweisen…",
-      "assigningButton": "Wird zugewiesen…",
-      "assignAriaLabel": "{{description}} einem Arbeitspaket oder Haushaltsartikel zuweisen",
-      "assignedSuccess": "Budgetposition '{{lineDescription}}' wurde {{parentItemName}} zugewiesen",
-      "assignParentRequired": "Bitte wählen Sie ein Arbeitspaket oder einen Haushaltsartikel aus"
+      "deleteError": "Rechnung konnte nicht gelöscht werden. Bitte versuche es später erneut."
     },
     "deposits": {
-      "sectionTitle": "Abschlagszahlungen",
-      "countChip": "{{count}} Abschlagszahlungen",
-      "addButton": "Abschlagszahlung Hinzufügen",
-      "loading": "Abschlagszahlungen werden geladen...",
-      "empty": {
-        "message": "Noch keine Abschlagszahlungen",
-        "description": "Teilen Sie diese Rechnung in Teilzahlungen auf, indem Sie eine Abschlagszahlung hinzufügen."
-      },
       "finalPayment": "Schlusszahlung",
-      "columns": {
-        "dueDate": "Fälligkeitsdatum",
-        "amount": "Betrag",
-        "status": "Status",
-        "paidDate": "Bezahlt am",
-        "claimedDate": "Eingereicht am",
-        "description": "Beschreibung",
-        "actions": "Aktionen"
-      },
-      "mobile": {
-        "due": "Fällig",
-        "paid": "Bezahlt",
-        "claimed": "Eingereicht"
-      },
-      "menu": {
-        "markPaid": "Als bezahlt markieren…",
-        "markClaimed": "Als eingereicht markieren…",
-        "revertToPending": "Auf ausstehend zurücksetzen",
-        "revertToPaid": "Auf bezahlt zurücksetzen",
-        "edit": "Bearbeiten",
-        "delete": "Löschen",
-        "ariaLabel": "Aktionen für Abschlagszahlung {{description}}"
-      },
       "modal": {
-        "addTitle": "Abschlagszahlung Hinzufügen",
-        "editTitle": "Abschlagszahlung Bearbeiten",
-        "deleteTitle": "Abschlagszahlung Löschen",
-        "deleteConfirm": "Diese Abschlagszahlung löschen? Diese Aktion kann nicht rückgängig gemacht werden.",
-        "deleteWarningPaidClaimed": "Diese Abschlagszahlung wurde als bezahlt/eingereicht markiert. Beim Löschen wird ihr Beitrag aus den Budgetgesamtwerten entfernt.",
-        "markPaidTitle": "Als bezahlt markieren",
-        "markClaimedTitle": "Als eingereicht markieren"
+        "addTitle": "Abschlagszahlung hinzufügen",
+        "editTitle": "{{name}} bearbeiten",
+        "addRefundTitle": "Rückerstattung hinzufügen"
       },
       "form": {
         "amount": "Betrag",
         "dueDate": "Fälligkeitsdatum",
         "status": "Status",
         "paidDate": "Bezahlt am",
-        "claimedDate": "Eingereicht am",
+        "claimedDate": "Einreichungsdatum",
         "description": "Beschreibung",
-        "amountPlaceholder": "0.00",
         "descriptionPlaceholder": "Optionale Beschreibung",
         "charCounter": "{{count}} / 500",
         "saving": "Wird gespeichert...",
@@ -663,483 +176,254 @@
         "entryType": "Eintragsart",
         "entryTypeLabel": "Eintragsart",
         "refundAmountHint": "Rückerstattungsbeträge werden als positive Zahl eingegeben.",
-        "budgetSource": "Budgetquelle",
-        "budgetSourceNone": "Keine (anteilig)",
-        "budgetSourceHintSingle": "Standardmäßig auf {{name}} gesetzt – die einzige Budgetquelle dieser Rechnung.",
-        "budgetSourceHintLargest": "Standardmäßig auf {{name}} gesetzt, die Quelle mit dem größten zugeordneten Anteil dieser Rechnung.",
-        "budgetSourceHintNone": "Diese Rechnung hat keine Budgetpositionen – wählen Sie eine Quelle aus, oder lassen Sie das Feld leer, um diese Abschlagszahlung anteilig zu belassen."
+        "budgetSource": "Finanzierungsquelle",
+        "budgetSourceNone": "Keine (anteilig verteilt)",
+        "budgetSourceHintSingle": "Standardmäßig auf {{name}} gesetzt – die einzige Finanzierungsquelle dieser Rechnung.",
+        "budgetSourceHintLargest": "Standardmäßig auf {{name}} gesetzt – die größte Finanzierungsquelle dieser Rechnung.",
+        "budgetSourceHintNone": "Diese Rechnung hat noch keine Kostenpositionen. Wähle eine Finanzierungsquelle aus oder lass das Feld leer, um diese Abschlagszahlung anteilig zu verteilen.",
+        "exceedsInvoiceWarning": "Abschlagszahlungen werden den Rechnungsbetrag um {{amount}} übersteigen. Du kannst trotzdem speichern."
       },
       "entryTypeLabels": {
         "deposit": "Abschlagszahlung",
         "refund": "Rückerstattung"
       },
       "errors": {
-        "exceedsTotal": "Die Abschlagszahlungen abzüglich Rückerstattungen würden den Rechnungsgesamtbetrag übersteigen. Verfügbarer Spielraum: {{availableHeadroom}}",
-        "refundReductionExceedsTotal": "Das Verringern dieser Rückerstattung würde dazu führen, dass die Abschlagszahlungen abzüglich Rückerstattungen den Rechnungsgesamtbetrag übersteigen. Die Rückerstattung muss mindestens {{minimumRefundAmount}} betragen.",
-        "refundDeleteExceedsTotal": "Diese Rückerstattung kann nicht gelöscht werden: Die Abschlagszahlungen abzüglich Rückerstattungen würden dann den Rechnungsgesamtbetrag übersteigen. Die Rückerstattung muss mindestens {{minimumRefundAmount}} betragen, oder verringern Sie zuerst die Abschlagszahlungen.",
-        "refundExceedsTotal": "Rückerstattungsbetrag überschreitet den Rechnungsgesamtbetrag. Verfügbarer Spielraum: {{availableHeadroom}}",
+        "refundExceedsTotal": "Rückerstattungen würden das größere von Rechnungsbetrag und erfassten Abschlagszahlungen übersteigen. Du kannst höchstens noch {{availableHeadroom}} erstatten.",
         "invalidTransition": "Statuswechsel von {{from}} nach {{to}} nicht möglich",
         "invalidDate": "Ungültiges Datum für den ausgewählten Status",
-        "loadError": "Abschlagszahlungen konnten nicht geladen werden. Bitte versuchen Sie es erneut.",
-        "saveError": "Abschlagszahlung konnte nicht gespeichert werden. Bitte versuchen Sie es erneut.",
-        "deleteError": "Abschlagszahlung konnte nicht gelöscht werden. Bitte versuchen Sie es erneut.",
-        "revertError": "Status der Abschlagszahlung konnte nicht zurückgesetzt werden. Bitte versuchen Sie es erneut.",
-        "revertNetworkError": "Der Server ist nicht erreichbar, daher konnte der Status der Abschlagszahlung nicht zurückgesetzt werden. Bitte prüfen Sie Ihre Verbindung und versuchen Sie es erneut.",
-        "stateConfirmNetworkError": "Der Server ist nicht erreichbar, daher konnte der Status der Abschlagszahlung nicht aktualisiert werden. Bitte prüfen Sie Ihre Verbindung und versuchen Sie es erneut.",
+        "saveError": "Abschlagszahlung konnte nicht gespeichert werden. Bitte versuche es erneut.",
         "paidDateRequired": "„Bezahlt am“ ist erforderlich.",
-        "claimedDateRequired": "„Eingereicht am“ ist erforderlich.",
+        "claimedDateRequired": "Einreichungsdatum ist erforderlich.",
         "amountRequired": "Betrag muss eine positive Zahl sein.",
         "dueDateRequired": "Fälligkeitsdatum ist erforderlich."
       },
-      "stateConfirm": {
-        "paidDateLabel": "Bezahlt am",
-        "claimedDateLabel": "Eingereicht am"
-      }
+      "paymentGone": "Diese Abschlagszahlung existiert nicht mehr."
+    }
+  },
+  "invoiceForm": {
+    "title": {
+      "invoice": "Neue Rechnung",
+      "offer": "Neues Angebot"
     },
-    "convertModal": {
-      "title": "Angebot in Endrechnung umwandeln",
-      "intro": "Überprüfen Sie den Endbetrag, die aufgeschlüsselten Positionen und die Abschlagszahlungen. Nichts wird gespeichert, bis Sie bestätigen.",
-      "confirm": "In Rechnung umwandeln",
-      "confirming": "Wird umgewandelt...",
-      "cancel": "Abbrechen",
-      "saveError": "Das Angebot konnte nicht umgewandelt werden. Keine Änderungen wurden vorgenommen.",
-      "history": {
-        "converted": "Umgewandelt von Angebot über {{amount}} am {{date}}."
-      },
-      "errors": {
-        "depositsExceed": "Die erfassten Abschlagszahlungen überschreiten den Endbetrag. Fügen Sie einen Rückerstattungseintrag hinzu oder erhöhen Sie den Endbetrag.",
-        "itemizedExceeds": "Die Summe der aufgeschlüsselten Beträge überschreitet den Endbetrag. Passen Sie die aufgeschlüsselten Positionen an.",
-        "notQuotation": "Diese Rechnung ist kein Angebot mehr. Die Seite wurde aktualisiert."
-      },
-      "source": {
-        "heading": "Quelldokument",
-        "select": "Paperless-Dokument auswählen",
-        "change": "Dokument ändern",
-        "remove": "Entfernen",
-        "none": "Kein Dokument ausgewählt. Ein ausgewähltes Dokument wird als Rechnungsanlage verknüpft.",
-        "paperlessUnavailable": "Paperless-ngx ist nicht konfiguriert, daher kann kein Dokument verknüpft werden. Sie können immer noch manuell umwandeln.",
-        "aiAnalyze": "Aus Dokument vorausfüllen",
-        "aiAnalyzing": "Wird analysiert...",
-        "aiUnavailable": "KI-Vorausfüllung ist nicht verfügbar, da KI-Unterstützung nicht konfiguriert ist.",
-        "aiNeedsDocument": "Wählen Sie ein Dokument aus, um die KI-Vorausfüllung zu aktivieren.",
-        "aiSuccess": "Aus Dokument vorausgefüllt. Überprüfen Sie die Werte vor dem Bestätigen.",
-        "aiError": "Analyse fehlgeschlagen. Ihre Einträge sind noch vorhanden. Fahren Sie manuell fort oder versuchen Sie es erneut.",
-        "aiRetry": "Erneut versuchen",
-        "aiTotalMismatch": "Die Dokumentensumme ({{extracted}}) unterscheidet sich um mehr als 1% vom angebotenen Betrag ({{quoted}}).",
-        "aiNoLines": "Im Dokument wurden keine Positionen erkannt, daher wurde der Endbetrag nicht vorausgefüllt."
-      },
-      "details": {
-        "heading": "Rechnungsdetails",
-        "finalAmount": "Endbetrag",
-        "date": "Rechnungsdatum",
-        "invoiceNumber": "Rechnungsnummer",
-        "dueDate": "Fälligkeitsdatum",
-        "notes": "Notizen",
-        "historyHint": "Eine Notiz mit dem angebotenen Betrag wird automatisch hinzugefügt.",
-        "quotedAmount": "Angebot {{quoted}} → Endbetrag {{final}}",
-        "deltaIncrease": "Erhöhung: +{{amount}} (+{{percent}})",
-        "deltaDecrease": "Reduktion: −{{amount}} (−{{percent}})",
-        "deltaNone": "Keine Änderung",
-        "errors": {
-          "amountRequired": "Geben Sie einen Endbetrag ein.",
-          "amountPositive": "Der Endbetrag muss größer als 0 sein.",
-          "dateRequired": "Geben Sie ein Rechnungsdatum ein.",
-          "dueDateBeforeDate": "Das Fälligkeitsdatum muss auf oder nach dem Rechnungsdatum liegen."
-        }
-      },
-      "lines": {
-        "heading": "Aufgeschlüsselte Positionen",
-        "caption": "Vorgeschlagene aufgeschlüsselte Beträge für die Endrechnung",
-        "proposalHint": "Vorgeschlagene Beträge werden proportional zum Endbetrag skaliert.",
-        "columns": {
-          "line": "Position",
-          "quoted": "Angebot",
-          "proposed": "Vorgeschlagen",
-          "keep": "Beibehalten"
-        },
-        "keepExisting": "Bestehende Aufschlüsselung beibehalten",
-        "reset": "Auf Vorschlag zurücksetzen",
-        "proposedAria": "Vorgeschlagener Betrag für {{name}}",
-        "keepAria": "Betrag beibehalten für {{name}}",
-        "itemizedTotal": "Aufgeschlüsselte Summe",
-        "remainderDiscretionary": "Verbleibend für Diskretionär",
-        "overAllocated": "Die aufgeschlüsselte Summe überschreitet den Endbetrag um {{amount}}.",
-        "lineInvalid": "Geben Sie einen Betrag größer als 0 ein.",
-        "empty": "Keine aufgeschlüsselten Positionen. Nichts zum Anpassen.",
-        "workItem": "Arbeitspaket",
-        "householdItem": "Haushaltsartikel"
-      },
-      "deposits": {
-        "heading": "Abschlagszahlungen und Schlusszahlung",
-        "unchangedNote": "Abschlagszahlungen bleiben unverändert.",
-        "empty": "Keine Abschlagszahlungen erfasst.",
-        "refund": "Rückerstattung",
-        "finalAmount": "Endbetrag",
-        "depositsSubtotal": "Abschlagszahlungen",
-        "finalPayment": "Schlusszahlung",
-        "noRemaining": "Keine verbleibende Zahlung."
-      },
-      "overpaid": {
-        "message": "Der Endbetrag ist {{shortfall}} niedriger als die erfassten Abschlagszahlungen ({{deposits}}). Fügen Sie einen Rückerstattungseintrag hinzu oder erhöhen Sie den Endbetrag.",
-        "addRefund": "Rückerstattung hinzufügen",
-        "resolved": "Prüfung der Abschlagszahlungen bestanden.",
-        "refundDescription": "Rückerstattung für Angebotsumwandlung"
-      },
-      "status": {
-        "heading": "Zahlungsstatus",
-        "pending": "Als ausstehend belassen",
-        "paid": "Bereits bezahlt"
-      }
+    "added": {
+      "invoice": "Rechnung „{{name}}“ hinzugefügt.",
+      "offer": "Angebot „{{name}}“ hinzugefügt."
+    },
+    "document": {
+      "label": "Aus einem Dokument starten",
+      "filled": "Ausgefüllt aus {{title}}.",
+      "readWithAi": "Beträge und Positionen mit KI auslesen",
+      "readWithAiHint": "Öffnet die Dokumentprüfung; dieser Dialog wird geschlossen.",
+      "loadError": "Dieses Dokument konnte nicht geöffnet werden."
+    },
+    "company": {
+      "label": "Firma",
+      "unknown": "Diese Firma existiert nicht mehr."
+    },
+    "number": {
+      "label": "Nummer",
+      "placeholder": "z. B. RE-001"
+    },
+    "amount": {
+      "label": "Betrag",
+      "hint": "In {{currency}}"
+    },
+    "date": {
+      "label": "Datum"
+    },
+    "dueDate": {
+      "label": "Fälligkeitsdatum"
+    },
+    "status": {
+      "label": "Status"
+    },
+    "forItem": {
+      "label": "Für Aufgabe / Anschaffung",
+      "hint": "Erstellt eine Kostenposition über den vollen Betrag.",
+      "hintFilled": "Eine Kostenposition über {{amount}} auf {{title}}."
+    },
+    "notes": {
+      "label": "Notizen"
+    },
+    "errors": {
+      "companyRequired": "Wähle eine Firma.",
+      "amountRequired": "Gib einen Betrag größer als 0 ein.",
+      "amountForCostLine": "Gib den Betrag ein, damit die Kostenposition erstellt werden kann.",
+      "dateRequired": "Gib ein Datum ein.",
+      "dueBeforeDate": "Das Fälligkeitsdatum muss am Datum oder danach liegen.",
+      "amountBelowItemized": "Der Betrag darf nicht niedriger sein als {{itemizedTotal}}, die Summe der Kostenpositionen darauf. Reduziere zuerst die Kostenpositionen.",
+      "amountBelowItemizedNoTotal": "Der Betrag darf nicht niedriger sein als die Kostenpositionen darauf. Reduziere zuerst die Kostenpositionen."
+    }
+  },
+  "invoicePage": {
+    "actions": {
+      "addProgressPayment": "Abschlagszahlung hinzufügen",
+      "addRefund": "Rückerstattung hinzufügen",
+      "prepareBankReport": "Bankbericht vorbereiten",
+      "editDetails": "Details bearbeiten"
+    },
+    "facts": {
+      "amount": "Betrag",
+      "paid": "Bezahlt",
+      "stillToPay": "Noch zu zahlen",
+      "remainingOnOffer": "Restbetrag",
+      "due": "Fällig",
+      "overdue": "{{date}} · Überfällig",
+      "split": "Aufschlüsselung",
+      "notYetSplit": "{{amount}} nicht aufgeschlüsselt",
+      "over": "{{amount}} über",
+      "fundingSource": "Finanzierungsquelle",
+      "fundingSourceMore": "{{name}} +{{count}}"
+    },
+    "payments": {
+      "progressTitle": "Abschlagszahlungen",
+      "refundsTitle": "Rückerstattungen",
+      "progressRow": "Abschlagszahlung {{n}}",
+      "refundRow": "Rückerstattung {{n}}",
+      "due": "Fällig am {{date}}",
+      "paid": "Bezahlt am {{date}}",
+      "submitted": "Eingereicht am {{date}}",
+      "progressEmpty": "Noch keine Abschlagszahlungen. Füge eine Abschlagszahlung hinzu.",
+      "refundsEmpty": "Noch keine Rückerstattungen. Füge eine Rückerstattung hinzu."
+    },
+    "history": {
+      "title": "Verlauf",
+      "empty": "Noch kein Verlauf vorhanden.",
+      "showAll": "Alle im Verlauf anzeigen",
+      "loadError": "Der Verlauf konnte nicht geladen werden.",
+      "retry": "Erneut versuchen"
     }
   },
   "subsidies": {
-    "title": "Förderprogramme",
-    "sectionTitle": "Förderprogramme",
-    "addProgram": "Programm Hinzufügen",
-    "loading": "Förderprogramme werden geladen...",
-    "error": "Fehler",
-    "errorMessage": "Förderprogramme konnten nicht geladen werden. Bitte versuchen Sie es später erneut.",
-    "retry": "Erneut versuchen",
-    "noProgramsTitle": "Noch keine Förderprogramme",
-    "noProgramsDescription": "Fügen Sie Ihr erstes Programm hinzu, um verfügbare Zuschüsse und Regierungsanreize für Ihr Projekt zu verfolgen.",
-    "programsCount": "Programme ({{count}})",
-    "newSubsidyProgram": "Neues Förderprogramm",
-    "subsidyDescription": "Förderprogramme stellen staatliche oder institutionelle Programme dar, die Baukosten durch prozentuale oder pauschale Reduktionen senken.",
-    "form": {
-      "name": "Name",
-      "reductionType": "Reduktionstyp",
-      "reductionValue": "Reduktionswert",
-      "valuePercentage": "Wert (%)",
-      "valueFixed": "Wert ($)",
-      "applicationStatus": "Bewerbungsstatus",
-      "deadline": "Frist",
-      "maximumAmount": "Maximalbetrag (€)",
-      "description": "Beschreibung",
-      "eligibility": "Anforderungen",
-      "notes": "Notizen",
-      "applicableCategories": "Anwendbare Budgetkategorien",
-      "noCategoryLabel": "Ohne Kategorie",
-      "selectAll": "Alle Auswählen",
-      "deselectAll": "Alle Abwählen",
-      "required": "*",
-      "placeholders": {
-        "name": "z. B. Energieeffizienz-Zuschuss",
-        "reductionValuePercentage": "15",
-        "reductionValueFixed": "5000",
-        "description": "Optionale Programmbeschreibung",
-        "eligibility": "Optionale Zulassungskriterien",
-        "notes": "Optionale zusätzliche Notizen",
-        "maximumAmount": "Keine Begrenzung"
-      }
-    },
-    "validation": {
-      "nameRequired": "Programmname ist erforderlich",
-      "reductionValueRequired": "Reduktionswert muss eine nicht-negative Zahl sein",
-      "percentageMax": "Prozentuale Reduktion kann 100% nicht überschreiten"
-    },
-    "reductionTypeLabels": {
-      "percentage": "Prozentual (%)",
-      "fixed": "Festbetrag (€)"
-    },
-    "oversubscribed": "Überzeichnet",
     "linkSection": {
-      "emptyState": "Keine Förderprogramme verknüpft",
-      "selectAriaLabel": "Förderprogramm zum Verknüpfen auswählen",
-      "selectPlaceholder": "Förderprogramm auswählen...",
-      "addButton": "Förderprogramm Hinzufügen",
-      "linking": "Wird verknüpft...",
-      "unlinkAriaLabel": "Förderprogramm {{name}} trennen",
       "reductionPercentage": "{{value}}% Reduktion",
       "reductionFixed": "{{amount}} Reduktion"
-    },
-    "editForm": {
-      "placeholders": {
-        "description": "Optionale Beschreibung",
-        "eligibility": "Optionale Zulassungskriterien",
-        "notes": "Optionale Notizen"
-      }
-    },
-    "statusLabels": {
-      "eligible": "Berechtigt",
-      "applied": "Beantragt",
-      "approved": "Genehmigt",
-      "received": "Erhalten",
-      "rejected": "Abgelehnt"
-    },
-    "buttons": {
-      "create": "Programm Erstellen",
-      "creating": "Wird erstellt...",
-      "save": "Speichern",
-      "saving": "Wird gespeichert...",
-      "cancel": "Abbrechen",
-      "edit": "Bearbeiten",
-      "delete": "Löschen",
-      "deleting": "Wird gelöscht...",
-      "selectAll": "Alle Auswählen",
-      "deselectAll": "Alle Abwählen"
-    },
-    "modal": {
-      "deleteTitle": "Förderprogramm Löschen",
-      "deleteConfirm": "Sind Sie sicher, dass Sie das Programm „{{name}}“ löschen möchten?",
-      "deleteWarning": "Diese Aktion kann nicht rückgängig gemacht werden. Das Programm wird dauerhaft entfernt.",
-      "deleteError": "Dieses Förderprogramm kann nicht gelöscht werden, da es derzeit von einem oder mehreren Budgeteinträgen referenziert wird."
-    },
-    "messages": {
-      "createError": "Förderprogramm konnte nicht erstellt werden. Bitte versuchen Sie es später erneut.",
-      "updateError": "Förderprogramm konnte nicht aktualisiert werden. Bitte versuchen Sie es später erneut.",
-      "deleteError": "Förderprogramm konnte nicht gelöscht werden. Bitte versuchen Sie es später erneut.",
-      "created": "Förderprogramm „{{name}}“ erfolgreich erstellt",
-      "updated": "Förderprogramm „{{name}}“ erfolgreich aktualisiert",
-      "deleted": "Förderprogramm „{{name}}“ erfolgreich gelöscht"
-    },
-    "docs": {
-      "expand": "Dokumente einblenden",
-      "collapse": "Dokumente ausblenden",
-      "expandAriaLabel": "Dokumente für {{name}} einblenden",
-      "collapseAriaLabel": "Dokumente für {{name}} ausblenden",
-      "panelAriaLabel": "Dokumente für {{name}}"
     }
-  },
-  "budgetLineForm": {
-    "assignButton": "Zuweisen",
-    "descriptionLabel": "Beschreibung",
-    "descriptionPlaceholder": "Optionale Beschreibung",
-    "modeDirect": "Direktbetrag",
-    "modeUnit": "Einheitspreise",
-    "plannedAmountLabel": "Geplanter Betrag ({{currencySymbol}}) *",
-    "quantityLabel": "Menge *",
-    "unitLabel": "Einheit",
-    "unitPlaceholder": "z. B. m², Stk.",
-    "priceLabel": "Preis *",
-    "totalLabel": "Gesamt",
-    "includesVatLabel": "Preis inkl. MwSt. ({{vatRate}}%)",
-    "vatNote": "+{{vatRate}}% MwSt. wird zum Gesamtbetrag hinzugefügt",
-    "confidenceLabel": "Konfidenz",
-    "categoryLabel": "Kategorie",
-    "categoryNone": "Keine",
-    "fundingSourceLabel": "Finanzierungsquelle",
-    "vendorLabel": "Auftragnehmer",
-    "vendorNone": "Keiner",
-    "submitSaving": "Wird gespeichert...",
-    "submitSave": "Änderungen speichern",
-    "submitAdd": "Position hinzufügen",
-    "cancel": "Abbrechen",
-    "parentPickerLabel": "Zuweisen zu",
-    "parentPickerWorkItemTab": "Arbeitspaket",
-    "parentPickerHouseholdItemTab": "Haushaltsartikel",
-    "parentPickerSeparator": "oder",
-    "parentPickerFieldsetLegend": "Arbeitspaket oder Haushaltsartikel zuweisen",
-    "parentPickerError": "Budgetposition konnte nicht zugewiesen werden. Bitte versuchen Sie es erneut.",
-    "linkedItemLegend": "Verknüpftes Element",
-    "changeParentButton": "Ändern",
-    "cancelChangeParentButton": "Abbrechen",
-    "moveButton": "Zum ausgewählten Element verschieben",
-    "movingButton": "Wird verschoben…",
-    "moveCrossTableHint": "Das Verschieben zu einem Haushaltsartikel überträgt diese Budgetposition in das Haushaltsartikelbudget.",
-    "moveCrossTableHintReverse": "Das Verschieben zu einem Arbeitspaket überträgt diese Budgetposition in das Arbeitspaketbudget.",
-    "itemizedAmountLabel": "Aufgeschlüsselter Betrag ({{currencySymbol}}) *",
-    "moveCrossTableNoInvoiceError": "Tabellenübergreifende Verschiebungen erfordern eine Rechnungsverknüpfung. Entfernen Sie entweder die Verschiebung oder verknüpfen Sie diese Budgetposition zuerst mit einer Rechnung.",
-    "addBudgetLineAriaLabel": "Budgetposition hinzufügen",
-    "errors": {
-      "saveFailed": "Budgetposition konnte nicht gespeichert werden. Bitte versuchen Sie es erneut.",
-      "deleteFailed": "Budgetposition konnte nicht gelöscht werden. Bitte versuchen Sie es erneut."
-    }
-  },
-  "invoiceLinkModal": {
-    "title": "Mit Rechnung verknüpfen",
-    "cancel": "Abbrechen",
-    "linkButton": "Mit Rechnung verknüpfen",
-    "linking": "Wird verknüpft...",
-    "invoiceLabel": "Rechnung",
-    "loading": "Rechnungen werden geladen...",
-    "emptyState": "Keine Rechnungen verfügbar",
-    "searchPlaceholder": "Nach Rechnungsnummer oder Beschreibung suchen...",
-    "noMatches": "Keine Rechnungen entsprechen Ihrer Suche",
-    "amountLabel": "Aufgeschlüsselter Betrag",
-    "overAvailable": "{{amount}} über verfügbar",
-    "willRemain": "{{amount}} verbleiben",
-    "availableOnInvoice": "{{amount}} auf dieser Rechnung verfügbar",
-    "overAllocated": "Überzuteilt um {{amount}}",
-    "invoiceFallbackLabel": "Rechnung {{id}}",
-    "successToast": "Budgetposition erfolgreich mit Rechnung verknüpft",
-    "errors": {
-      "loadFailed": "Rechnungen konnten nicht geladen werden. Bitte versuchen Sie es erneut.",
-      "selectInvoice": "Bitte wählen Sie eine Rechnung aus",
-      "invalidAmount": "Bitte geben Sie einen gültigen Betrag ein",
-      "exceedsBalance": "Betrag übersteigt den verfügbaren Saldo ({{amount}} verfügbar)",
-      "alreadyLinked": "Diese Budgetposition ist bereits mit einer Rechnung verknüpft",
-      "exceedsInvoiceTotal": "Der aufgeschlüsselte Betrag übersteigt den Rechnungsgesamtbetrag",
-      "unexpected": "Ein unerwarteter Fehler ist aufgetreten"
-    }
-  },
-  "health": {
-    "overBudget": "Über Budget",
-    "atRisk": "Gefährdet",
-    "onBudget": "Im Budget"
   },
   "bar": {
-    "overflowLabel": "Überlauf",
-    "ariaBreakdown": "Budgetaufschlüsselung: {{details}}",
-    "ariaNoData": "Budgetaufschlüsselung: keine Daten"
+    "overflowLabel": "Überzogen",
+    "ariaBreakdown": "Aufschlüsselung der Zahlen: {{details}}",
+    "ariaNoData": "Aufschlüsselung der Zahlen: noch keine"
   },
   "invoices": {
-    "title": "Budget",
-    "sectionTitle": "Rechnungen",
-    "addInvoice": "Rechnung Hinzufügen",
-    "addFirstInvoice": "Erste Rechnung Hinzufügen",
-    "loading": "Rechnungen werden geladen...",
-    "error": "Fehler",
-    "errorMessage": "Rechnungen konnten nicht geladen werden. Bitte versuchen Sie es später erneut.",
-    "retry": "Erneut versuchen",
-    "noInvoicesTitle": "Noch keine Rechnungen",
-    "noInvoicesDescription": "Fügen Sie Ihre erste Rechnung hinzu, um die Auftragnehmer-Zahlungen zu verfolgen.",
-    "searchPlaceholder": "Nach Rechnungsnummer suchen...",
-    "summaryPending": "Ausstehend",
-    "summaryPaid": "Bezahlt",
-    "summaryClaimed": "Eingereicht",
-    "summaryQuotation": "Angebot",
-    "summaryQuotationCovered": "{{amount}} bereits hinterlegt",
-    "summaryClaimable": "Einreichbar",
-    "summaryClaimableHint": "Ohne Eigenanteil",
-    "summaryOverdue": "Überfällig",
-    "summaryOverdueWarning_one": "{{count}} ausstehende Rechnung überfällig",
-    "summaryOverdueWarning_other": "{{count}} ausstehende Rechnungen überfällig",
-    "filterByStatus": "Nach Status filtern",
-    "filterByVendor": "Nach Auftragnehmer filtern",
-    "allStatuses": "Alle Status",
-    "allVendors": "Alle Auftragnehmer",
-    "sortLabel": "Sortieren:",
-    "sortDate": "Datum",
-    "sortAmount": "Betrag",
-    "sortStatus": "Status",
-    "sortVendor": "Auftragnehmer",
-    "sortDueDate": "Fälligkeitsdatum",
-    "sortAsc": "↑ Aufsteigend",
-    "sortDesc": "↓ Absteigend",
-    "noFilterResults": "Keine Rechnungen entsprechen Ihren Filtern",
-    "tryDifferentFilters": "Versuchen Sie unterschiedliche Filter oder löschen Sie sie, um alle Rechnungen zu sehen.",
-    "clearFilters": "Filter Löschen",
-    "pagination": "Anzeige {{from}} bis {{to}} von {{total}} Rechnungen",
-    "previous": "Zurück",
-    "next": "Weiter",
-    "tableHeaders": {
-      "date": "Datum",
-      "invoiceNumber": "Rechnung #",
-      "vendor": "Auftragnehmer",
-      "amount": "Betrag",
-      "allocated": "Zugeordnet",
-      "dueDate": "Fälligkeitsdatum",
-      "status": "Status",
-      "notes": "Notizen",
-      "remainingAmount": "Verbleibender Betrag",
-      "effectiveAmount": "Effektivbetrag",
-      "stillDue": "Noch fällig",
-      "stillDueHint": "Unbezahlte Schlusszahlung plus unbezahlte Abschlagszahlungen. Die Abschlagszahlungsbeträge in den nachstehenden Zeilen sind bereits in diesem Betrag enthalten, nicht zusätzlich."
-    },
-    "form": {
-      "vendor": "Auftragnehmer",
-      "invoiceNumber": "Rechnung #",
-      "amount": "Betrag",
-      "invoiceDate": "Rechnungsdatum",
-      "dueDate": "Fälligkeitsdatum",
-      "status": "Status",
-      "notes": "Notizen",
-      "required": "*",
-      "placeholders": {
-        "vendor": "Auftragnehmer auswählen...",
-        "invoiceNumber": "z. B. RE-001",
-        "amount": "0.00",
-        "notes": "Optionale Notizen zu dieser Rechnung"
-      }
-    },
-    "validation": {
-      "vendorRequired": "Bitte wählen Sie einen Auftragnehmer aus.",
-      "amountRequired": "Betrag muss eine positive Zahl sein.",
-      "dateRequired": "Rechnungsdatum ist erforderlich."
-    },
-    "buttons": {
-      "create": "Rechnung Hinzufügen",
-      "creating": "Wird hinzugefügt...",
-      "save": "Änderungen Speichern",
-      "saving": "Wird gespeichert...",
-      "cancel": "Abbrechen",
-      "view": "Anzeigen"
-    },
-    "statusLabels": {
-      "pending": "Ausstehend",
-      "paid": "Bezahlt",
-      "claimed": "Eingereicht",
-      "quotation": "Angebot"
-    },
-    "modal": {
-      "title": "Rechnung Hinzufügen",
-      "description": "Füllen Sie die nachstehenden Details aus, um eine neue Rechnung hinzuzufügen.",
-      "deleteTitle": "Rechnung Löschen",
-      "deleteConfirm": "Sind Sie sicher, dass Sie die Rechnung {{number}} für {{amount}} löschen möchten?",
-      "deleteWarning": "Diese Aktion kann nicht rückgängig gemacht werden."
-    },
-    "actions": {
-      "menuAriaLabel": "Aktionen für Rechnung {{number}}"
-    },
-    "messages": {
-      "createError": "Rechnung konnte nicht erstellt werden. Bitte versuchen Sie es später erneut.",
-      "updateError": "Rechnung konnte nicht aktualisiert werden. Bitte versuchen Sie es später erneut.",
-      "deleteError": "Rechnung konnte nicht gelöscht werden. Bitte versuchen Sie es später erneut."
-    },
-    "attribution": {
-      "none": "—",
-      "lines": "{{count}} Positionen",
-      "allocated": "{{pct}}% zugeordnet"
-    },
-    "retryButton": "Erneut versuchen",
-    "searchAriaLabel": "Rechnungen durchsuchen",
-    "filterStatusAriaLabel": "Nach Status filtern",
-    "filterVendorAriaLabel": "Nach Auftragnehmer filtern",
-    "sortOrderAriaLabel": "Sortierreihenfolge umschalten",
-    "actionsHeader": "Aktionen",
-    "noNumber": "Keine Nummer",
-    "duePrefix": "Fällig:",
-    "paginationPreviousAriaLabel": "Vorherige Seite",
-    "paginationNextAriaLabel": "Nächste Seite",
-    "pickerModal": {
-      "title": "Rechnungsdokument auswählen",
-      "manualEntry": "Rechnung manuell erfassen",
-      "manualEntryAriaLabel": "Rechnung manuell erstellen ohne ein Dokument auszuwählen"
-    },
-    "openItems": {
-      "toggleLabel": "Nur offene Positionen anzeigen",
-      "toggleDisabledHint": "Nicht verfügbar, während „Nur offene Positionen anzeigen“ aktiv ist",
-      "defaultSortHint": "Sortiert nach frühestem Fälligkeitsdatum",
-      "containerLabel": "Nur Abschlagszahlungen",
-      "overdueLabel": "Überfällig",
-      "depositOverdueLabel": "Abschlag überfällig",
-      "depositOrdinal": "Abschlag {{index}}/{{total}}",
-      "childOf": "Teil der Rechnung {{invoiceNumber}}: ",
-      "childIncludedCaption": "Im Rechnungstotal oben enthalten",
-      "childExcludedCaption": "Wird unten separat aufgeführt",
-      "expandLabel_one": "{{invoiceNumber}} aufklappen, {{count}} offene Abschlagszahlung",
-      "expandLabel_other": "{{invoiceNumber}} aufklappen, {{count}} offene Abschlagszahlungen",
-      "collapseLabel_one": "{{invoiceNumber}} einklappen, {{count}} offene Abschlagszahlung",
-      "collapseLabel_other": "{{invoiceNumber}} einklappen, {{count}} offene Abschlagszahlungen",
-      "summaryOpenPayable": "Offen (zu zahlen)",
-      "summaryRefundsDue": "Ihnen zustehende Rückerstattungen",
-      "summaryRefundsDueHint": "Ausstehende Rückerstattungen, nicht mit der offenen Summe verrechnet",
-      "empty": {
-        "message": "Derzeit nichts offen",
-        "description": "Jede Rechnung und Abschlagszahlung ist bezahlt, eingereicht oder anderweitig beglichen."
+    "list": {
+      "new": "Neue Rechnung",
+      "newOffer": "Neues Angebot",
+      "search": "Rechnungen durchsuchen",
+      "resultCount_one": "{{count}} Rechnung",
+      "resultCount_other": "{{count}} Rechnungen",
+      "selectAll": "Alle Rechnungen auswählen",
+      "empty": "Noch keine Rechnungen",
+      "emptyDescription": "Füge eine Rechnung oder ein Angebot hinzu, um Zahlungen zu verfolgen.",
+      "emptyToPay": "Im Moment ist nichts zu zahlen",
+      "emptyToPayDescription": "Jede Rechnung und jede Abschlagszahlung ist bezahlt oder eingereicht.",
+      "noMatch": "Keine Rechnungen passen dazu.",
+      "loadFailed": "Rechnungen konnten nicht geladen werden.",
+      "titleHeader": "Rechnung",
+      "statusHeader": "Status",
+      "noNumber": "Ohne Nummer",
+      "chips": {
+        "pending": "Zu zahlen",
+        "quotation": "Angebote",
+        "paid": "Bezahlt",
+        "claimed": "Eingereicht",
+        "all": "Alle",
+        "withCount": "{{label}} ({{count}})"
+      },
+      "columns": {
+        "date": "Datum",
+        "dueDate": "Fälligkeitsdatum",
+        "amount": "Betrag",
+        "stillDue": "Noch zu zahlen",
+        "allocated": "Aufgeschlüsselt",
+        "notes": "Notizen",
+        "offered": "Angeboten",
+        "offerPaid": "Bezahlt",
+        "remainingOnOffer": "Restbetrag",
+        "progressPayments": "Abschlagszahlungen"
+      },
+      "splitPercent": "{{pct}}% aufgeschlüsselt",
+      "facts": {
+        "due": "Fällig {{date}}",
+        "noDueDate": "Kein Fälligkeitsdatum",
+        "remainingOnOffer": "{{amount}} Restbetrag im Angebot",
+        "offered": "{{amount}} angeboten"
+      },
+      "badges": {
+        "notYetSplit": "Nicht aufgeschlüsselt",
+        "overdue": "Überfällig",
+        "dueSoon": "Bald fällig",
+        "progressPaymentOverdue": "Abschlagszahlung überfällig",
+        "progressPaymentsOnly": "Nur Abschlagszahlungen"
+      },
+      "child": {
+        "ordinal": "Abschlagszahlung {{index}} von {{total}}",
+        "partOf": "Teil von {{title}}: ",
+        "expand_one": "{{count}} Abschlagszahlung von {{title}} anzeigen",
+        "expand_other": "{{count}} Abschlagszahlungen von {{title}} anzeigen",
+        "collapse_one": "{{count}} Abschlagszahlung von {{title}} ausblenden",
+        "collapse_other": "{{count}} Abschlagszahlungen von {{title}} ausblenden"
+      },
+      "groupBy": {
+        "status": "Status",
+        "company": "Firma"
+      },
+      "sort": {
+        "dueDate": "Fälligkeitsdatum",
+        "date": "Datum",
+        "amount": "Betrag",
+        "company": "Firma",
+        "number": "Rechnungsnummer"
+      },
+      "footer": {
+        "stillToPay": "Noch zu zahlen",
+        "stillToPayFiltered": "Noch zu zahlen in dieser Liste"
+      },
+      "offers": {
+        "summaryType": "Angebote",
+        "count": "Angebote",
+        "offered": "Angeboten",
+        "paid": "Bezahlt",
+        "remaining": "Restbetrag"
+      },
+      "markPaid": {
+        "nameSuffix": "{{title}}, {{company}}",
+        "bulk": "{{action}} ({{count}})",
+        "bulkNone": "Keine der ausgewählten Zeilen kann als bezahlt markiert werden",
+        "bulkSkipped_one": "{{count}} ausgewählte Zeile kann nicht als bezahlt markiert werden",
+        "bulkSkipped_other": "{{count}} ausgewählte Zeilen können nicht als bezahlt markiert werden",
+        "bulkDone_one": "{{count}} Rechnung ist jetzt „{{status}}“.",
+        "bulkDone_other": "{{count}} Rechnungen sind jetzt „{{status}}“.",
+        "bulkFailed_one": "{{count}} Rechnung konnte nicht als bezahlt markiert werden",
+        "bulkFailed_other": "{{count}} Rechnungen konnten nicht als bezahlt markiert werden"
+      },
+      "filters": {
+        "showOnly": "Nur anzeigen",
+        "notYetSplit": "Nicht aufgeschlüsselt",
+        "withoutDocument": "Ohne Dokument",
+        "refundsDue": "Ausstehende Rückerstattungen ({{count}} · {{amount}})",
+        "refundsDueNone": "Ausstehende Rückerstattungen",
+        "due": "Fällig oder überfällig",
+        "company": "Firma",
+        "invoiceDate": "Rechnungsdatum",
+        "dueDate": "Fälligkeitsdatum",
+        "amount": "Betrag",
+        "from": "Von",
+        "to": "Bis",
+        "min": "Minimum",
+        "max": "Maximum",
+        "note": "Angezeigt wird nur: {{filters}}"
       }
     }
   },
   "autoItemize": {
-    "title": "Rechnung aufschlüsseln",
     "analyzing": "Analysiere… ({{seconds}}s)",
     "spinnerLabel": "Rechnung wird analysiert",
-    "error": "Fehler beim Laden der Aufschlüsselung",
-    "loadError": "Rechnungsdaten konnten nicht geladen werden. Bitte versuchen Sie es erneut.",
-    "saveError": "Aufgeschlüsselte Rechnung konnte nicht gespeichert werden. Bitte versuchen Sie es erneut.",
-    "unexpectedResponse": "Unerwartete Antwort vom Sprachmodell. Bitte versuchen Sie es erneut.",
-    "retry": "Erneut versuchen",
-    "backToInvoice": "Zurück zur Rechnung",
+    "error": "„Mit KI aufschlüsseln“ konnte nicht geladen werden.",
+    "missingDocument": "Kehre zu den Rechnungen zurück und wähle ein Dokument aus, um daraus eine neue Rechnung zu erstellen.",
+    "loadError": "Rechnungsdaten konnten nicht geladen werden. Bitte versuche es erneut.",
+    "saveError": "Aufgeschlüsselte Rechnung konnte nicht gespeichert werden. Bitte versuche es erneut.",
+    "unexpectedResponse": "Unerwartete Antwort vom Sprachmodell. Bitte versuche es erneut.",
     "skipToForm": "Zum Formular springen",
     "invoiceMetadata": "Rechnungsmetadaten",
     "invoiceNumber": "Rechnungsnummer",
@@ -1156,45 +440,9 @@
     "modeAppend": "Zu bestehenden Positionen hinzufügen",
     "modeReplace": "Bestehende Positionen ersetzen",
     "extractedLines": "Extrahierte Positionen",
-    "discretionaryFundingNote": "Neue Positionen werden aus Ihrer Diskretionären Finanzierungsquelle finanziert. Sie können die Finanzierungsquelle für jede Position unten neu zuweisen.",
-    "lineItemsListLabel": "Extrahierte Positionen",
-    "included": "Einbeziehen",
-    "description": "Beschreibung",
-    "quantity": "Menge",
-    "unit": "Einheit",
-    "unitPrice": "Stückpreis",
+    "discretionaryFundingNote": "Neue Kostenpositionen werden aus Eigenmitteln finanziert. Du kannst unten für jede Position eine andere Finanzierungsquelle wählen.",
     "amount": "Betrag",
-    "includesVat": "Preis inkl. MwSt.",
-    "assignTo": "Zuweisen an",
-    "editDescriptionAriaLabel": "Beschreibung der Position bearbeiten",
-    "editQuantityAriaLabel": "Menge der Position bearbeiten",
-    "editUnitAriaLabel": "Einheit der Position bearbeiten",
-    "editUnitPriceAriaLabel": "Stückpreis der Position bearbeiten",
-    "editTotalAmountAriaLabel": "Gesamtbetrag der Position bearbeiten",
-    "confidenceLabel": "Konfidenz: {{pct}}%",
-    "assignButton": "Zuweisen…",
-    "assigned": "Zugewiesen",
-    "createdFromAutoItemization": "Automatisch erstellt",
-    "creatingNew": "(Neu)",
-    "clearAssignmentAriaLabel": "Budgetposition-Zuweisung löschen",
-    "linkedLineReadOnlyHint": "Das Verknüpfen behält Kategorie, Finanzierungsquelle und geplanten Betrag dieser Budgetposition unverändert.",
-    "plannedAmountLabel": "Geplanter Betrag",
-    "linkedLinePlannedNet": "{{amount}} (ohne MwSt.)",
-    "linkedLineNotSet": "Nicht gesetzt",
-    "itemizedAmountLabel": "Rechnungsbetrag (inkl. MwSt.)",
-    "changeAssignment": "Ändern…",
-    "changeAssignmentAriaLabel": "Verknüpfte Budgetposition ändern",
-    "categoryLabel": "Kategorie",
-    "categoryPlaceholder": "Kategorie auswählen",
-    "categoryAriaLabel": "Budgetkategorie für Position auswählen",
-    "fundingSourceLabel": "Finanzierungsquelle",
-    "fundingSourceAriaLabel": "Finanzierungsquelle für Position auswählen",
-    "categoryRequiredError": "Bitte wählen Sie für alle einbezogenen Positionen eine Kategorie aus",
-    "pickerTitle": "Einem Arbeitspaket oder Haushaltsartikel zuweisen",
-    "pickerStep2Title": "Budgetposition auswählen für {{itemTitle}}",
-    "pickerSelectTypeLabel": "Artikeltyp auswählen:",
-    "pickerWorkItemType": "Arbeitspaket",
-    "pickerHouseholdItemType": "Haushaltsartikel",
+    "categoryRequiredError": "Wähle für jede einbezogene Position eine Kategorie",
     "total": "Gesamt",
     "varianceMatch": "✓ Betrag stimmt mit Rechnungsgesamtbetrag überein",
     "varianceWarning": "⚠ {{amount}} Abweichung (innerhalb der Toleranz)",
@@ -1202,66 +450,46 @@
     "pdfPreviewTitle": "Rechnungs-PDF-Vorschau",
     "previewUnavailable": "PDF-Vorschau nicht verfügbar",
     "openInPaperless": "In Paperless öffnen ↗",
-    "save": "Speichern",
     "saving": "Wird gespeichert...",
-    "cancel": "Abbrechen",
-    "cancelConfirmTitle": "Änderungen verwerfen?",
-    "cancelConfirmBody": "Sie haben nicht gespeicherte Änderungen. Sind Sie sicher, dass Sie diese verwerfen möchten?",
-    "discardChanges": "Änderungen verwerfen",
-    "keepEditing": "Weiter bearbeiten",
+    "cancelConfirmBody": "Du hast nicht gespeicherte Änderungen. Bist du sicher, dass du diese verwerfen möchtest?",
     "invalidDocumentId": "Ungültige Dokument-ID",
-    "vendor": "Auftragnehmer",
-    "vendorPlaceholder": "Auftragnehmer suchen…",
-    "vendorRequired": "Auftragnehmer ist erforderlich",
-    "addNewVendor": "Neuen Auftragnehmer hinzufügen",
-    "addNewVendorNamed": "Neuen Auftragnehmer „{{name}}“ hinzufügen",
-    "budgetSource": "Budgetquelle",
+    "vendor": "Firma",
+    "vendorPlaceholder": "Firmen suchen…",
+    "vendorRequired": "Firma ist erforderlich",
+    "budgetSource": "Finanzierungsquelle",
     "budgetSourceNone": "Kein Standard",
-    "budgetSourceApplied_one": "Budgetquelle „{{name}}“ auf {{count}} Position angewendet",
-    "budgetSourceApplied_other": "Budgetquelle „{{name}}“ auf {{count}} Positionen angewendet",
-    "vendorCreatedAnnounce": "Auftragnehmer „{{name}}“ erstellt und ausgewählt",
-    "createAndItemize": "Rechnung Erstellen & Aufschlüsseln",
-    "extractingFromDocument": "Dokument wird analysiert…",
+    "budgetSourceApplied_one": "Finanzierungsquelle „{{name}}“ auf {{count}} Position angewendet",
+    "budgetSourceApplied_other": "Finanzierungsquelle „{{name}}“ auf {{count}} Positionen angewendet",
+    "vendorCreatedAnnounce": "Firma „{{name}}“ erstellt und ausgewählt",
+    "createAndItemize": "Rechnung erstellen und aufschlüsseln",
     "extractionStarted": "Dokument wird mit KI analysiert…",
-    "extractionComplete": "Extraktion abgeschlossen. Bitte prüfen Sie die vorgeschlagenen Positionen.",
-    "lineItems": "Positionen",
-    "noLineItems": "Keine Positionen extrahiert",
-    "backToInvoices": "Zurück zu Rechnungen",
-    "creatingNewBadge": "Wird erstellt",
-    "inlineFormLabel": "Details der neuen Budgetposition",
-    "discardInlineDraft": "Verwerfen",
-    "inlineDraftInvalid": "Ungültiger Betrag in der Budgetposition in der Warteschlange. Bitte korrigieren Sie dies vor dem Speichern.",
-    "inlineDraftCreateFailed": "Budgetposition konnte nicht erstellt werden. Bitte versuchen Sie es erneut.",
-    "inlineDraftLinkFailed": "Budgetposition konnte nicht mit der Rechnung verknüpft werden.",
-    "inlineDraftPartialFailure": "Budgetposition wurde erstellt, konnte aber nicht verknüpft werden: {{error}}. Bitte prüfen Sie dies und verknüpfen Sie es manuell.",
-    "selectForMergeAriaLabel": "„{{description}}“ zum Zusammenführen auswählen",
-    "selectionDisabledAssignedAriaLabel": "Bereits zugewiesen – kann nicht zum Zusammenführen ausgewählt werden",
+    "extractionComplete": "Extraktion abgeschlossen. Prüfe die vorgeschlagenen Positionen.",
+    "noLineItems": "Keine Positionen gefunden",
+    "inlineDraftInvalid": "Ungültiger Betrag in einer wartenden Kostenposition. Korrigiere ihn vor dem Speichern.",
+    "inlineDraftCreateFailed": "Die Kostenposition konnte nicht erstellt werden. Versuche es erneut.",
     "mergeSelectedCount_one": "{{count}} ausgewählt",
     "mergeSelectedCount_other": "{{count}} ausgewählt",
     "clearSelection": "Auswahl aufheben",
     "mergeButton": "Zusammenführen",
     "mergeButtonAriaLabel": "{{count}} ausgewählte Positionen zusammenführen",
-    "mergeDisabledHint": "Wählen Sie mindestens 2 Positionen zum Zusammenführen aus",
-    "mergingLabel": "Positionen werden zusammengeführt",
+    "mergeDisabledHint": "Wähle mindestens 2 Positionen zum Zusammenführen aus",
     "mergingCaption": "{{count}} Positionen werden zusammengeführt…",
     "mergeAnnounceStart": "{{count}} Positionen werden zusammengeführt…",
     "mergeAnnounceSuccess": "Positionen zusammengeführt",
     "mergeErrorMessage": "Diese Positionen konnten nicht zusammengeführt werden.",
-    "mergeErrorBadge": "Zusammenführen fehlgeschlagen",
-    "mergeRetryButton": "Erneut versuchen",
     "mergeUndoButton": "Ursprüngliche Positionen wiederherstellen",
     "invoiceNumberPlaceholder": "z. B. RE-001",
-    "notesPlaceholder": "Optionale Notizen"
+    "notesPlaceholder": "Optionale Notizen",
+    "aiCertainty": "KI-Sicherheit {{percent}}%",
+    "selectLinkedReason": "Eine Position, die mit einer bestehenden Kostenposition verknüpft ist, kann nicht zusammengeführt werden."
   },
   "sourceReports": {
-    "title": "Bankberichte",
-    "subtitle": "Finanzberichte für Budgetquellen erstellen",
     "stepper": {
       "useCase": "Berichtsart",
-      "source": "Budgetquelle",
+      "source": "Finanzierungsquelle",
       "invoices": "Rechnungen auswählen",
       "settings": "Einstellungen",
-      "actions": "Vorschau & Export"
+      "actions": "Vorschau und Export"
     },
     "stepperAriaLabel": "Schritte des Berichtsassistenten",
     "mobileStepLabel": "Schritt {{current}} von {{total}}",
@@ -1273,55 +501,50 @@
       "maxFileSizeHelper": "Leer lassen für ein einzelnes PDF ohne Limit. Größere Berichte werden in mehrere PDFs aufgeteilt.",
       "maxFileSizeDisabledHint": "Gilt nur für angehängte Rechnungs-PDFs.",
       "maxFileSizeError": {
-        "invalid": "Geben Sie eine positive Zahl ein, zum Beispiel 10 oder 9,5.",
+        "invalid": "Gib eine positive Zahl ein, zum Beispiel 10 oder 9,5.",
         "min": "Das Minimum beträgt 1 MB.",
-        "decimals": "Verwenden Sie höchstens eine Dezimalstelle."
+        "decimals": "Verwende höchstens eine Dezimalstelle."
       }
     },
-    "useCaseLabel": "Welchen Bericht benötigen Sie?",
+    "useCaseLabel": "Welchen Bericht benötigst du?",
     "useCase": {
-      "budget-overview": "Budgetübersicht",
-      "claim": "Einreichung",
+      "budget-overview": "Kostenaufstellung",
+      "claim": "Mittelabruf",
       "proof-of-funds": "Verwendungsnachweis"
     },
     "useCaseHelper": {
-      "budget-overview": "Eine Zusammenfassung aller Rechnungen und ihrer Zuordnungen",
-      "claim": "Dokumentiert als bezahlt oder eingereicht markierte Rechnungen",
-      "proof-of-funds": "Zeigt nur eingereichte Rechnungen an"
+      "budget-overview": "Angebote sowie zu zahlende, bezahlte oder eingereichte Rechnungen.",
+      "claim": "Zu zahlende oder bezahlte Rechnungen, die noch nicht an die Bank eingereicht sind.",
+      "proof-of-funds": "Nur Rechnungen, die bereits an die Bank eingereicht wurden."
     },
-    "sourceLabel": "Wählen Sie eine Budgetquelle aus",
+    "sourceLabel": "Wähle eine Finanzierungsquelle aus",
     "amountLabel": {
       "overview": "Gesamtbetrag",
-      "claim": "Ausstehender Betrag",
-      "proofOfFunds": "Eingereichter Betrag"
+      "claim": "Zu zahlen oder bezahlt, nicht eingereicht",
+      "proofOfFunds": "Eingereicht"
     },
-    "discretionary": "Diskretionär",
-    "selectAllInvoices": "Alle Rechnungen auswählen",
-    "toggleInvoice": "Rechnung {{vendor}} #{{number}} umschalten",
-    "invoicesHeading": "Einzubeziehende Rechnungen auswählen",
-    "unallocatedGroupTitle": "Nicht zugeordnete Rechnungen ({{count}})",
-    "unallocatedExplained": "Diese Rechnungen sind dieser Budgetquelle nicht zugeordnet",
-    "emptyInvoices": "Keine Rechnungen gefunden",
-    "emptyInvoicesDescription": "Diese Budgetquelle hat keine Rechnungen für diesen Berichtstyp",
-    "selectAtLeastOne": "Wählen Sie mindestens eine Rechnung aus, um fortzufahren",
+    "discretionary": "Eigenmittel",
+    "selectAllInvoices": "Alle Rechnungen auswählen ({{count}})",
+    "unallocatedGroupTitle": "Nicht auf diese Finanzierungsquelle aufgeteilt ({{count}})",
+    "unallocatedExplained": "Diese Rechnungen sind nicht auf diese Finanzierungsquelle aufgeteilt.",
+    "emptyInvoices": "Keine Rechnungen zum Einbeziehen",
+    "emptyInvoicesDescription": "Keine Rechnung dieser Finanzierungsquelle passt zu diesem Berichtstyp.",
+    "selectAtLeastOne": "Wähle mindestens eine Rechnung aus, um fortzufahren",
     "attachDocuments": "Rechnungs-PDFs anhängen",
-    "attachDocumentsHelper": "Fügt das Quell-PDF jeder ausgewählten Rechnung als Anhang hinzu",
+    "attachDocumentsHelper": "Hängt das Original-PDF jeder ausgewählten Rechnung als Anhang an",
     "includeCoverLetter": "Anschreiben einfügen",
     "includeCoverLetterHelper": "Fügt dem Bericht ein formelles Anschreiben hinzu",
-    "coverLetterDisabledReason": "Diese Quelle hat weder eine Kontaktadresse noch eine Referenz – ein Anschreiben ist nicht verfügbar",
+    "coverLetterDisabledReason": "Diese Finanzierungsquelle hat weder eine Kontaktadresse noch eine Referenz – ein Anschreiben ist nicht verfügbar",
     "download": "PDF herunterladen",
-    "markClaimed": "{{count}} Rechnungen als eingereicht markieren",
     "finishWithoutMarking": "Abschließen ohne Markierung",
     "uploadPaperless": "Zu Paperless hochladen",
     "uploadSuccess": "Dokument zu Paperless hochgeladen",
-    "confirmClaimTitle": "Rechnungen als eingereicht markieren?",
-    "confirmClaimBody": "Dadurch werden {{count}} Rechnung(en) als eingereicht markiert ({{pendingCount}} davon ausstehend). Diese Aktion kann nicht rückgängig gemacht werden.",
-    "claimSuccess": "{{invoices}} Rechnung(en) und {{deposits}} Abschlagszahlung(en) als eingereicht markiert",
-    "claimNothingClaimable": "Nichts kann als eingereicht markiert werden: Alle ausgewählten Rechnungen haben ausgeschlossene Positionen, und es gibt keine nicht eingereichten Abschlagszahlungen.",
+    "claimSuccess": "{{invoices}} und {{progressPayments}} als eingereicht markiert",
+    "claimNothingClaimable": "Nichts kann als eingereicht markiert werden: Alle ausgewählten Rechnungen haben ausgeschlossene Positionen, und es sind keine Abschlagszahlungen mehr einzureichen.",
     "finishedWithoutMarkingSuccess": "Bericht abgeschlossen, ohne Rechnungen als eingereicht zu markieren.",
-    "claimFailed": "Rechnungen konnten nicht als eingereicht markiert werden. Bitte versuchen Sie es erneut.",
-    "claimFailedWithInvoices": "Konnte nicht als eingereicht markiert werden: Rechnung(en) {{invoiceNumbers}} befinden sich nicht in einem einreichbaren Status.",
-    "uploadFailed": "Hochladen zu Paperless fehlgeschlagen. Bitte versuchen Sie es erneut.",
+    "claimFailed": "Rechnungen konnten nicht als eingereicht markiert werden. Bitte versuche es erneut.",
+    "claimFailedWithInvoices": "Rechnungen {{invoiceNumbers}} konnten nicht als eingereicht markiert werden: dein aktueller Status lässt das nicht zu.",
+    "uploadFailed": "Hochladen zu Paperless fehlgeschlagen. Bitte versuche es erneut.",
     "viewInvoices": "Rechnungen anzeigen",
     "errorLoadingData": "Berichtsdaten konnten nicht geladen werden",
     "errorLoadingReport": "Bericht konnte nicht geladen werden",
@@ -1335,10 +558,10 @@
     "attachmentsNote": "Die angezeigten Anhänge umfassen die für die Berichtsart {{reportType}} verfügbaren Dokumente.",
     "refund": "Rückerstattung",
     "splitBadge": "anteilig {{allocated}} von {{total}}",
-    "splitTooltip": "Diese Rechnung ist auf mehrere Quellen aufgeteilt",
+    "splitTooltip": "Diese Rechnung ist auf mehrere Finanzierungsquellen aufgeteilt",
     "openInvoiceAriaLabel": "Rechnung {{vendor}}, {{invoiceNumber}} in neuem Tab öffnen",
     "openInvoiceTooltip": "Rechnung in neuem Tab öffnen",
-    "selectedCount": "{{count}} von {{totalCount}} | Gesamt: {{totalAmount}}",
+    "selectedCount": "{{count}} von {{totalCount}} Rechnungen ausgewählt · Gesamt {{totalAmount}}",
     "resetSelection": "Auswahl zurücksetzen",
     "parts": {
       "letter": {
@@ -1347,8 +570,8 @@
         "continuationBody": "Diese Datei ist Teil {{part}} von {{total}} des Berichts {{report}} und enthält nur die unten aufgelisteten Anhänge von Rechnungen.",
         "continuationInvoicesHeading": "Rechnungen in dieser Datei:",
         "continuationInvoiceLine": "{{vendor}}, Nr. {{invoiceNumber}}, {{date}}",
-        "multiPartNotice_one": "Dieser Bericht besteht aus {{total}} Dateien. Die verbleibenden Anhänge von Rechnungen folgen in einer weiteren Datei mit ihrem eigenen Anhangsbrief.",
-        "multiPartNotice_other": "Dieser Bericht besteht aus {{total}} Dateien. Die verbleibenden Anhänge von Rechnungen folgen in {{count}} weiteren Dateien mit jeweils eigenem Anhangsbrief.",
+        "multiPartNotice_one": "Dieser Bericht besteht aus {{total}} Dateien. Die übrigen Rechnungsanhänge folgen in einer weiteren Datei mit eigenem Anhangsbuchstaben.",
+        "multiPartNotice_other": "Dieser Bericht besteht aus {{total}} Dateien. Die übrigen Rechnungsanhänge folgen in {{count}} weiteren Dateien mit jeweils eigenem Anhangsbuchstaben.",
         "multiPartNoticeNoLetter_one": "Teil 1 von {{total}}. Die Anhänge der Rechnungen folgen in einer weiteren Datei.",
         "multiPartNoticeNoLetter_other": "Teil 1 von {{total}}. Die Anhänge der Rechnungen folgen in {{count}} weiteren Dateien.",
         "paperlessTitle": "{{title}} ({{part}} von {{total}})"
@@ -1369,7 +592,7 @@
       "previewPartLabel": "Datei",
       "previewPartOption": "Teil {{part}} von {{total}}",
       "preparing": "Dateien werden vorbereitet…",
-      "stale": "Der Bericht hat sich seit der Vorbereitung der Dateien geändert. Sie werden bei der nächsten Vorschau, beim Download oder Upload erneut erstellt.",
+      "stale": "Der Bericht hat sich seit der Vorbereitung der Dateien geändert. Du wirst bei der nächsten Vorschau, beim Download oder Upload erneut erstellt.",
       "updateFiles": "Dateien aktualisieren",
       "downloading": "Datei {{current}} von {{total}} wird heruntergeladen…",
       "uploading": "Datei {{current}} von {{total}} wird hochgeladen…",
@@ -1394,13 +617,13 @@
       "dateLabel": "Datum",
       "reference": "Referenz",
       "subject": {
-        "budget-overview": "Budgetübersicht unseres Bauprojekts",
-        "claim": "Abruf Kreditmittel",
+        "budget-overview": "Kostenaufstellung unseres Bauprojekts",
+        "claim": "Mittelabruf",
         "proof-of-funds": "Verwendungsnachweis"
       },
       "body": {
-        "budget-overview": "anbei erhalten Sie die Budgetübersicht unseres Bauprojekts mit einer Gesamtsumme von {{total}}.",
-        "claim": "hiermit reichen wir Rechnungen in Höhe von insgesamt {{total}} zur Erstattung ein.",
+        "budget-overview": "anbei erhalten Sie die Kostenaufstellung unseres Bauprojekts mit einer Gesamtsumme von {{total}}.",
+        "claim": "hiermit beantragen wir einen Mittelabruf über Rechnungen in Höhe von insgesamt {{total}}.",
         "proof-of-funds": "anbei erhalten Sie den Verwendungsnachweis über insgesamt {{total}}."
       },
       "closing": "Mit freundlichen Grüßen",
@@ -1417,7 +640,6 @@
       "closingLabel": "Grußformel",
       "attachmentsNoteLabel": "Anhangshinweis",
       "usageTextAriaLabel": "Verwendungstext für {{vendor}}, {{invoiceNumber}}",
-      "attachmentsNoteAriaLabel": "Anhangshinweis für {{vendor}}, {{invoiceNumber}}",
       "editedSuffix": " (bearbeitet)",
       "resetFieldAriaLabel": "{{field}} auf generierten Text zurücksetzen",
       "maxLengthHint": "Maximal {{max}} Zeichen.",
@@ -1425,34 +647,37 @@
       "maxLengthReachedAnnouncement": "Maximale Länge erreicht.",
       "previewPdf": "PDF-Vorschau anzeigen",
       "previewModalTitle": "PDF-Vorschau",
-      "discardConfirmTitle": "Ihre Bearbeitungen verwerfen?",
+      "discardConfirmTitle": "Deine Bearbeitungen verwerfen?",
       "discardConfirmTitleGenerating": "KI-Generierung abbrechen?",
-      "discardConfirmBody": "Dadurch wird der Berichtsinhalt neu generiert und Ihre Bearbeitungen gehen verloren.",
+      "discardConfirmBody": "Dadurch wird der Berichtsinhalt neu generiert und deine Bearbeitungen gehen verloren.",
       "discardConfirmBodyGenerating": "Eine KI-Generierung läuft gerade. Durch diese Änderung wird sie abgebrochen.",
-      "discardAndContinue": "Verwerfen und Fortfahren",
+      "discardAndContinue": "Verwerfen und fortfahren",
       "keepEditing": "Weiter bearbeiten",
       "coverLetterHeading": "Anschreiben",
       "tableHeading": "Berichtstabelle",
       "columnVisibilityLabel": "Spalten ein-/ausblenden",
       "allocatedAmountRequiredHint": "Erforderlich – jeder Bericht enthält den zugeordneten Betrag.",
-      "usageHiddenAttachmentsWarning": "Anhänge sind aktiviert, aber wenn Sie „Verwendung“ ausblenden, fehlt in der PDF-Datei der Bezug zwischen den einzelnen Zeilen und den zugehörigen Anhängen.",
-      "enhanceWithAi": "Mit KI verbessern",
+      "usageHiddenAttachmentsWarning": "Anhänge sind aktiviert, aber wenn du „Verwendung“ ausblendest, fehlt in der PDF-Datei der Bezug zwischen den einzelnen Zeilen und den zugehörigen Anhängen.",
+      "enhanceWithAi": "Mit KI entwerfen",
       "enhanceWithAiDescription": "Ersetzt die unten stehenden Verwendungstexte und das Anschreiben durch KI-generierte Inhalte. Vorgenommene Bearbeitungen gehen dabei verloren.",
       "generating": "Generiere… ({{seconds}}s)",
       "aiGeneratedNote": "Inhalt mit KI generiert – vor dem Absenden prüfen.",
-      "aiGenerationFailed": "KI-Generierung fehlgeschlagen. Bitte versuchen Sie es erneut.",
-      "aiOverwriteConfirmTitle": "Ihre Bearbeitungen überschreiben?",
-      "aiOverwriteConfirmBody": "Die erneute Generierung mit KI überschreibt Ihre manuellen Bearbeitungen mit neu erzeugtem Text.",
-      "aiOverwriteAndGenerate": "Überschreiben und Generieren"
+      "aiGenerationFailed": "KI-Generierung fehlgeschlagen. Bitte versuche es erneut.",
+      "aiOverwriteConfirmTitle": "Deine Bearbeitungen überschreiben?",
+      "aiOverwriteConfirmBody": "Die erneute Generierung mit KI überschreibt deine manuellen Bearbeitungen mit neu erzeugtem Text.",
+      "aiOverwriteAndGenerate": "Überschreiben und generieren",
+      "senderHelp": "Stammt aus <houseLink>Projekteinrichtung › Haus</houseLink>. Änderungen hier gelten nur für diesen Bericht.",
+      "senderEmpty": "Kein Absender festgelegt. Trage deinen Namen und deine Adresse unter <houseLink>Projekteinrichtung › Haus</houseLink> ein.",
+      "opensNewTab": " (öffnet in einem neuen Tab)"
     },
     "table": {
       "title": {
-        "budget-overview": "Budgetübersicht",
-        "claim": "Einreichungsbericht",
+        "budget-overview": "Kostenaufstellung",
+        "claim": "Mittelabruf",
         "proof-of-funds": "Verwendungsnachweis"
       },
-      "source": "Budgetquelle",
-      "sourceType": "Quellentyp",
+      "source": "Finanzierungsquelle",
+      "sourceType": "Typ dieser Finanzierungsquelle",
       "reference": "Referenz",
       "generatedAt": "Erstellt am",
       "pageLabel": "Seite",
@@ -1466,7 +691,7 @@
       "refundNote": "(Rückerstattung)",
       "footnoteFetchFailed": "Dokument konnte nicht abgerufen werden",
       "footnoteInvalidPdf": "Dokument ist keine gültige PDF-Datei",
-      "splitFootnote": "Der angezeigte Betrag umfasst nur den dieser Quelle zugeordneten Anteil.",
+      "splitFootnote": "Der angezeigte Betrag umfasst nur den dieser Finanzierungsquelle zugeordneten Anteil.",
       "usage": "Verwendung",
       "attachmentType": {
         "quotation": "Angebot",
@@ -1486,26 +711,26 @@
       "credit_line": "Kreditlinie",
       "savings": "Ersparnisse",
       "other": "Sonstiges",
-      "discretionary": "Diskretionär"
+      "discretionary": "Eigenmittel"
     },
     "expand": {
       "expandInvoice": "Rechnungsdetails einblenden",
       "collapseInvoice": "Rechnungsdetails ausblenden",
-      "itemsHeading": "Budgetpositionen",
-      "depositsHeading": "Abschlagszahlungen & Rückerstattungen",
-      "itemsEmpty": "Keine Budgetpositionen für diese Rechnung",
+      "itemsHeading": "Kostenpositionen",
+      "depositsHeading": "Abschlagszahlungen und Rückerstattungen dieser Rechnung",
+      "itemsEmpty": "Keine Kostenpositionen für diese Rechnung",
       "depositsEmpty": "Keine Abschlagszahlungen oder Rückerstattungen für diese Rechnung",
       "excludeItemAriaLabel": "{{name}} vom Bericht ausschließen",
-      "unnamedLine": "(Unbenannte Budgetposition)",
+      "unnamedLine": "Kostenposition ohne Namen",
       "linkedColumnHeader": "Verknüpft mit",
-      "itemColumnHeader": "Position",
+      "itemColumnHeader": "Kostenposition",
       "allocatedColumnHeader": "Zugeordnet",
       "includeColumnHeader": "Einbeziehen",
       "amountColumnHeader": "Betrag",
       "statusColumnHeader": "Status",
       "datesColumnHeader": "Termine",
       "entryTypeColumnHeader": "Eintragsart",
-      "allocatedSourceColumnHeader": "Zugeordnete Quelle",
+      "allocatedSourceColumnHeader": "Finanzierungsquelle",
       "entryTypeDeposit": "Abschlagszahlung",
       "entryTypeRefund": "Rückerstattung",
       "dueDate": "Fällig",
@@ -1513,31 +738,463 @@
       "claimedDate": "Eingereicht"
     },
     "unassigned": "Nicht zugewiesen",
-    "confirmClaimExcludedItemsWarning": "{{count}} Rechnung(en) haben ausgeschlossene Positionen und behalten ihren aktuellen Einreichungsstatus – der ausgeschlossene Anteil bleibt für einen zukünftigen Bericht einreichbar.",
     "sizing": {
       "progress": "Anhanggrößen werden überprüft… {{current}} von {{total}}",
-      "fetchFailed_one": "{{count}} Anhang konnte nicht geladen werden. Überprüfen Sie die Paperless-Verbindung und versuchen Sie es erneut, oder fahren Sie ohne ihn fort.",
-      "fetchFailed_other": "{{count}} Anhänge konnten nicht geladen werden. Überprüfen Sie die Paperless-Verbindung und versuchen Sie es erneut, oder fahren Sie ohne sie fort.",
+      "fetchFailed_one": "{{count}} Anhang konnte nicht geladen werden. Überprüfe die Paperless-Verbindung und versuche es erneut, oder fahre ohne ihn fort.",
+      "fetchFailed_other": "{{count}} Anhänge konnten nicht geladen werden. Überprüfe die Paperless-Verbindung und versuche es erneut, oder fahre ohne sie fort.",
       "fetchFailedItem": "{{title}} ({{vendor}}, {{invoiceNumber}})",
       "documentFallbackTitle": "Dokument {{id}}",
       "continueAnyway": "Ohne fehlende Anhänge fortfahren"
-    }
+    },
+    "markSubmitted_one": "{{count}} Rechnung als eingereicht markieren",
+    "markSubmitted_other": "{{count}} Rechnungen als eingereicht markieren",
+    "markSubmittedNone": "Als eingereicht markieren",
+    "invoiceCount_one": "{{count}} Rechnung",
+    "invoiceCount_other": "{{count}} Rechnungen",
+    "progressPaymentCount_one": "{{count}} Abschlagszahlung",
+    "progressPaymentCount_other": "{{count}} Abschlagszahlungen",
+    "confirmClaimExcludedItemsWarning_one": "{{count}} Rechnung hat ausgeschlossene Positionen und behält ihren aktuellen Status. Der ausgeschlossene Teil kann in einem späteren Bericht eingereicht werden.",
+    "confirmClaimExcludedItemsWarning_other": "{{count}} Rechnungen haben ausgeschlossene Positionen und behalten ihren aktuellen Status. Der ausgeschlossene Teil kann in einem späteren Bericht eingereicht werden.",
+    "invoicesHelper": "{{type}} für {{source}}. {{helper}}",
+    "presetSourceMissing": "Diese Finanzierungsquelle gibt es nicht mehr. Wähle eine aus.",
+    "groupSubtotal": "Zwischensumme",
+    "paging": {
+      "loadMore": "Weitere Rechnungen anzeigen",
+      "loading": "Weitere Rechnungen werden geladen…",
+      "error": "Weitere Rechnungen konnten nicht angezeigt werden.",
+      "end": "Alle {{count}} Rechnungen angezeigt",
+      "shown": "{{count}} von {{total}} Rechnungen werden angezeigt"
+    },
+    "mark": {
+      "title_one": "{{count}} Rechnung als eingereicht markieren?",
+      "title_other": "{{count}} Rechnungen als eingereicht markieren?",
+      "total": "Gesamt: {{amount}}",
+      "moves": "Sie wechseln von „Zu zahlen“ oder „Bezahlt“ zu „Eingereicht“ für {{source}}.",
+      "confirm": "Als eingereicht markieren",
+      "busy": "Wird markiert…",
+      "zeroReason": "Wähle in Schritt 3 mindestens eine Rechnung aus."
+    },
+    "afterSend": {
+      "heading": "Nach dem Absenden",
+      "text_one": "Sobald die Bank den Bericht erhalten hat, halte die Einreichung fest. Diese Rechnung verschwindet dann aus der Liste „Mittelabruf“. Du kannst das später im Verlauf der Finanzierungsquelle rückgängig machen.",
+      "text_other": "Sobald die Bank den Bericht erhalten hat, halte die Einreichung fest. Diese {{count}} Rechnungen verschwinden dann aus der Liste „Mittelabruf“. Du kannst das später im Verlauf der Finanzierungsquelle rückgängig machen."
+    },
+    "openHistory": "Verlauf öffnen"
   },
   "common": {
-    "loading": "Wird geladen...",
-    "error": "Fehler",
+    "required": "*"
+  },
+  "companies": {
+    "list": {
+      "newCompany": "Neue Firma",
+      "trades": "Gewerke",
+      "emptyTitle": "Noch keine Firmen",
+      "emptyDescription": "Füge Firmen hinzu, mit denen du arbeitest. Danach kannst du sie mit zwei Tipps anrufen.",
+      "loadError": "Firmen konnten nicht geladen werden. Versuche es erneut.",
+      "deleteBlocked": "Diese Firma kann nicht gelöscht werden, solange Rechnungen oder Kostenpositionen sie verwenden. Entferne diese zuerst.",
+      "columns": {
+        "phone": "Telefon",
+        "contactPersons": "Ansprechpartner",
+        "lastOnSite": "Zuletzt vor Ort",
+        "email": "E-Mail",
+        "address": "Adresse",
+        "notes": "Notizen",
+        "createdAt": "Hinzugefügt am",
+        "updatedAt": "Zuletzt aktualisiert",
+        "stillToPay": "Noch zu zahlen",
+        "offers": "Angebote"
+      },
+      "offersPaid": "{{amount}} bezahlt",
+      "noOffers": "Keine Angebote",
+      "search": "Firmen durchsuchen",
+      "resultCount_one": "{{count}} Firma",
+      "resultCount_other": "{{count}} Firmen",
+      "titleHeader": "Firma",
+      "noMatch": "Keine Firmen passen dazu.",
+      "noTrade": "Kein Gewerk",
+      "sort": {
+        "name": "Name",
+        "stillToPay": "Noch zu zahlen",
+        "lastOnSite": "Zuletzt vor Ort",
+        "createdAt": "Hinzugefügt am",
+        "updatedAt": "Zuletzt aktualisiert"
+      },
+      "row": {
+        "open": "Öffnen"
+      }
+    },
+    "form": {
+      "title": "Neue Firma",
+      "name": "Name",
+      "trade": "Gewerk",
+      "tradePlaceholder": "Gewerk auswählen",
+      "phone": "Telefon",
+      "email": "E-Mail",
+      "address": "Adresse",
+      "notes": "Notizen",
+      "nameRequired": "Gib einen Namen ein.",
+      "nameTooLong": "Verwende höchstens 200 Zeichen.",
+      "emailInvalid": "Gib eine gültige E-Mail-Adresse ein."
+    },
+    "picker": {
+      "newNamed": "Neue Firma „{{name}}“"
+    }
+  },
+  "companyPage": {
+    "typeLabel": "Firma",
+    "loading": "Firma wird geladen",
+    "loadError": "Diese Firma konnte nicht geladen werden. Versuche es erneut.",
+    "notFound": "Diese Firma existiert nicht oder wurde gelöscht.",
     "retry": "Erneut versuchen",
-    "save": "Speichern",
-    "cancel": "Abbrechen",
-    "delete": "Löschen",
-    "edit": "Bearbeiten",
-    "add": "Hinzufügen",
-    "create": "Erstellen",
-    "update": "Aktualisieren",
-    "remove": "Entfernen",
-    "close": "Schließen",
-    "submit": "Absenden",
-    "required": "*",
-    "budgetSectionTitle": "Budget"
+    "addPhone": "Telefonnummer hinzufügen",
+    "deleteError": "Die Firma konnte nicht gelöscht werden. Versuche es erneut.",
+    "strip": {
+      "trade": "Gewerk",
+      "stillToPay": "Noch zu zahlen",
+      "offers": "Angebote",
+      "offersPaid": "{{amount}} bezahlt",
+      "none": "Keine",
+      "tasks": "Aufgaben",
+      "tasksOpen_one": "{{count}} offen",
+      "tasksOpen_other": "{{count}} offen",
+      "noneOpen": "Keine offen",
+      "onSite": "Vor Ort",
+      "days_one": "{{count}} Tag",
+      "days_other": "{{count}} Tage",
+      "last": "zuletzt {{date}}",
+      "noneYet": "Noch keine"
+    },
+    "sections": {
+      "phoneEmail": "Telefon und E-Mail",
+      "address": "Adresse",
+      "about": "Info"
+    },
+    "fields": {
+      "addedBy": "Hinzugefügt von"
+    },
+    "saveError": "Die Firma konnte nicht gespeichert werden. Versuche es erneut.",
+    "contactPersons": {
+      "title": "Ansprechpartner",
+      "new": "Neuer Ansprechpartner",
+      "empty": "Noch keine Ansprechpartner. Füge die Personen hinzu, mit denen du bei dieser Firma sprichst.",
+      "noPhone": "Keine Telefonnummer",
+      "nameRequired": "Gib einen Vor- oder Nachnamen ein.",
+      "form": {
+        "newTitle": "Neuer Ansprechpartner",
+        "editTitle": "Ansprechpartner bearbeiten",
+        "firstName": "Vorname",
+        "lastName": "Nachname",
+        "role": "Rolle",
+        "phone": "Telefon",
+        "email": "E-Mail",
+        "notes": "Notizen"
+      }
+    },
+    "payments": {
+      "paid": "Bezahlt",
+      "stillToPay": "Noch zu zahlen",
+      "submittedNote_one": "{{count}} eingereichte Rechnung wird nicht in „Noch zu zahlen“ mitgezählt.",
+      "submittedNote_other": "{{count}} eingereichte Rechnungen werden nicht in „Noch zu zahlen“ mitgezählt.",
+      "invoices": "Rechnungen",
+      "offers": "Angebote",
+      "progressPayments": "Abschlagszahlungen",
+      "newInvoice": "Neue Rechnung",
+      "newOffer": "Neues Angebot",
+      "invoicesEmpty": "Noch keine Rechnungen von dieser Firma.",
+      "offersEmpty": "Noch keine Angebote von dieser Firma.",
+      "allEmpty": "Noch keine Angebote, Rechnungen oder Zahlungen für diese Firma.",
+      "loadError": "Die Zahlungen dieser Firma konnten nicht geladen werden. Versuche es erneut.",
+      "due": "Fällig {{date}}",
+      "paidAmount": "{{amount}} bezahlt",
+      "stillToPayAmount": "{{amount}} noch zu zahlen",
+      "remainingOnOffer": "Restbetrag laut Angebot {{amount}}",
+      "progressPaymentTitle": "Abschlagszahlung · {{date}}",
+      "deleteError": "Die Rechnung konnte nicht gelöscht werden. Versuche es erneut."
+    },
+    "work": {
+      "tasks": "Aufgaben",
+      "purchases": "Anschaffungen",
+      "costLines": "Kostenpositionen",
+      "tasksEmpty": "Dieser Firma sind keine Aufgaben zugewiesen.",
+      "purchasesEmpty": "Keine Anschaffungen nennen diese Firma als Lieferanten.",
+      "costLinesEmpty": "Keine Kostenpositionen nennen diese Firma.",
+      "taskEnds": "Endet {{date}}",
+      "delivery": "Lieferung {{date}}",
+      "delivered": "Geliefert {{date}}",
+      "untitledLine": "Kostenposition",
+      "loadError": "Die Arbeiten dieser Firma konnten nicht geladen werden. Versuche es erneut."
+    },
+    "diary": {
+      "title": "Bautagebuch",
+      "srCount_one": ", {{count}} Eintrag",
+      "srCount_other": ", {{count}} Einträge",
+      "showAll": "Alle im Bautagebuch anzeigen",
+      "empty": "Noch kein Bautagebucheintrag nennt diese Firma.",
+      "loadError": "Die Bautagebucheinträge konnten nicht geladen werden. Versuche es erneut."
+    },
+    "history": {
+      "title": "Verlauf",
+      "empty": "Bei den Angeboten und Rechnungen dieser Firma ist noch nichts passiert.",
+      "loadError": "Der Verlauf konnte nicht geladen werden. Versuche es erneut.",
+      "retry": "Erneut versuchen",
+      "showAll": "Alle im Verlauf anzeigen"
+    }
+  },
+  "convertPage": {
+    "title": "In Endrechnung umwandeln",
+    "loadingTitle": "Angebot umwandeln",
+    "notFoundTitle": "Angebot nicht gefunden",
+    "notFound": "Dieses Angebot existiert nicht oder wurde gelöscht.",
+    "notAnOffer": "Dies ist bereits eine Endrechnung. Nur ein Angebot kann umgewandelt werden.",
+    "openInvoice": "Rechnung öffnen",
+    "retry": "Erneut versuchen",
+    "intro": "Überprüfe, wie die Beträge des Angebots zur Endrechnung werden. Nichts ändert sich, bis du bestätigst.",
+    "document": {
+      "title": "Dokument",
+      "prompt": "Fülle die Endrechnung aus einem Dokument vor.",
+      "read": "Beträge auslesen",
+      "reading": "Dokument wird gelesen…",
+      "readDone": "Dokument gelesen. Prüfe die Vorschläge.",
+      "readError": "Das Dokument konnte nicht gelesen werden. Deine Eingaben bleiben erhalten.",
+      "tryAgain": "Erneut versuchen",
+      "mismatch": "Die Summe des Dokuments {{extracted}} weicht von der Angebotssumme {{offered}} ab.",
+      "noLines": "Das Dokument enthält keine Positionen, daher wurde der Endbetrag nicht vorausgefüllt.",
+      "linkedNote": "Das ausgewählte Dokument ist mit der Endrechnung verknüpft.",
+      "label": "Quelldokument"
+    },
+    "details": {
+      "title": "Details der Endrechnung",
+      "finalAmount": "Endbetrag",
+      "date": "Rechnungsdatum",
+      "invoiceNumber": "Rechnungsnummer",
+      "dueDate": "Fälligkeitsdatum",
+      "notes": "Notizen",
+      "notesHint": "Eine Notiz mit dem Angebotsbetrag wird automatisch hinzugefügt.",
+      "status": "Status nach der Umwandlung",
+      "more": "{{amount}} ({{percent}}) mehr als das Angebot",
+      "less": "{{amount}} ({{percent}}) weniger als das Angebot",
+      "same": "Entspricht dem Angebot",
+      "errors": {
+        "amountRequired": "Gib einen Endbetrag ein.",
+        "amountPositive": "Der Endbetrag muss größer als 0 sein.",
+        "dateRequired": "Gib ein Rechnungsdatum ein.",
+        "dueDateBeforeDate": "Das Fälligkeitsdatum muss auf oder nach dem Rechnungsdatum liegen."
+      }
+    },
+    "lines": {
+      "title": "Kostenpositionen",
+      "hint": "Vorgeschlagene Beträge werden anteilig zum Endbetrag berechnet. Gib einen Betrag ein, um eine Position zu ändern, oder behalte den angebotenen Betrag.",
+      "keepAll": "Alle angebotenen Beträge beibehalten",
+      "reset": "Auf Vorschlag zurücksetzen",
+      "caption": "Kostenpositionen: angeboten, vorgeschlagen und beibehalten",
+      "columns": {
+        "line": "Position",
+        "offered": "Angeboten",
+        "proposed": "Vorgeschlagen",
+        "keep": "Beibehalten"
+      },
+      "keepVisible": "Wie angeboten beibehalten",
+      "keepAria": "Wie angeboten beibehalten: {{name}}",
+      "proposedAria": "Vorgeschlagener Betrag für {{name}}",
+      "lineInvalid": "Gib einen Betrag größer als 0 ein.",
+      "total": "Summe",
+      "noDescription": "Keine Beschreibung",
+      "remainder": {
+        "none": "Nichts mehr aufzuschlüsseln",
+        "notYetSplit": "{{amount}} nicht aufgeschlüsselt",
+        "over": "{{amount}} mehr als der Endbetrag"
+      },
+      "empty": "Dieses Angebot hat keine Kostenpositionen. Es gibt nichts anzupassen.",
+      "updated": "Vorgeschlagene Beträge aktualisiert."
+    },
+    "payments": {
+      "title": "Abschlagszahlungen",
+      "progressPayments": "Abschlagszahlungen",
+      "finalAmount": "Endbetrag",
+      "finalPayment": "Schlusszahlung",
+      "unchanged": "Abschlagszahlungen bleiben unverändert."
+    },
+    "refund": {
+      "heading": "Ausstehende Rückerstattung: {{amount}}",
+      "message": "Du hast {{amount}} mehr gezahlt als die Endrechnung. Du kannst trotzdem umwandeln. Füge eine Rückerstattung hinzu, wenn die Firma die Differenz zurückzahlt.",
+      "amount": "Betrag",
+      "dueDate": "Fälligkeitsdatum",
+      "source": "Finanzierungsquelle",
+      "noSource": "Nicht festgelegt",
+      "add": "Rückerstattung hinzufügen",
+      "recorded": "Die Rückerstattung über {{amount}} ist erfasst.",
+      "description": "Rückerstattung für die Angebotsumwandlung"
+    },
+    "actions": {
+      "convert": "In Endrechnung umwandeln",
+      "converting": "Wird umgewandelt…",
+      "saving": "Angebot wird umgewandelt…",
+      "status": "Endbetrag {{final}} · Schlusszahlung {{payment}}"
+    },
+    "blocked": {
+      "lines": "Korrigiere die markierten Positionen.",
+      "over": "Senke die vorgeschlagenen Beträge auf den Endbetrag."
+    },
+    "errors": {
+      "saveFailed": "Das Angebot konnte nicht umgewandelt werden. Es wurde nichts geändert.",
+      "itemizedExceeds": "Die Kostenpositionen ergeben zusammen mehr als der Endbetrag. Senke die vorgeschlagenen Beträge."
+    },
+    "converted": "Angebot in Endrechnung umgewandelt.",
+    "history": {
+      "converted": "Umgewandelt von Angebot über {{amount}} am {{date}}."
+    }
+  },
+  "financing": {
+    "nouns": {
+      "source": "Finanzierungsquelle",
+      "sources": "Finanzierungsquellen",
+      "grant": "Förderprogramm",
+      "grants": "Förderprogramme",
+      "sourceTitle": "Finanzierungsquelle",
+      "grantTitle": "Förderprogramm"
+    },
+    "actions": {
+      "prepareBankReport": "Bankbericht vorbereiten",
+      "addSource": "{{object}} hinzufügen",
+      "addGrant": "{{object}} hinzufügen"
+    },
+    "groups": {
+      "sources": "Darlehen und Eigenmittel",
+      "grants": "Förderprogramme"
+    },
+    "empty": {
+      "sources": "Noch keine {{objects}}",
+      "grants": "Noch keine {{objects}}"
+    },
+    "loadError": "Finanzierung konnte nicht geladen werden.",
+    "retry": "Erneut versuchen",
+    "figures": {
+      "amount": "Betrag",
+      "allocated": "Zugeordnet",
+      "paid": "Bezahlt",
+      "submitted": "Eingereicht",
+      "unallocated": "Frei",
+      "rate": "Satz"
+    },
+    "rateValue": "Satz {{rate}}",
+    "readyToSubmit": "Einreichbar",
+    "overAllocatedBy": "Überzogen um {{amount}}",
+    "overAllocatedWarning": "Überzogen um {{amount}}. Diese Finanzierungsquelle wird über ihren Betrag hinaus genutzt.",
+    "moveLines": "Positionen verschieben…",
+    "moveToAnotherSource": "Auf eine andere Finanzierungsquelle verschieben",
+    "moved_one": "{{count}} Position nach {{name}} verschoben.",
+    "moved_other": "{{count}} Positionen nach {{name}} verschoben.",
+    "cardActions": "Aktionen für {{name}}",
+    "sourceType": {
+      "bank_loan": "Bankdarlehen",
+      "credit_line": "Kreditlinie",
+      "savings": "Ersparnisse",
+      "other": "Sonstiges",
+      "discretionary": "Eigenmittel"
+    },
+    "grant": {
+      "cap": "Förderfähig bis",
+      "payoutCap": "Zahlt höchstens",
+      "countNote": {
+        "notYet": "Dieses Förderprogramm zählt noch nicht zu „Noch verfügbar“. Nur genehmigte und erhaltene Förderprogramme zählen.",
+        "rejected": "Dieses Förderprogramm wurde abgelehnt. Es zählt nicht zu „Noch verfügbar“."
+      },
+      "noCap": "Ohne Obergrenze",
+      "expected": "Erwartet",
+      "covered": "Abgedeckte Posten",
+      "coveredCount_one": "{{count}} Aufgabe oder Anschaffung",
+      "coveredCount_other": "{{count}} Aufgaben und Anschaffungen",
+      "deadline": "Frist",
+      "overdue": "Überfällig",
+      "fixedReductionField": "Feste Minderung",
+      "explanationTitle": "So wird die erwartete Förderung berechnet",
+      "explanation": "Erwartet sind {{rate}} von {{covered}} abgedeckten Kosten, höchstens {{cap}}.",
+      "explanationNoCap": "Erwartet sind {{rate}} von {{covered}} abgedeckten Kosten.",
+      "explanationFixed": "Erwartet sind {{amount}} je abgedeckter Aufgabe oder Anschaffung, höchstens {{cap}}.",
+      "explanationFixedNoCap": "Erwartet sind {{amount}} je abgedeckter Aufgabe oder Anschaffung."
+    },
+    "grantChips": {
+      "more": "Förderprogramme: {{names}}"
+    },
+    "itemKind": {
+      "work_item": "Aufgabe",
+      "household_item": "Anschaffung"
+    },
+    "work": {
+      "link": "Aufgaben / Anschaffungen verknüpfen",
+      "linkCount_one": "{{count}} Aufgabe oder Anschaffung verknüpfen",
+      "linkCount_other": "{{count}} Aufgaben und Anschaffungen verknüpfen",
+      "linked_one": "{{count}} Aufgabe oder Anschaffung verknüpft.",
+      "linked_other": "{{count}} Aufgaben und Anschaffungen verknüpft.",
+      "empty": "Noch keine abgedeckten Posten.",
+      "emptyDetail": "Die erwartete Förderung beträgt {{amount}}, bis du Aufgaben oder Anschaffungen verknüpfst.",
+      "removeChip": "{{name}} entfernen",
+      "selected": "{{count}} ausgewählt"
+    },
+    "sections": {
+      "details": "Details",
+      "allocation": "Zuordnung",
+      "eligibility": "Förderfähigkeit"
+    },
+    "fields": {
+      "name": "Name",
+      "type": "Typ",
+      "amount": "Betrag",
+      "interestRate": "Zinssatz",
+      "status": "Status",
+      "terms": "Bedingungen",
+      "reference": "Referenz",
+      "contactAddress": "Kontaktadresse",
+      "notes": "Notizen",
+      "rate": "Satz (%)",
+      "items": "Förderfähige Aufgaben und Anschaffungen",
+      "categories": "Kostenkategorien",
+      "noCategory": "Ohne Kategorie",
+      "includesNoCategory": "Schließt Kosten ohne Kategorie ein",
+      "onlyNoCategory": "Nur Kosten ohne Kategorie",
+      "description": "Beschreibung",
+      "eligibility": "Förderfähigkeit",
+      "deadline": "Frist"
+    },
+    "hints": {
+      "rate": "Anteil der abgedeckten Kosten, den das Förderprogramm übernimmt",
+      "categories": "Nur Kosten in diesen Kategorien zählen",
+      "cap": "Nur Kosten bis zu diesem Betrag zählen. Ohne Eintrag gibt es keine Obergrenze.",
+      "payoutCap": "Die Förderung zahlt nie mehr als diesen Betrag. Ohne Eintrag gibt es keine Obergrenze."
+    },
+    "errors": {
+      "itemsRequired": "Wähle mindestens eine Aufgabe oder Anschaffung.",
+      "nameRequired": "Gib einen Namen ein.",
+      "amountInvalid": "Gib einen Betrag größer als 0 ein.",
+      "amountMinimum": "Gib einen Betrag von mindestens 0,01 ein.",
+      "interestInvalid": "Gib einen Zinssatz zwischen 0 und 100 ein.",
+      "rateInvalid": "Gib einen Satz größer als 0 und bis zu 100 ein.",
+      "amountNotNegative": "Gib einen Betrag von 0 oder mehr ein."
+    },
+    "form": {
+      "titleNewSource": "Neue Finanzierungsquelle",
+      "titleNewGrant": "Neues Förderprogramm",
+      "added": "{{name}} hinzugefügt."
+    },
+    "deleted": "{{name}} gelöscht.",
+    "sourcePage": {
+      "notFound": "Diese Finanzierungsquelle konnte nicht gefunden werden.",
+      "loadError": "Die Finanzierungsquelle konnte nicht geladen werden.",
+      "saveError": "Die Änderungen konnten nicht gespeichert werden. Bitte versuche es erneut.",
+      "deleteError": "Die Finanzierungsquelle konnte nicht gelöscht werden. Bitte versuche es erneut."
+    },
+    "history": {
+      "title": "Verlauf",
+      "empty": "Noch kein Verlauf vorhanden.",
+      "loadError": "Der Verlauf konnte nicht geladen werden.",
+      "retry": "Erneut versuchen",
+      "showAll": "Alle im Verlauf anzeigen"
+    },
+    "grantPage": {
+      "notFound": "Dieses Förderprogramm konnte nicht gefunden werden.",
+      "loadError": "Das Förderprogramm konnte nicht geladen werden.",
+      "saveError": "Die Änderungen konnten nicht gespeichert werden. Bitte versuche es erneut.",
+      "deleteError": "Das Förderprogramm konnte nicht gelöscht werden. Bitte versuche es erneut."
+    }
   }
 }

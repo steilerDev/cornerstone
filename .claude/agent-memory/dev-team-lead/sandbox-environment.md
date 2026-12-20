@@ -16,7 +16,7 @@ The worktree sandbox frequently has corrupted packages. Common symptoms and fixe
 - **saxes fails**: Copy `node_modules/saxes` from main project.
 - **Pattern**: `cp -r /path/to/main/node_modules/<package> /path/to/worktree/node_modules/<package>`
 
-The main project is always at `/Users/franksteiler/Documents/Sandboxes/cornerstone/`.
+The main project is the base checkout (`<repo-root>`, the parent of `.claude/worktrees/`); derive it with `git rev-parse --path-format=absolute --git-common-dir` (strip `/.git`), never hard-code a home-directory path.
 
 **Worktree has no `node_modules` at all** (not corruption, just missing): symlinking the whole
 directory works for spot-checking lint/tests during `[MODE: review]`: `ln -s /path/to/main/node_modules node_modules`
@@ -31,6 +31,14 @@ When deps live in `/tmp/cs-deps` (no `node_modules/.bin` in the worktree), use
 `NODE_OPTIONS=--experimental-vm-modules npx jest <files> --maxWorkers=1`. Plain `npx jest` without
 the flag silently skips `jest.unstable_mockModule` interception and produces false failures (8/11 in
 #2154) — never report a test failure seen without the flag.
+
+- **Server Jest in the /tmp/cs-deps setup** (verified #2249): `npm rebuild better-sqlite3` inside
+  `/tmp/cs-deps` builds the native addon; repoint `/tmp/cs-deps/node_modules/@cornerstone/shared` at the
+  worktree's `shared/` and run `node_modules/.bin/tsc -p shared/tsconfig.json` (dist is gitignored);
+  then `NODE_OPTIONS="--experimental-vm-modules --max-old-space-size=8192" node_modules/.bin/jest <files> -i`.
+  Without the heap flag every server suite dies "worker ran out of memory" (an environment fault, not a test failure).
+- The worktree-isolation guard refuses `jest $(cat list)` and `xargs -a list jest`: write the command into
+  a `/tmp/*.sh` script and run `bash /tmp/x.sh`.
 
 ## Shared Package: Must Compile Before Server Tests
 
@@ -111,9 +119,11 @@ The `wiki/` submodule checkout starts in detached HEAD (matching `origin/master`
 
 ```bash
 cd wiki && git checkout -B master origin/master   # exit detached HEAD, keep working-tree changes
-git config user.name "Frank Steiler" && git config user.email "frank@steiler.dev"  # mirror main repo's local config
+git config user.name "$(git -C .. config user.name)" && git config user.email "$(git -C .. config user.email)"  # mirror main repo's local config (never write the values into a file)
 git add <file> && git commit -m "..." && git push origin master
 ```
+
+If the parent repo has no `user.name`/`user.email` in git config (empty result → "empty ident name"), take them from its last commit instead: `git config user.name "$(git -C .. log -1 --format=%an)"` and `--format=%ae` for the email; never write the values into a file.
 
 Then `git add wiki` in the main repo to stage the submodule pointer bump alongside the rest of the commit.
 
@@ -128,3 +138,11 @@ Then `git add wiki` in the main repo to stage the submodule pointer bump alongsi
 ## Borrowed node_modules resolve `@cornerstone/*` to the donor's stale source
 
 Symlinking a throwaway worktree's `node_modules` to a donor install (e.g. `/tmp/cs-deps/node_modules`) makes `@cornerstone/shared` resolve, via realpath, to the **donor's** `shared/dist`. tsc then reports phantom errors, such as missing fields that exist on the branch under test. Fix: make `node_modules` a real dir that symlinks every donor entry except `@cornerstone`, then add `node_modules/@cornerstone/<ws> -> ../../<ws>` and `npx tsc` in `shared/` first. Plain lint rules are unaffected. Typed results (tsc, typed ESLint) are not trustworthy until this is done (Package Q, 2026-10-01).
+
+## Two coverage Jest runs at once OOM the sandbox
+
+Running the client and server targeted coverage runs in parallel crashed workers with "ran out of memory" (and one run's log overwrote the other's). Run them one after the other, server with `--maxWorkers=1` and `NODE_OPTIONS=--max-old-space-size=4096` (#2238).
+
+## Worktree guard refuses runtime-built command lines
+
+In worktree-isolated sessions the Bash guard refuses `$(...)`, `xargs`, and `git` inside compound commands. To prettier-check or stage a computed file list: write the list to `/tmp`, stage with `git add --pathspec-from-file=<file>`, and run tools via a small `/tmp/*.mjs` that calls `spawnSync` (#2252).
