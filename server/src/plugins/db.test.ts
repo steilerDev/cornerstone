@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach } from '@jest/globals';
+import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach } from '@jest/globals';
 import {
   mkdtempSync,
   rmSync,
@@ -12,10 +12,16 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import Database from 'better-sqlite3';
 import { buildApp } from '../app.js';
-import { runMigrations } from '../db/migrate.js';
+import { runMigrations, listMigrationFiles } from '../db/migrate.js';
+import { setMigratedTemplateForTesting } from '../db/migrationTemplate.js';
 import type { FastifyInstance } from 'fastify';
 
 describe('Database Plugin', () => {
+  // These tests cover the production path (every migration replayed); setupTests turns the
+  // migrated-image hook on for everyone else.
+  beforeAll(() => setMigratedTemplateForTesting(false));
+  afterAll(() => setMigratedTemplateForTesting(true));
+
   let app: FastifyInstance;
   let tempDir: string;
   let dbPath: string;
@@ -429,6 +435,101 @@ describe('Database Plugin', () => {
       // Guards: dropping the :memory: guard (startup would throw on the cwd's marker)
       expect(app.db.$client.prepare('SELECT 1 AS v').get()).toEqual({ v: 1 });
       expect(readFileSync(join(tempDir, '.restore-state.json'), 'utf-8')).toBe('{not json');
+    });
+  });
+
+  describe('migrated template path (#2431)', () => {
+    type SchemaRow = { type: string; name: string; tbl_name: string; sql: string | null };
+
+    function snapshot(db: Database.Database): {
+      schema: SchemaRow[];
+      migrations: string[];
+      counts: Record<string, number>;
+    } {
+      const schema = db
+        .prepare('SELECT type, name, tbl_name, sql FROM sqlite_master ORDER BY type, name')
+        .all() as SchemaRow[];
+      const migrations = (
+        db.prepare('SELECT name FROM _migrations ORDER BY name').all() as Array<{ name: string }>
+      ).map((r) => r.name);
+      const counts: Record<string, number> = {};
+      for (const row of schema.filter((r) => r.type === 'table')) {
+        counts[row.name] = (
+          db.prepare(`SELECT COUNT(*) AS n FROM "${row.name}"`).get() as { n: number }
+        ).n;
+      }
+      return { schema, migrations, counts };
+    }
+
+    async function snapshotOfFreshApp(file: string): Promise<ReturnType<typeof snapshot>> {
+      process.env.DATABASE_URL = file;
+      const built = await buildApp();
+      try {
+        return snapshot(built.db.$client);
+      } finally {
+        await built.close();
+      }
+    }
+
+    afterEach(() => setMigratedTemplateForTesting(false));
+
+    it('builds the same schema, migration list and row counts as replaying every migration', async () => {
+      setMigratedTemplateForTesting(false);
+      const replayed = await snapshotOfFreshApp(join(tempDir, 'replayed.db'));
+      setMigratedTemplateForTesting(true);
+      const fromTemplate = await snapshotOfFreshApp(join(tempDir, 'template.db'));
+
+      expect(replayed.migrations.length).toBeGreaterThan(50);
+      expect(fromTemplate.migrations).toEqual(replayed.migrations);
+      expect(fromTemplate.schema).toEqual(replayed.schema);
+      expect(fromTemplate.counts).toEqual(replayed.counts);
+    });
+
+    it('opens a file database from the template in WAL mode with the search functions registered', async () => {
+      setMigratedTemplateForTesting(true);
+      app = await buildApp();
+
+      expect(app.db.$client.pragma('journal_mode', { simple: true })).toBe('wal');
+      expect(app.db.$client.prepare("SELECT fold('Müller') AS f").get()).toEqual({ f: 'muller' });
+    });
+
+    it('keeps two in-memory databases from the same image independent', async () => {
+      setMigratedTemplateForTesting(true);
+      process.env.DATABASE_URL = ':memory:';
+      const first = await buildApp();
+      const second = await buildApp();
+      try {
+        first.db.$client.exec('CREATE TABLE only_in_first (id INTEGER)');
+        first.db.$client.exec('INSERT INTO only_in_first VALUES (1)');
+
+        const seen = second.db.$client
+          .prepare("SELECT name FROM sqlite_master WHERE name = 'only_in_first'")
+          .all();
+        expect(seen).toEqual([]);
+        expect(first.db.$client.prepare('SELECT COUNT(*) AS n FROM only_in_first').get()).toEqual({
+          n: 1,
+        });
+      } finally {
+        await first.close();
+        await second.close();
+      }
+    });
+
+    it('replays migrations on an existing database file and keeps its rows', async () => {
+      setMigratedTemplateForTesting(true);
+      const firstMigration = listMigrationFiles()[0] as string;
+      const early = new Database(dbPath);
+      runMigrations(early, undefined, { quiet: true, only: new Set([firstMigration]) });
+      early.exec("CREATE TABLE canary (v TEXT); INSERT INTO canary VALUES ('kept');");
+      early.close();
+
+      app = await buildApp();
+
+      expect(app.db.$client.prepare('SELECT v FROM canary').all()).toEqual([{ v: 'kept' }]);
+      const applied = app.db.$client.prepare('SELECT COUNT(*) AS n FROM _migrations').get() as {
+        n: number;
+      };
+      expect(applied.n).toBe(listMigrationFiles().length);
     });
   });
 });

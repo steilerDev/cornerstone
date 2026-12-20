@@ -33,7 +33,7 @@ When launched standalone: per CLAUDE.md > Agent Context Discipline, read the rel
 
 ## Validation
 
-Before handing back: `npm run lint:fix`, `npm run format`, then `npm run lint` — must be clean (CLAUDE.md > Local Validation Policy). Do not run `npm test`/`typecheck`/`build` manually; CI Quality Gates own full validation.
+Before handing back: `npm run lint:fix`, `npm run format`, then `npm run lint` — must be clean (CLAUDE.md > Local Validation Policy). If you changed `.ts`/`.tsx` files, also run the per-workspace `npx tsc --noEmit -p <workspace>/tsconfig.json` (Jest is transpile-only and reports no type errors). Do not run `npm test`, the full `npm run typecheck` or `npm run build` manually; CI Quality Gates own full validation.
 
 ## Boundaries
 

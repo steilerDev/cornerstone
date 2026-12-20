@@ -85,7 +85,7 @@ Feature branches are created from `beta` and merged back to `beta` via **squash 
 
 **E2E Gates** run on PRs to `main` only:
 
-- All 16 E2E shards × 3 viewports (desktop/tablet/mobile)
+- All 16 E2E jobs, sharded per viewport: desktop ×4, tablet ×6, mobile ×6
 - All shards must pass; fail-fast enabled (first unrecoverable failure stops the shard)
 
 For details on gates and enforcement, see [CI & Guardrails](quality-gates).

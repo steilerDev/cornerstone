@@ -35,7 +35,7 @@ Every PR targeting `beta` or `main` must pass these automated checks:
 
 ### End-to-End Smoke Tests
 
-- **E2E Smoke** (Playwright): Desktop Chromium only. Full 16-shard × 3-viewport suite runs in the background for visibility.
+- **E2E Smoke** (Playwright): Desktop Chromium only. The full E2E suite (16 jobs, sharded per viewport: desktop ×4, tablet ×6, mobile ×6) runs in the background for visibility.
 
 ### Trailer Check
 
@@ -48,7 +48,7 @@ Every PR targeting `beta` or `main` must pass these automated checks:
 
 PRs targeting `main` must additionally pass:
 
-- **All 16 E2E shards × 3 viewports**: Desktop, tablet, and mobile
+- **All 16 E2E jobs, sharded per viewport**: desktop ×4, tablet ×6, and mobile ×6
 - **Fail-fast enabled**: First non-recoverable failure stops the shard and cancels remaining shards
 - **Timeout**: 15 minutes per shard
 

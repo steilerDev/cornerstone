@@ -283,7 +283,16 @@ npm run lint        # must report zero warnings or errors (CI-enforced)
 
 If `npm run lint` still reports warnings or errors after auto-fix, they must be resolved before handback. Repo-wide `npm run format` is drift-free (`wiki/` is Prettier-ignored). The dev-team-lead validates lint cleanliness as part of `[MODE: review]` — work with outstanding lint issues is returned for fixes.
 
-**Do NOT run `npm test`, `npm run typecheck`, or `npm run build` manually.** CI Quality Gates (typecheck + test + build) run on every PR and own full validation.
+**Agents that change `.ts`/`.tsx` files (tests included) MUST also type-check each workspace they touched before handback**, because Jest is transpile-only and does not report type errors (see Testing › Testing Approach):
+
+```bash
+npx tsc --noEmit -p server/tsconfig.json   # likewise client/, shared/ or e2e/
+npx tsc --noEmit -p tsconfig.mocks.json    # when root __mocks__/ changed
+```
+
+Server and client read `@cornerstone/shared` from `shared/dist`, so after a `shared/` change run `npm run build -w shared` before checking them. It must report zero errors.
+
+**Do NOT run `npm test`, the full `npm run typecheck`, or `npm run build` manually.** CI Quality Gates (typecheck + test + build) run on every PR and own full validation; the per-workspace `tsc --noEmit` above is the only local type check.
 
 To validate your work: **commit and push**. After pushing, **always wait for the required CI gates to pass** before proceeding to the next step. When running tests locally: only run specific files (`npx jest path/to/specific.test.ts --maxWorkers=1`), never the full suite — the sandbox is resource-constrained and CI owns full validation.
 
@@ -476,6 +485,7 @@ cornerstone/
 
 - All endpoints under `/api/` prefix, except the protocol endpoints `/.well-known/oauth-*`, `/oauth/*` and `/mcp` (ADR-043), which use RFC/MCP shapes and authenticate themselves
 - **OAuth access tokens (`csat_`)** work on `/api/*` only together with the per-boot MCP dispatch marker (inside an MCP tool call). Their reach is `server/src/plugins/oauthPolicy.ts`: `project` = the personal-token policy minus the 7 file-transfer routes, plus `GET /api/config`; `admin` = the 7 user and backup administration routes; both only for MCP tool routes (catalogued and not excluded, `isToolRouteKey` in `server/src/mcp/toolRoutes.ts`); the never list and every non-tool route answer `403 SESSION_REQUIRED`. A new route that manages credentials or the own account goes on its never list. Every new `/api` route is added to `server/src/test-helpers/apiTokenRoutes.ts` **and** gets exactly one of: an MCP tool entry in `server/src/mcp/toolCatalog.ts` (one-line English summary, hints that differ from the method default, `input` when the route has no querystring and no body schema) or an exclusion with a reason (`file-transfer`, `session-only`, `auth-flow`, `infrastructure`) and a note in `server/src/mcp/toolExclusions.ts`. The parity test `server/src/mcp/toolRegistry.test.ts` fails until it has one; a route with neither is never exposed to MCP or reachable with an OAuth token (an error is logged at startup).
+- `server/src/app.ts` registers every route plugin as `withDisplayName(xRoutes)`; a new route plugin also raises the count pinned in `server/src/app.pluginNames.test.ts` (wiki Architecture › Plugin Registration Order (Updated))
 - Standard error response shape:
   ```json
   { "error": { "code": "MACHINE_READABLE_CODE", "message": "Human-readable", "details": {} } }
@@ -584,6 +594,8 @@ The application supports multiple locales (English and German) via `i18next` and
 ### Testing Approach
 
 - **Unit & integration tests**: Jest with ts-jest (co-located with source: `foo.test.ts` next to `foo.ts`)
+- **Jest does not type-check** (#2431): every ts-jest transform is transpile-only (`isolatedModules`, `diagnostics: false`). A type error in a test or in production code shows only in `npm run typecheck` (CI "Type check" step) or the per-workspace `tsc --noEmit` of the Local Validation Policy, never in a local `npx jest <file>` run.
+- **Server test setup** (#2431, `server/src/test/setupTests.ts`): new databases open from a migrated template (a test that must exercise migration replay calls `setMigratedTemplateForTesting(false)`), and `rebindSqliteAddonForTestFile()` rebinds better-sqlite3 per test file, so database errors are `instanceof Error` in every file whatever the file order (wiki Architecture › Fastify Database Plugin).
 - **API integration tests**: Fastify's `app.inject()` method (no HTTP server needed)
 - **E2E tests**: Playwright (runs against built app)
   - E2E test files live in `e2e/tests/` (separate workspace, not co-located with source)
@@ -599,7 +611,7 @@ The application supports multiple locales (English and German) via `i18next` and
 
 Coverage is enforced through three mechanisms:
 
-- **CI**: 6 Jest shards (2 workers each — the 4-vCPU runners have only 2 physical cores; 3 workers measured ~2x slower per file) upload a `coverage-report` artifact (retained 30 days) — inspect via the CI run for per-file percentages. Shards are packed by recorded per-file runtime (`scripts/jest-shard-sequencer.mjs` + `scripts/jest-timings.json`), not path hash. When shard durations drift apart (e.g. after adding or splitting a slow test file), refresh the weights from a green run with `node scripts/update-jest-timings.mjs <run-id>` and commit the JSON. Keep any single test file well under a shard's ~6 minute test budget — `--shard` cannot subdivide a file, so one slow file sets its shard's floor. CI uses Jest's default 5 s `testTimeout`; a test needing more is a performance bug to profile (`node --cpu-prof`), not a timeout to raise.
+- **CI**: 6 Jest shards (2 workers each — the 4-vCPU runners have only 2 physical cores; 3 workers cut shard time only ~10% in #2431, gave Quality Gates no gain and broke a timing-sensitive test) upload a `coverage-report` artifact (retained 30 days) — inspect via the CI run for per-file percentages. Shards are packed by recorded per-file runtime (`scripts/jest-shard-sequencer.mjs` + `scripts/jest-timings.json`), not path hash. When shard durations drift apart (e.g. after adding or splitting a slow test file), refresh the weights from a green run with `node scripts/update-jest-timings.mjs <run-id>` and commit the JSON. Keep any single test file well under a shard's ~4.5 minute test budget — `--shard` cannot subdivide a file, so one slow file sets its shard's floor. CI uses Jest's default 5 s `testTimeout`; a test needing more is a performance bug to profile (`node --cpu-prof`), not a timeout to raise.
 - **Test file parity**: dev-team-lead `[MODE: review]` rejects production files without a corresponding test file (`VERDICT: CHANGES_REQUIRED` → routed to `qa-integration-tester`) — type-only files, pure re-export barrels, and configuration are exempt (see `.claude/checklists/implementation-checklist.md`).
 - **Local**: QA runs `npx jest path/to/file.test.ts --coverage --coverageReporters=text --maxWorkers=1` before committing; 95%+ required.
 
@@ -634,7 +646,7 @@ npm run dev                   # Start server (port 3000) + client dev server (po
 | `npm run test:collect`     | List all tests (suites + names) without executing them                          |
 | `npm run lint`             | Lint all code                                                                   |
 | `npm run format`           | Format all code                                                                 |
-| `npm run typecheck`        | Type-check all packages (shared, server, client, e2e)                           |
+| `npm run typecheck`        | Type-check all packages (shared, server, client, e2e) and root `__mocks__/`     |
 | `npm run test:e2e:smoke`   | Run E2E smoke tests (desktop/Chromium only)                                     |
 | `npm run db:migrate`       | Run pending SQL migrations                                                      |
 | `npm run docs:dev`         | Start docs site dev server (port 3001)                                          |

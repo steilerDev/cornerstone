@@ -134,8 +134,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # 6 shards x 2 workers targets 5-10 min per job (~1m45s of setup plus
-        # ~6.5 min of tests). Shards are packed by recorded runtime, not path hash —
+        # 6 shards x 2 workers: jobs take 3.5-5.5 min (~1 min of setup plus
+        # ~2.5-4.5 min of tests). Shards are packed by recorded runtime, not path hash —
         # see scripts/jest-shard-sequencer.mjs. If shards drift apart, refresh the
         # weights from a green run: `node scripts/update-jest-timings.mjs <run-id>`.
         shardIndex: [1, 2, 3, 4, 5, 6]
@@ -159,14 +159,15 @@ jobs:
 
       - name: Run tests (shard ${{ matrix.shardIndex }}/${{ matrix.shardTotal }})
         env:
-          NODE_OPTIONS: --max-old-space-size=6144
+          NODE_OPTIONS: --max-old-space-size=4096
           JEST_TIMINGS_FILE: jest-timings/shard-${{ matrix.shardIndex }}.json
         # --maxWorkers=2, not 3/4: the runner is 4 vCPU but only 2 physical cores
-        # (2 threads each). Measured on PR #2114 (run 36722807521): 3 workers
-        # inflated every file ~2x (server suites 25 s -> 70 s, SearchPicker parts
-        # ~450 s -> 630-810 s) and total worker-time 9.3k s -> 12.0k s, so the
-        # extra worker added contention, not throughput. (Those figures predate the
-        # nwsapi 2.2.28 fix below and are inflated, but the core count is not.)
+        # (2 threads each). Measured with ts-jest transpile-only (#2431): 2 workers
+        # (run 50671570166) -> Test jobs 204-334 s; 3 workers (run 50672269731) ->
+        # 175-284 s, but Quality Gates is then bounded by Static Analysis and
+        # Docker -> E2E smoke (~6 min), so no end-to-end gain, and the extra load
+        # made a timing-sensitive test fail (backupUploadService "one upload at a
+        # time"). Heap 4096 MB is enough without the per-file type-check.
         #
         # No --testTimeout override: the picker-family slowness that once needed
         # 60-240 s ceilings (#2076/#2077/#2078) was nwsapi 2.2.27 (jsdom's selector
