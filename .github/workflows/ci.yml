@@ -159,7 +159,7 @@ jobs:
 
       - name: Run tests (shard ${{ matrix.shardIndex }}/${{ matrix.shardTotal }})
         env:
-          NODE_OPTIONS: --max-old-space-size=6144
+          NODE_OPTIONS: --max-old-space-size=4096
           JEST_TIMINGS_FILE: jest-timings/shard-${{ matrix.shardIndex }}.json
         # --maxWorkers=2, not 3/4: the runner is 4 vCPU but only 2 physical cores
         # (2 threads each). Measured on PR #2114 (run 36722807521): 3 workers
@@ -172,7 +172,7 @@ jobs:
         # 60-240 s ceilings (#2076/#2077/#2078) was nwsapi 2.2.27 (jsdom's selector
         # engine) recursing on `:modal`, which floating-ui checks on every
         # positioning pass — ~280 ms per call. Fixed upstream in nwsapi 2.2.28.
-        run: node --experimental-vm-modules node_modules/.bin/jest --shard=${{ matrix.shardIndex }}/${{ matrix.shardTotal }} --coverage --coverageReporters=json --maxWorkers=2 --workerIdleMemoryLimit=2048MB --reporters=default --reporters=./scripts/jest-timing-reporter.mjs
+        run: node --experimental-vm-modules node_modules/.bin/jest --shard=${{ matrix.shardIndex }}/${{ matrix.shardTotal }} --coverage --coverageReporters=json --maxWorkers=3 --workerIdleMemoryLimit=2048MB --reporters=default --reporters=./scripts/jest-timing-reporter.mjs
 
       - name: Rename coverage for merge
         if: ${{ always() }}
