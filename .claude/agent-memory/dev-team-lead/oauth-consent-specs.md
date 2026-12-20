@@ -28,7 +28,9 @@ Found at spec time for #2422; reusable for any shell-less page, OAuth/MCP UI or 
    counts in `routeMap.test.ts` (entries, ids) move.
 8. `window.location.assign` is non-configurable in jsdom: wrap it in a one-function lib module.
 9. "Ignores a response after unmount" tests cannot fail under React 19 (unmount empties the document; late setState is a silent no-op). Spec stale-response guards with failable tests instead: StrictMode double load (older load settles late) or a URL-param switch A→B with A answering/failing late. Sweep the whole file for the pattern in the first fix spec, not one test per round.
-10. A second cancel inside a loader (beside the effect cleanup) is dead when Retry only appears after a settled load; check reachability before accepting "defence in depth".
+10. A new card on Account breaks the E2E section-order specs (`account-layout.spec.ts`, `member-access.spec.ts` E5b, `main h2` lists, geometry tuples); grep `'API access',` in e2e/ when adding a Settings card.
+11. WebKit (tablet/mobile projects): `page.goto` from a page whose main document was `route.fulfill`ed on another origin (the loopback callback) fails with Playwright's internal "Error: Assertion error". One loopback landing per test, as its last step; never navigate back.
+12. A second cancel inside a loader (beside the effect cleanup) is dead when Retry only appears after a settled load; check reachability before accepting "defence in depth".
 
 **Why:** none of these were visible from the ADR, the AC or the UX spec.
 **How to apply:** check them on any story that adds a shell-less route, OAuth UI or new en copy.

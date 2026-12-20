@@ -128,6 +128,10 @@ export async function refreshToken(
 /**
  * Answers every browser request to the loopback origin with a tiny page, so the redirect after
  * Allow or Deny completes without a listener. Returns the URLs it saw.
+ *
+ * In a test that also runs on WebKit (the `@responsive` tablet and mobile projects), landing here
+ * must be the last navigation: on WebKit, navigating away from a page fulfilled on another origin
+ * fails inside Playwright. The desktop-only `consent-flow.spec.ts` may navigate on.
  */
 export async function interceptLoopback(page: Page): Promise<string[]> {
   const seen: string[] = [];

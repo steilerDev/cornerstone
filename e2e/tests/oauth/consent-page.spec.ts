@@ -9,7 +9,8 @@
  * Scenarios:
  * - 8  Layout: Deny before Allow, targets >= 44 px, stacked below 640 px, a row from 640 px,
  *      no sideways overflow at 320 px with a 100-character name; dark mode
- * - 9  Allow and Deny post the right bodies and land on the loopback URL
+ * - 9a-c Allow (project only, with Administration) and Deny post the right bodies and land on the
+ *      redirect URL
  * - 10 Grant limit (409): banner, focused "Open Connected apps" link, the link opens the card
  * - 11 A decision 404 -> not available; a load error -> Retry -> consent
  * - 12 Redirect fallback text after 5 s (loopback aborted); no link to the redirect
@@ -109,32 +110,46 @@ test.describe('OAuth consent page (mocked)', { tag: '@responsive' }, () => {
     await expectLegibleInDark(consent.redirectFact);
   });
 
-  test('9: Allow and Deny post the right bodies and land on the redirect URL', async ({ page }) => {
+  test('9a: Allow without the admin box posts project only and lands on the redirect URL', async ({
+    page,
+  }) => {
     await mockConsentRequest(page, adminConsentView());
     const decision = await mockDecision(page, { status: 200 });
     await interceptLoopback(page);
     const consent = await openConsent(page);
 
-    // Allow without the admin box: project only
     await consent.allow();
-    const redirect = await waitForLoopback(page);
-    expect(redirect.href).toBe(MOCK_CALLBACK_URL);
-    expect(decision.bodies).toEqual([{ decision: 'allow', scopes: ['project'] }]);
 
-    // Allow with the admin box ticked: project and admin
-    await consent.goto(A11Y_CONSENT_REQUEST_ID);
-    await consent.waitForForm();
+    const redirect = await waitForLoopback(page);
+    expect(decision.bodies).toEqual([{ decision: 'allow', scopes: ['project'] }]);
+    expect(redirect.href).toBe(MOCK_CALLBACK_URL);
+  });
+
+  test('9b: Allow with the admin box posts project and admin', async ({ page }) => {
+    await mockConsentRequest(page, adminConsentView());
+    const decision = await mockDecision(page, { status: 200 });
+    await interceptLoopback(page);
+    const consent = await openConsent(page);
+
     await consent.adminCheckbox.check();
     await consent.allow();
-    await waitForLoopback(page);
-    expect(decision.bodies[1]).toEqual({ decision: 'allow', scopes: ['project', 'admin'] });
 
-    // Deny sends no scopes
-    await consent.goto(A11Y_CONSENT_REQUEST_ID);
-    await consent.waitForForm();
+    const redirect = await waitForLoopback(page);
+    expect(decision.bodies).toEqual([{ decision: 'allow', scopes: ['project', 'admin'] }]);
+    expect(redirect.href).toBe(MOCK_CALLBACK_URL);
+  });
+
+  test('9c: Deny posts no scopes', async ({ page }) => {
+    await mockConsentRequest(page, consentView());
+    const decision = await mockDecision(page, { status: 200 });
+    await interceptLoopback(page);
+    const consent = await openConsent(page);
+
     await consent.deny();
-    await waitForLoopback(page);
-    expect(decision.bodies[2]).toEqual({ decision: 'deny' });
+
+    const redirect = await waitForLoopback(page);
+    expect(decision.bodies).toEqual([{ decision: 'deny' }]);
+    expect(redirect.href).toBe(MOCK_CALLBACK_URL);
   });
 
   test('10: the grant limit shows a banner and a focused link to Connected apps', async ({
