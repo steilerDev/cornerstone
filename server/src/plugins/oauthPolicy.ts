@@ -6,12 +6,13 @@
  * - `admin`: additionally the user and backup administration routes.
  * - The never list is session-only for every scope.
  *
- * Seam for #2423: the tool registry adds a second condition (a route is allowed only if it
- * is also a registered tool route). Until then this policy alone decides. #2423 feeds the
- * exported lists to its parity test.
+ * A route is allowed only if it is also a tool route: listed in `server/src/mcp/toolCatalog.ts`
+ * and not in `toolExclusions.ts` (ADR-043 §11). A new /api route without a catalog entry is
+ * therefore never reachable with an OAuth token.
  */
 import type { OAuthScope } from '@cornerstone/shared';
 import { isApiTokenRouteAllowed, normalizeRouteUrl } from './apiTokenPolicy.js';
+import { isToolRouteKey } from '../mcp/toolRoutes.js';
 
 export type OAuthRouteDecision = 'allowed' | 'insufficient_scope' | 'session_required';
 
@@ -74,11 +75,14 @@ export function isOAuthRouteAllowed(
   if (key === 'PATCH /api/users/:id' && String(params?.id) === userId) {
     return 'session_required';
   }
-  if (OAUTH_ADMIN_ROUTES.has(key)) {
-    return scopes.includes('admin') ? 'allowed' : 'insufficient_scope';
-  }
   if (OAUTH_FILE_TRANSFER_ROUTES.has(key)) {
     return 'session_required';
+  }
+  if (!isToolRouteKey(key)) {
+    return 'session_required';
+  }
+  if (OAUTH_ADMIN_ROUTES.has(key)) {
+    return scopes.includes('admin') ? 'allowed' : 'insufficient_scope';
   }
   if (key === 'GET /api/config') {
     return 'allowed';

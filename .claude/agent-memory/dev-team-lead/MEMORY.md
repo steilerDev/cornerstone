@@ -101,4 +101,5 @@ You operate in three modes: `[MODE: spec]`, `[MODE: review]`, `[MODE: commit]`. 
 - [Picker kind mix-ups](picker-kind-mixups.md) — cost vs purchase categories, stubbed-picker tests pin the bug, `blockers` vs effects, plural union texts
 - [API token specs](api-token-specs.md) — fastify mock for route table/log tests, srOnly disabledReason, provider-hosted form, mono font token
 - [OAuth server specs](oauth-server-specs.md) — SPA fallback vs inactive 404, auth-first on /api, pinned session-only + non-/api lists, ErrorCode→errors.json, per-boot activation captured once, backup fixtures + credential tables
+- [MCP tool registry specs](mcp-tool-registry-specs.md) — measure routes w/o DB, schema-less ambiguity, body combinators, role source, policy vs registry, binary scan, inject dot segments
 - [Backup transfer specs](backup-transfer-specs.md) — early-refusal drain, parse-before-auth 415, VACUUM INTO vs secure_delete residue, tar strict side effects, toy-DB fixtures

@@ -233,3 +233,42 @@ describe('isOAuthRouteAllowed', () => {
     );
   });
 });
+
+describe('only tool routes can be allowed (#2423)', () => {
+  // Mutation caught: dropping the tool-route check (a new route in an allowed family would then
+  // be reachable with an OAuth token without a catalog entry).
+  it.each([
+    'GET /api/areas/:id/not-a-tool',
+    'POST /api/work-items/:id/imaginary',
+    'DELETE /api/vendors/:vendorId/not-in-catalog',
+    'PATCH /api/budget-sources/:id/made-up',
+  ])('%s is session_required with either scope', (route) => {
+    expect(decide(route, ['project'], { id: 'someone-else' })).toBe('session_required');
+    expect(decide(route, ['project', 'admin'], { id: 'someone-else' })).toBe('session_required');
+  });
+
+  it('refuses a known catalog pattern under the wrong method', () => {
+    expect(decide('PUT /api/areas/:id', ['project', 'admin'])).toBe('session_required');
+    expect(decide('PUT /api/work-items', ['project', 'admin'])).toBe('session_required');
+  });
+
+  it('still allows a project catalog route and answers insufficient_scope for an admin one', () => {
+    expect(decide('GET /api/areas/:id', ['project'])).toBe('allowed');
+    expect(decide('POST /api/work-items', ['project'])).toBe('allowed');
+    expect(decide('GET /api/config', ['project'])).toBe('allowed');
+    expect(decide('POST /api/users', ['project'])).toBe('insufficient_scope');
+    expect(decide('POST /api/users', ['project', 'admin'])).toBe('allowed');
+  });
+
+  it('answers session_required for the 7 file routes even though the family is allowed', () => {
+    for (const route of FILE_ROUTES) {
+      expect([route, decide(route, ['project', 'admin'])]).toEqual([route, 'session_required']);
+    }
+  });
+
+  it('keeps the self-PATCH rule ahead of the tool check', () => {
+    expect(
+      isOAuthRouteAllowed('PATCH', '/api/users/:id', ['admin'], { id: 'u-self' }, 'u-self'),
+    ).toBe('session_required');
+  });
+});
