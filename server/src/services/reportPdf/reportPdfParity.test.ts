@@ -124,7 +124,7 @@ const CASES: ParityCase[] = [
     docs: { 0: [201], 1: [202], 2: [203], 3: [204] },
     cover: true,
     hidden: [],
-    limitBytes: 1_000_000,
+    limitBytes: 120_000,
     attachDocuments: true,
   },
 ];
@@ -178,7 +178,7 @@ describe('server report engine parity with the browser build', () => {
     clientI18n = await createClientI18n();
     docBytes.set(101, await makePdf(2));
     docBytes.set(102, await makePdf(3));
-    for (const id of [201, 202, 203, 204]) docBytes.set(id, await makePdf(2, 700_000));
+    for (const id of [201, 202, 203, 204]) docBytes.set(id, await makePdf(1, 55_000));
   });
 
   async function run(
