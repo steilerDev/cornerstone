@@ -7469,5 +7469,44 @@
     "entities": ["BackupArchive"],
     "endpoints": ["POST /api/backups/upload"],
     "mergedFrom": []
+  },
+  {
+    "id": "PLT-128",
+    "domain": "platform",
+    "name": "Allow or deny an app (such as an AI agent) access to Cornerstone as you, with an optional Administration scope for admins",
+    "currentLocations": ["Connect app (/connect) > consent card > Deny / Allow"],
+    "frequency": "rare",
+    "roles": "all users; Administration scope admins only",
+    "dependsOn": "MCP active (MCP_ENABLED not false and an https EXTERNAL_URL, or http with SECURE_COOKIES=false)",
+    "entities": ["OAuthAuthorizationRequest", "OAuthClient", "OAuthGrant"],
+    "endpoints": [
+      "GET /api/oauth/authorization-requests/:id",
+      "POST /api/oauth/authorization-requests/:id/decision"
+    ],
+    "mergedFrom": []
+  },
+  {
+    "id": "PLT-129",
+    "domain": "platform",
+    "name": "See your connected apps with their scopes, connected and last-used dates",
+    "currentLocations": ["Settings > Account > Connected apps"],
+    "frequency": "rare",
+    "roles": "all users",
+    "dependsOn": "",
+    "entities": ["OAuthGrant", "OAuthClient"],
+    "endpoints": ["GET /api/users/me/oauth-grants"],
+    "mergedFrom": []
+  },
+  {
+    "id": "PLT-130",
+    "domain": "platform",
+    "name": "Revoke a connected app (no Undo)",
+    "currentLocations": ["Settings > Account > Connected apps > row ⋯ > Revoke"],
+    "frequency": "rare",
+    "roles": "all users",
+    "dependsOn": "",
+    "entities": ["OAuthGrant"],
+    "endpoints": ["DELETE /api/users/me/oauth-grants/:id"],
+    "mergedFrom": []
   }
 ]

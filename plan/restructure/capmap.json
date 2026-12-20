@@ -4259,5 +4259,29 @@
     "change": "same",
     "gate": "none",
     "note": "New in #2405, not part of the Phase-0 inventory. Settings › Backups › toolbar › Upload backup. The file is checked and listed; nothing is restored. Session only, no API token (ADR-042)."
+  },
+  "PLT-128": {
+    "name": "Allow or deny an app (such as an AI agent) access to Cornerstone as you, with an optional Administration scope for admins",
+    "from": "Connect app (/connect) > consent card > Deny / Allow",
+    "to": "Auth > Connect app (/connect, outside the shell) > consent card > Deny / Allow",
+    "change": "same",
+    "gate": "none",
+    "note": "New in #2422, not part of the Phase-0 inventory. Auth › Connect app › consent card › Deny / Allow. Reached only from /oauth/authorize (ADR-043 §5, §7); the Administration scope is offered to admins only. Works only while MCP is active."
+  },
+  "PLT-129": {
+    "name": "See your connected apps with their scopes, connected and last-used dates",
+    "from": "Settings > Account > Connected apps",
+    "to": "Settings > Account > Connected apps",
+    "change": "same",
+    "gate": "none",
+    "note": "New in #2422, not part of the Phase-0 inventory. Settings › Account › Connected apps (list). Shown while MCP is inactive too, so existing grants can still be revoked."
+  },
+  "PLT-130": {
+    "name": "Revoke a connected app (no Undo)",
+    "from": "Settings > Account > Connected apps > row ⋯ > Revoke",
+    "to": "Settings > Account > Connected apps > row ⋯ > Revoke",
+    "change": "same",
+    "gate": "none",
+    "note": "New in #2422, not part of the Phase-0 inventory. Settings › Account › Connected apps › row ⋯ › Revoke (confirm dialog, no Undo); ends the grant and all its tokens (ADR-043)."
   }
 }

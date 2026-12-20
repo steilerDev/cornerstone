@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll } from '@jest/globals';
 import { randomBytes } from 'node:crypto';
 import { eq } from 'drizzle-orm';
+import { routePattern } from '@cornerstone/shared';
 import { oauthAuthorizationRequests, oauthClients } from '../db/schema.js';
 import * as oauthClientService from '../services/oauthClientService.js';
 import { OAUTH_TEST_ISSUER, nextIp, pkcePair, startOAuthApp } from '../test-helpers/oauthFlow.js';
@@ -60,8 +61,9 @@ describe('GET /oauth/authorize', () => {
     it('sends an unknown client_id to /connect?error=invalid_client', async () => {
       const { res, url } = await authorize(`csc_${'0'.repeat(32)}`);
       expect(res.statusCode).toBe(302);
-      expect(url.pathname).toBe('/connect');
+      expect(url.pathname).toBe(routePattern('oauthConsent'));
       expect(url.search).toBe('?error=invalid_client');
+      expect(res.headers.location).toBe(`${routePattern('oauthConsent')}?error=invalid_client`);
       expect(res.headers['cache-control']).toBe('no-store');
     });
 
@@ -85,7 +87,7 @@ describe('GET /oauth/authorize', () => {
         state: 'abc',
       });
       expect(res.statusCode).toBe(302);
-      expect(url.pathname).toBe('/connect');
+      expect(url.pathname).toBe(routePattern('oauthConsent'));
       expect(url.search).toBe('?error=invalid_redirect_uri');
       expect(res.headers.location).not.toContain('attacker');
     });
@@ -114,7 +116,7 @@ describe('GET /oauth/authorize', () => {
       const clientId = newClient();
       const { res, url } = await authorize(clientId, { redirect_uri: undefined });
       expect(res.statusCode).toBe(302);
-      expect(url.pathname).toBe('/connect');
+      expect(url.pathname).toBe(routePattern('oauthConsent'));
       const row = requestRow(url.searchParams.get('request') as string);
       expect(row?.redirectUri).toBe(CALLBACK);
       expect(row?.redirectUriGiven).toBe(false);
@@ -174,7 +176,7 @@ describe('GET /oauth/authorize', () => {
         const before = t.app.db.select().from(oauthAuthorizationRequests).all().length;
         const { res, url } = await authorize(clientId, { redirect_uri: undefined, state: 's' });
         expect(res.statusCode).toBe(302);
-        expect(url.pathname).toBe('/connect');
+        expect(url.pathname).toBe(routePattern('oauthConsent'));
         expect(url.search).toBe('?error=invalid_redirect_uri');
         expect(res.headers['cache-control']).toBe('no-store');
         expect(t.app.db.select().from(oauthAuthorizationRequests).all().length).toBe(before);
@@ -295,10 +297,12 @@ describe('GET /oauth/authorize', () => {
       const clientId = newClient();
       const { res, url } = await authorize(clientId, { state: 'xyz', scope: 'project' });
       expect(res.statusCode).toBe(302);
-      expect(url.pathname).toBe('/connect');
+      expect(url.pathname).toBe(routePattern('oauthConsent'));
       expect([...url.searchParams.keys()]).toEqual(['request']);
       const id = url.searchParams.get('request') as string;
       expect(id).toMatch(/^csq_[0-9a-f]{64}$/);
+      // The whole Location value is the consent path plus the request id, nothing else.
+      expect(res.headers.location).toBe(`${routePattern('oauthConsent')}?request=${id}`);
       expect(res.headers['cache-control']).toBe('no-store');
 
       const row = requestRow(id);
@@ -344,14 +348,14 @@ describe('GET /oauth/authorize', () => {
         'https://CORNERSTONE.example.com/mcp',
       ]) {
         const { url } = await authorize(clientId, { resource });
-        expect([resource, url.pathname]).toEqual([resource, '/connect']);
+        expect([resource, url.pathname]).toEqual([resource, routePattern('oauthConsent')]);
         expect(url.searchParams.get('request')).toMatch(/^csq_/);
       }
     });
 
     it('ignores unknown parameters such as prompt and nonce', async () => {
       const { url } = await authorize(newClient(), { prompt: 'consent', nonce: 'n-1' });
-      expect(url.pathname).toBe('/connect');
+      expect(url.pathname).toBe(routePattern('oauthConsent'));
       expect(url.searchParams.get('request')).toMatch(/^csq_/);
     });
   });

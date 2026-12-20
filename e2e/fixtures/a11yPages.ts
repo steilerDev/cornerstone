@@ -32,6 +32,7 @@ import {
   uploadDiaryPhotoViaApi,
 } from './apiHelpers.js';
 import { API } from './testData.js';
+import { A11Y_CONSENT_REQUEST_ID, adminConsentView, mockConsentRequest } from './oauthMocks.js';
 
 export interface A11ySeed {
   tag: string;
@@ -166,6 +167,8 @@ export interface A11yRow {
   path: (seed: A11ySeed) => string;
   /** Visit without a session (the login page). */
   public?: boolean;
+  /** Runs before the visit, e.g. to mock the endpoints of a page the E2E container cannot serve. */
+  prepare?: (page: Page) => Promise<void>;
 }
 
 export const A11Y_ROWS: readonly A11yRow[] = [
@@ -202,6 +205,13 @@ export const A11Y_ROWS: readonly A11yRow[] = [
   { id: 'settingsUsers', path: () => routeUrl('settingsUsers') },
   { id: 'settingsBackups', path: () => routeUrl('settingsBackups') },
   { id: 'settingsIntegrations', path: () => routeUrl('settingsIntegrations') },
+  {
+    // MCP is off in the shared container, so the consent API is mocked. The admin view shows the
+    // Administration checkbox, so the sweep covers the whole form.
+    id: 'oauthConsent',
+    path: () => routeUrl('oauthConsent', undefined, { request: A11Y_CONSENT_REQUEST_ID }),
+    prepare: (page) => mockConsentRequest(page, adminConsentView()),
+  },
   { id: 'notFound', path: () => `/does-not-exist-${runId}` },
   { id: 'login', path: () => routeUrl('login'), public: true },
 ];
@@ -250,6 +260,7 @@ export function readyLocator(page: Page): Locator {
 /** Opens a row, signs out first for public rows, and waits until the page is ready. */
 export async function openRow(page: Page, row: A11yRow, seed: A11ySeed): Promise<void> {
   if (row.public) await page.context().clearCookies();
+  if (row.prepare) await row.prepare(page);
   await page.goto(row.path(seed));
   await expect(readyLocator(page)).toBeVisible();
   // Data-driven pages settle after their requests; scan the loaded page, not a skeleton

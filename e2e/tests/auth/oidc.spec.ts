@@ -143,6 +143,33 @@ test.describe('OIDC SSO Flow', () => {
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Site diary');
   });
 
+  test('E7b: a signed-out consent link keeps its request through SSO (#2422)', async ({ page }) => {
+    const loginPage = new LoginPage(page);
+    const requestId = `csq_${'e'.repeat(64)}`;
+    const target = routeUrl('oauthConsent', undefined, { request: requestId });
+
+    // Given: a signed-out visit to the consent page remembers it on the sign-in page
+    await page.goto(target);
+    await expect(page).toHaveURL(loginUrlFor(target));
+    await expect(loginPage.ssoButton).toBeVisible();
+
+    // When: the user signs in with SSO
+    const loginRequest = page.waitForRequest((req) => {
+      const url = new URL(req.url());
+      return url.pathname === '/api/auth/oidc/login' && url.searchParams.get('redirect') === target;
+    });
+    await loginPage.clickSSO();
+    await loginRequest;
+
+    // Then: the browser lands on the same request (MCP is off here, so it is not available)
+    await expect(page).toHaveURL((url) => url.searchParams.get('request') === requestId, {
+      timeout: 15000,
+    });
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(
+      'This request is no longer available',
+    );
+  });
+
   test('Local password login still works after SSO linking and resolves the same account', async ({
     page,
     browser,

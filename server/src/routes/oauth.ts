@@ -7,7 +7,7 @@
  * encapsulated in this plugin.
  */
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { OAUTH_SCOPES } from '@cornerstone/shared';
+import { OAUTH_SCOPES, routeUrl } from '@cornerstone/shared';
 import { OAuthProtocolError } from '../errors/OAuthError.js';
 import * as oauthClientService from '../services/oauthClientService.js';
 import * as oauthService from '../services/oauthService.js';
@@ -19,12 +19,6 @@ import {
   matchRegisteredRedirectUri,
   resourceMatches,
 } from '../services/oauthRedirectUri.js';
-
-/**
- * The consent page of the SPA. Seam for #2422: that story adds the `oauthConsent` route id
- * to the shared route map and replaces this constant with `routeUrl('oauthConsent', …)`.
- */
-export const OAUTH_CONSENT_PATH = '/connect';
 
 const FORM_BODY_LIMIT = 16384;
 const REGISTER_BODY_LIMIT = 65536;
@@ -182,7 +176,7 @@ export default async function oauthRoutes(fastify: FastifyInstance) {
     reply.header('Cache-Control', 'no-store');
     const query = request.query as Record<string, string | string[] | undefined>;
     const consentError = (error: string) =>
-      reply.redirect(`${OAUTH_CONSENT_PATH}?error=${error}`, 302);
+      reply.redirect(routeUrl('oauthConsent', undefined, { error }), 302);
 
     // 1. Client
     const clientId = query.client_id;
@@ -246,7 +240,7 @@ export default async function oauthRoutes(fastify: FastifyInstance) {
       codeChallenge,
       resource,
     });
-    return reply.redirect(`${OAUTH_CONSENT_PATH}?request=${requestId}`, 302);
+    return reply.redirect(routeUrl('oauthConsent', undefined, { request: requestId }), 302);
   });
 
   // ─── Token endpoint ─────────────────────────────────────────────────────────

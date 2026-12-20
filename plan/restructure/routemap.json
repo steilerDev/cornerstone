@@ -24,6 +24,18 @@
     "note": "Unchanged look; keeps ?next= for local and SSO sign-in (the SSO button passes it as ?redirect=, which server/src/routes/oidc.ts already validates; fixes D-13). ?error=<code> from the OIDC callback stays."
   },
   {
+    "from": "/connect",
+    "to": "/connect",
+    "kind": "page",
+    "change": "new",
+    "section": "Auth",
+    "guard": "member",
+    "gate": "none",
+    "permanent": false,
+    "carries": ["request", "error"],
+    "note": "Consent page of the OAuth server (ADR-043 §5, §7; #2422). Behind AuthGuard, outside the app shell, no NavConfig entry. /oauth/authorize sends the browser here with ?request=<id>, or ?error=invalid_client|invalid_redirect_uri (shown without any redirect)."
+  },
+  {
     "from": "/project/work-items",
     "to": "/project/work-items",
     "kind": "page",

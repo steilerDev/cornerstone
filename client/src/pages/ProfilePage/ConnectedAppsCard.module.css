@@ -1,0 +1,33 @@
+.card {
+  composes: card from './ApiTokensCard.module.css';
+}
+
+.cardTitle {
+  composes: cardTitle from './ApiTokensCard.module.css';
+}
+
+.cardTitle:focus-visible {
+  outline: none;
+  box-shadow: var(--shadow-focus);
+}
+
+.description {
+  composes: description from './ApiTokensCard.module.css';
+}
+
+.srOnly {
+  composes: srOnly from './ApiTokensCard.module.css';
+}
+
+.limit {
+  composes: limit from './ApiTokensCard.module.css';
+}
+
+.address {
+  composes: description from './ApiTokensCard.module.css';
+  overflow-wrap: anywhere;
+}
+
+.mono {
+  font-family: var(--font-family-mono);
+}

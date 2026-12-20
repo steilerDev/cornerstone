@@ -61,6 +61,7 @@ const PAGES = [
   ['diary', './pages/DiaryPage/DiaryPage.js'],
   ['history', './pages/HistoryPage/HistoryPage.js'],
   ['diaryEntry', './pages/DiaryEntryDetailPage/DiaryEntryDetailPage.js'],
+  ['oauthConsent', './pages/OAuthConsentPage/OAuthConsentPage.js'],
 ] as const;
 
 for (const [id, path] of PAGES) {

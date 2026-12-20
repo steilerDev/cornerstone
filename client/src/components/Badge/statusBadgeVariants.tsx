@@ -47,6 +47,8 @@ import type { UserAccountStatus } from '../../lib/userAccountStatus.js';
 import { USER_ACCOUNT_STATUSES } from '../../lib/userAccountStatus.js';
 import type { ApiTokenStatus } from '../../lib/apiTokenStatus.js';
 import { API_TOKEN_STATUSES } from '../../lib/apiTokenStatus.js';
+import type { OAuthClientStatus } from '../../lib/oauthClientStatus.js';
+import { OAUTH_CLIENT_STATUSES } from '../../lib/oauthClientStatus.js';
 import type { ScheduleSignalState, ShownScheduleSignal } from '../../lib/scheduleDates.js';
 import { I18N_UNION_KEYS } from '../../i18n/unionKeys.js';
 import { diaryEntryTypeLabelKey } from '../../lib/diaryEntryTypeLabel.js';
@@ -303,6 +305,24 @@ export function buildApiTokenStatusVariants(t: StatusLabelT): Record<ApiTokenSta
     result[status] = {
       label: t(set.key(status), { ns: set.ns }),
       className: API_TOKEN_STATUS_CLASS[status],
+    };
+  }
+  return result;
+}
+
+const OAUTH_CLIENT_STATUS_CLASS: Record<OAuthClientStatus, string> = {
+  unverified: badgeStyles.warning!,
+};
+
+export function buildOAuthClientStatusVariants(
+  t: StatusLabelT,
+): Record<OAuthClientStatus, BadgeVariant> {
+  const set = I18N_UNION_KEYS.oauthClientStatus;
+  const result = {} as Record<OAuthClientStatus, BadgeVariant>;
+  for (const status of OAUTH_CLIENT_STATUSES) {
+    result[status] = {
+      label: t(set.key(status), { ns: set.ns }),
+      className: OAUTH_CLIENT_STATUS_CLASS[status],
     };
   }
   return result;

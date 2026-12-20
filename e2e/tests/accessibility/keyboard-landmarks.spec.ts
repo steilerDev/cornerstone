@@ -140,6 +140,7 @@ test.describe('Keyboard and landmarks', () => {
     'workItem',
     'budgetOverview',
     'settingsProfile',
+    'oauthConsent',
     'login',
   ]) {
     test(`${id}: every tab stop shows a visible focus indicator`, async ({ page }) => {

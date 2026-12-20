@@ -6,8 +6,10 @@ import type { TermHintTerm } from '../../lib/termHints.js';
 
 export interface RelatedListRow {
   readonly id: string;
-  /** User text. */
+  /** User text unless `titleIsUserText` is false. */
   readonly title: string;
+  /** False when `title` is a translated fallback (e.g. "Unnamed app"): no lang/.userText. Default true. */
+  readonly titleIsUserText?: boolean;
   /** Rendered aria-hidden before the title (e.g. a colour dot). */
   readonly leading?: ReactNode;
   /** routeUrl(...) of the related object's page; omitted renders plain text. */

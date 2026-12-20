@@ -266,6 +266,31 @@
       "failed": "Could not revoke the token. Try again."
     }
   },
+  "connectedApps": {
+    "heading": "Connected apps",
+    "description": "Apps you allowed to work in Cornerstone as you, for example an AI agent. Each one can read, change and delete the data you allowed, until you revoke it.",
+    "addressLabel": "To connect an app, give it this address:",
+    "mcpOffNote": "Connecting new apps is switched off on this server. Apps listed here can still be revoked.",
+    "listTitle": "Apps",
+    "empty": "No connected apps yet. When an app connects, you are asked here in Cornerstone to allow it.",
+    "emptyOff": "No connected apps. Connecting apps is switched off on this server.",
+    "scopesOne": "Can use: {{scope}}",
+    "scopesTwo": "Can use: {{first}} and {{second}}",
+    "connected": "Connected {{date}}",
+    "lastUsed": "Last used {{date}}",
+    "neverUsed": "Never used",
+    "opens": "Sends you back to {{address}}",
+    "limitReached": "You have reached the limit of {{limit}} connected apps. Revoke one to connect another.",
+    "loadFailed": "Could not load your connected apps. Try again.",
+    "revoke": {
+      "action": "Revoke",
+      "title": "Revoke {{name}}?",
+      "lead": "This app loses access at once. This cannot be undone: the app has to ask for access again.",
+      "busy": "Revoking…",
+      "failed": "Could not revoke this app. Try again."
+    },
+    "revokedAnnouncement": "Access revoked for {{name}}."
+  },
   "trades": {
     "plumbing": "Plumbing",
     "hvac": "HVAC",

@@ -105,7 +105,9 @@ module.exports = (env, argv) => {
       historyApiFallback: true,
       proxy: [
         {
-          pathFilter: ['/api'],
+          // OAuth server (/oauth/*, discovery documents) and the MCP endpoint are served by the
+          // API server; /connect is a client route and stays with the SPA history fallback.
+          pathFilter: ['/api', '/oauth', '/.well-known/oauth-', '/mcp'],
           target: `http://localhost:${process.env.PORT || '3000'}`,
           changeOrigin: true,
         },

@@ -291,6 +291,45 @@ describe('RelatedList: titleTermHint (#2258)', () => {
   });
 });
 
+describe('RelatedList: titleIsUserText (#2422)', () => {
+  const rows = (flag?: boolean): RelatedListRow[] => [
+    {
+      id: 'l1',
+      title: 'Linked title',
+      to: '/project/work-items/l1',
+      ...(flag === undefined ? {} : { titleIsUserText: flag }),
+    },
+    { id: 'p1', title: 'Plain title', ...(flag === undefined ? {} : { titleIsUserText: flag }) },
+  ];
+
+  it('keeps lang and the userText class on both title paths by default', () => {
+    renderHost({ initialRows: rows() });
+    const link = screen.getByTestId('rel-link-l1');
+    const plain = screen.getByText('Plain title');
+    for (const el of [link, plain]) {
+      expect(el).toHaveAttribute('lang', 'en');
+      expect(el.className).toContain('userText');
+    }
+  });
+
+  it('keeps lang and the userText class when titleIsUserText is true', () => {
+    renderHost({ initialRows: rows(true) });
+    expect(screen.getByTestId('rel-link-l1')).toHaveAttribute('lang', 'en');
+    expect(screen.getByText('Plain title')).toHaveAttribute('lang', 'en');
+  });
+
+  it('drops lang and the userText class on both the link and the plain title when false', () => {
+    renderHost({ initialRows: rows(false) });
+    const link = screen.getByTestId('rel-link-l1');
+    const plain = screen.getByText('Plain title');
+    for (const el of [link, plain]) {
+      expect(el).not.toHaveAttribute('lang');
+      expect(el.className).not.toContain('userText');
+      expect(el.className).not.toBe('');
+    }
+  });
+});
+
 describe('RelatedList: one fixture per relation', () => {
   it.each(RELATIONS)(
     '$name: shows the count in the h2, rows, the Edit icon only when editable, and Remove with Undo',

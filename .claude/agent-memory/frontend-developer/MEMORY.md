@@ -109,3 +109,4 @@ removing it will fail typecheck. Flag it so QA updates the import in-session.
 - [Financing shared pieces](financing-shared-pieces.md) — #2242 Phase B: EntityMultiPicker, ObjectHistorySection, GrantChips, provider, panel ref handle
 - [Tasks list adopter](tasks-list-adopter.md) — #2245 hook split, bulk selection limit, focus after bulk, time-group row refresh
 - [Documents page #2252](documents-page-2252.md) — no-primary counter, money-word trap, docked panel layout, set-state-in-effect, Bash guard
+- [OAuth consent #2422](oauth-consent-2422.md) — consent page + Connected apps card locations, redirect helper, anchor const

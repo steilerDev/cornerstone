@@ -93,6 +93,7 @@
     { "path": "/companies", "guard": "member", "kind": "page", "element": "VendorsPage" },
     { "path": "/companies/:id", "guard": "member", "kind": "page", "element": "VendorDetailPage" },
     { "path": "/companies/new", "guard": "member", "kind": "page", "element": "VendorsPage" },
+    { "path": "/connect", "guard": "member", "kind": "page", "element": "OAuthConsentPage" },
     { "path": "/diary", "guard": "member", "kind": "page", "element": "DiaryPage" },
     { "path": "/diary/:id", "guard": "member", "kind": "page", "element": "DiaryEntryDetailPage" },
     { "path": "/diary/:id/edit", "guard": "member", "kind": "page", "element": "DiaryCapturePage" },

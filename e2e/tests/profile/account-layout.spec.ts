@@ -1,8 +1,8 @@
 /**
  * E2E tests for the Settings > Account re-layout (Story #2214, EPIC-21)
  *
- * Five sections in order: Your details, Calendar & contacts sync, API access, Preferences,
- * Password.
+ * Six sections in order: Your details, Calendar & contacts sync, API access, Connected apps,
+ * Preferences, Password.
  *
  * Scenarios (AC ids from the spec):
  * - AC1/AC2 order: sections in order at every viewport; contents of each section
@@ -93,16 +93,19 @@ async function mockPreferences(page: Page): Promise<{ key: string; value: string
 }
 
 test.describe('Account page layout', { tag: '@responsive' }, () => {
-  test('AC1/AC2: the five sections appear in order with their contents', async ({ page }) => {
+  test('AC1/AC2: the six sections appear in order with their contents', async ({ page }) => {
     const profilePage = new ProfilePage(page);
     await profilePage.goto();
     // The API card's height changes while its list loads
     await expect(profilePage.newTokenButton).toBeVisible();
+    // The Connected apps card loads too (MCP is off in the shared container)
+    await expect(profilePage.connectedApps.getByText(/^No connected apps/)).toBeVisible();
 
     for (const section of [
       profilePage.profileSection,
       profilePage.syncSection,
       profilePage.apiSection,
+      profilePage.connectedApps,
       profilePage.preferencesSection,
       profilePage.passwordSection,
     ]) {
@@ -115,6 +118,7 @@ test.describe('Account page layout', { tag: '@responsive' }, () => {
       profilePage.profileSection,
       profilePage.syncSection,
       profilePage.apiSection,
+      profilePage.connectedApps,
       profilePage.preferencesSection,
       profilePage.passwordSection,
     ]) {
@@ -125,25 +129,32 @@ test.describe('Account page layout', { tag: '@responsive' }, () => {
     expect(tops).toEqual([...tops].sort((a, b) => a - b));
     const width = page.viewportSize()?.width ?? 0;
     if (width >= 1264) {
-      // Two-up (#2391): Profile and sync share a top; the API card spans both columns below
-      // them; Preferences and Password share a lower top.
-      const [t0, t1, t2, t3, t4] = tops as [number, number, number, number, number];
+      // Two-up (#2391): Profile and sync share a top; the API and Connected apps cards span
+      // both columns below them; Preferences and Password share a lower top.
+      const [t0, t1, t2, t3, t4, t5] = tops as [number, number, number, number, number, number];
       expect(Math.abs(t0 - t1), 'Profile / sync top').toBeLessThanOrEqual(1);
       expect(t2, 'API card is below the first row').toBeGreaterThan(t0 + 1);
-      expect(Math.abs(t3 - t4), 'Preferences / Password top').toBeLessThanOrEqual(1);
-      expect(t3, 'last row is below the API card').toBeGreaterThan(t2 + 1);
+      expect(t3, 'Connected apps card is below the API card').toBeGreaterThan(t2 + 1);
+      expect(Math.abs(t4 - t5), 'Preferences / Password top').toBeLessThanOrEqual(1);
+      expect(t4, 'last row is below the Connected apps card').toBeGreaterThan(t3 + 1);
 
       const profile = await profilePage.profileSection.boundingBox();
       const sync = await profilePage.syncSection.boundingBox();
       const api = await profilePage.apiSection.boundingBox();
-      if (!profile || !sync || !api) throw new Error('section has no box');
+      const apps = await profilePage.connectedApps.boundingBox();
+      if (!profile || !sync || !api || !apps) throw new Error('section has no box');
       expect(Math.abs(api.x - profile.x), 'API card left edge').toBeLessThanOrEqual(1);
       expect(
         Math.abs(api.x + api.width - (sync.x + sync.width)),
         'API card right edge',
       ).toBeLessThanOrEqual(1);
+      expect(Math.abs(apps.x - profile.x), 'Connected apps card left edge').toBeLessThanOrEqual(1);
+      expect(
+        Math.abs(apps.x + apps.width - (sync.x + sync.width)),
+        'Connected apps card right edge',
+      ).toBeLessThanOrEqual(1);
     } else {
-      expect(new Set(tops).size).toBe(5);
+      expect(new Set(tops).size).toBe(6);
     }
 
     // One labelled h2 per section, in the same order
@@ -151,6 +162,7 @@ test.describe('Account page layout', { tag: '@responsive' }, () => {
       'Your details',
       'Calendar & contacts sync',
       'API access',
+      'Connected apps',
       'Preferences',
       'Password',
     ]);
@@ -158,6 +170,7 @@ test.describe('Account page layout', { tag: '@responsive' }, () => {
       profilePage.profileSection,
       profilePage.syncSection,
       profilePage.apiSection,
+      profilePage.connectedApps,
       profilePage.preferencesSection,
       profilePage.passwordSection,
     ]) {
@@ -339,6 +352,7 @@ test.describe('Account page responsive sizes (UX spec section 10)', { tag: '@res
         profilePage.profileSection,
         profilePage.syncSection,
         profilePage.apiSection,
+        profilePage.connectedApps,
         profilePage.preferencesSection,
         profilePage.passwordSection,
       ]) {

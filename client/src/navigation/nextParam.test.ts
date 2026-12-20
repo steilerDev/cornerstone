@@ -8,6 +8,12 @@ describe('loginUrlFor', () => {
     );
   });
 
+  it('keeps the consent request query so the decision survives sign-in (#2422)', () => {
+    expect(loginUrlFor({ pathname: '/connect', search: '?request=csq_ab', hash: '' })).toBe(
+      '/login?next=%2Fconnect%3Frequest%3Dcsq_ab',
+    );
+  });
+
   it('omits next when the requested URL is exactly the root', () => {
     expect(loginUrlFor({ pathname: '/', search: '', hash: '' })).toBe('/login');
   });
@@ -28,6 +34,10 @@ describe('readNextParam', () => {
   it('D-13: returns the decoded next, so a deep link survives sign-in', () => {
     expect(readNextParam('?next=%2Fdiary')).toBe('/diary');
     expect(readNextParam('?next=%2Fdiary%3Fq%3D1%23h')).toBe('/diary?q=1#h');
+  });
+
+  it('returns the consent URL with its request after sign-in (#2422)', () => {
+    expect(readNextParam('?next=%2Fconnect%3Frequest%3Dcsq_ab')).toBe('/connect?request=csq_ab');
   });
 
   it('returns null when there is no next', () => {

@@ -120,6 +120,16 @@ describe('routeUrl', () => {
     );
   });
 
+  it('builds the OAuth consent URL with a request id or an error code (#2422)', () => {
+    expect(routeUrl('oauthConsent', undefined, { request: 'csq_ab' })).toBe(
+      '/connect?request=csq_ab',
+    );
+    expect(routeUrl('oauthConsent', undefined, { error: 'invalid_client' })).toBe(
+      '/connect?error=invalid_client',
+    );
+    expect(routePattern('oauthConsent')).toBe('/connect');
+  });
+
   it('skips null and undefined query values', () => {
     expect(routeUrl('workItems', undefined, { q: undefined, page: null, sortBy: 'title' })).toBe(
       '/project/work-items?sortBy=title',

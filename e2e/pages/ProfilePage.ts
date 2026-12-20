@@ -1,9 +1,10 @@
 /**
  * Page Object Model for the Account page (/settings/profile, #2214)
  *
- * Five sections in page order: Your details (the Profile section), Calendar & contacts sync,
- * API access, Preferences, Password. Each section carries a `data-testid` (account-profile,
- * account-sync, account-api, account-preferences, account-password).
+ * Six sections in page order: Your details (the Profile section), Calendar & contacts sync,
+ * API access, Connected apps, Preferences, Password. Each section carries a `data-testid`
+ * (account-profile, account-sync, account-api, account-connected-apps, account-preferences,
+ * account-password).
  */
 
 import type { Page, Locator } from '@playwright/test';
@@ -95,9 +96,24 @@ export class ProfilePage {
   /** Revoke confirmation (testid prefix api-token-revoke, role alertdialog). */
   readonly apiRevokeDialog: ConfirmDialogControl;
 
+  // Connected apps (rendered by ConnectedAppsCard, #2422)
+  readonly connectedApps: Locator;
+  /** The section's h2 (`#account-connected-apps`): the deep-link target. */
+  readonly connectedAppsHeading: Locator;
+  /** The "give it this address" line's address (only while MCP is on). */
+  readonly connectedAppsAddress: Locator;
+  readonly connectedAppsStatus: Locator;
+  /** Revoke confirmation (testid prefix oauth-grant-revoke, role alertdialog). */
+  readonly grantRevokeDialog: ConfirmDialogControl;
+
   constructor(page: Page) {
     this.page = page;
     this.heading = page.getByRole('heading', { level: 1, name: 'Account', exact: true });
+    this.connectedApps = page.getByTestId('account-connected-apps');
+    this.connectedAppsHeading = page.locator('#account-connected-apps');
+    this.connectedAppsAddress = page.getByTestId('account-connected-apps-address');
+    this.connectedAppsStatus = page.getByTestId('account-connected-apps-status');
+    this.grantRevokeDialog = new ConfirmDialogControl(page, 'oauth-grant-revoke');
 
     this.profileSection = page.getByTestId('account-profile');
     this.syncSection = page.getByTestId('account-sync');
@@ -165,6 +181,31 @@ export class ProfilePage {
   async goto(): Promise<void> {
     await this.page.goto(ROUTES.profile);
     await this.heading.waitFor({ state: 'visible', timeout: 15000 });
+  }
+
+  /** All connected-app rows. */
+  grantRows(): Locator {
+    return this.connectedApps.getByTestId(/^account-oauth-grants-row-/);
+  }
+
+  /** One connected-app row, by its exact title. */
+  grantRow(name: string): Locator {
+    return this.grantRows().filter({ has: this.page.getByText(name, { exact: true }) });
+  }
+
+  /** The Revoke item in an open row menu (the menu is portalled, so it is page-scoped). */
+  revokeMenuItem(id?: string): Locator {
+    return this.page.getByTestId(
+      id === undefined ? /^account-oauth-grants-revoke-/ : `account-oauth-grants-revoke-${id}`,
+    );
+  }
+
+  /** Revoke a connected app through its row menu and the confirmation dialog; returns once gone. */
+  async revokeGrant(row: Locator): Promise<void> {
+    await row.getByTestId(/^account-oauth-grants-actions-/).click();
+    await this.revokeMenuItem().click();
+    await this.grantRevokeDialog.waitForOpen();
+    await this.grantRevokeDialog.confirmAndWaitClosed();
   }
 
   /** The `dd` value of a fact row in the Profile section, by exact `dt` label (null if absent). */
