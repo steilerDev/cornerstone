@@ -33,7 +33,7 @@ All configuration is done through environment variables. The defaults are suitab
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `TRUST_PROXY` | `false` | Set to `true` when running behind a reverse proxy (nginx, Caddy, Traefik, etc.). Only the first proxy hop is trusted, and rate limiting uses a resilient client identifier that resists `X-Forwarded-For` spoofing. |
-| `EXTERNAL_URL` | -- | Public-facing base URL (e.g., `https://myhouse.example.com`). Used for OIDC callback, CalDAV/CardDAV discovery, and `.mobileconfig` generation. |
+| `EXTERNAL_URL` | -- | Public-facing base URL (e.g., `https://myhouse.example.com`). Used for OIDC callback, CalDAV/CardDAV discovery, `.mobileconfig` generation, and the MCP server address. Enter the origin only, with no path. Without it, MCP stays inactive. |
 
 When deploying behind a reverse proxy, set `TRUST_PROXY=true` so the server correctly reads forwarded headers (`X-Forwarded-For`, `X-Forwarded-Proto`, etc.). Set `EXTERNAL_URL` to the public URL users access your instance at -- this ensures OIDC callbacks, CalDAV/CardDAV discovery, and Apple configuration profiles work correctly regardless of internal networking.
 
@@ -148,6 +148,15 @@ The Split with AI feature reads line items off invoice PDFs (via Paperless OCR) 
 | `LLM_PROVIDER` | -- | One of `openai`, `anthropic`, `gemini`, `ollama`, or `generic`. Auto-detected from `LLM_BASE_URL` when unset; override only if auto-detection misses your provider. |
 
 When all three required variables are set, the **Split with AI** action appears on each linked Paperless document in the Documents panel of invoice detail pages. See [Split with AI](/guides/budget/auto-itemize) for the full guide, provider examples, and what data leaves your host.
+
+## MCP and AI Agents
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `MCP_ENABLED` | `true` | Serves the MCP endpoint (`/mcp`) and the OAuth server that AI agents sign in through. Set `false` to switch both off. Existing connected apps stop working. |
+| `EXTERNAL_URL` | -- | Required for MCP. Set it to the public origin, for example `https://cornerstone.example.com`, with no path. |
+
+MCP is active only when `MCP_ENABLED` is not `false` and `EXTERNAL_URL` is usable. Plain `http://` is accepted only while `SECURE_COOKIES=false`, and MCP clients need `https://` in practice. The steps are in [Connect an AI agent](/guides/users/connect-an-ai-agent).
 
 ## Integration status
 
