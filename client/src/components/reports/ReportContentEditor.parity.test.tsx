@@ -25,14 +25,10 @@ import { formatCurrency, formatDate } from '../../lib/formatters.js';
 import { buildReportContent, visibleReportColumns } from '../../lib/reportContent/index.js';
 import type { ReportContent } from '../../lib/reportContent/index.js';
 import { loadPdfLibs } from '../../lib/reportPdf/loader.js';
-import { PDF_STYLES, PDF_DEFAULT_STYLE } from '../../lib/reportPdf/merge.js';
-import { buildOverviewContent } from '../../lib/reportPdf/overviewPdf.js';
-import { buildCoverLetterContent } from '../../lib/reportPdf/coverLetterPdf.js';
-import {
-  PAGE_MARGIN_X,
-  PAGE_TOP_MARGIN,
-  PAGE_MARGIN_BOTTOM,
-} from '../../lib/reportPdf/pageGeometry.js';
+import { PDF_STYLES, PDF_DEFAULT_STYLE } from '@cornerstone/shared/reportPdf';
+import { buildOverviewContent } from '@cornerstone/shared/reportPdf';
+import { buildCoverLetterContent } from '@cornerstone/shared/reportPdf';
+import { PAGE_MARGIN_X, PAGE_TOP_MARGIN, PAGE_MARGIN_BOTTOM } from '@cornerstone/shared/reportPdf';
 import enBudget from '../../i18n/en/budget.json';
 import deBudget from '../../i18n/de/budget.json';
 import { ReportContentEditor } from './ReportContentEditor.js';

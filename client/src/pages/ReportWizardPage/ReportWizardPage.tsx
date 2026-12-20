@@ -34,8 +34,12 @@ import {
   createPreviewUrl,
   uploadToPaperless,
 } from '../../lib/reportPdf/index.js';
-import { parseMaxFileSizeInput } from '../../lib/reportPdf/partPlan.js';
-import { reportBaseName, partFileName, padPartNumber } from '../../lib/reportPdf/partNaming.js';
+import {
+  parseMaxFileSizeInput,
+  reportBaseName,
+  partFileName,
+  padPartNumber,
+} from '@cornerstone/shared/reportPdf';
 import type { GeneratedReportParts, SkippedDocument } from '../../lib/reportPdf/types.js';
 import { ApiClientError, NetworkError } from '../../lib/apiClient.js';
 import { translateApiError } from '../../lib/errorTranslation.js';

@@ -10,7 +10,7 @@ import type { SourceReportResponse, SourceReportInvoice } from '@cornerstone/sha
 import type * as AttachmentsModule from './attachments.js';
 import type { AttachmentCache } from './types.js';
 
-const mockPdfDocumentLoad = jest.fn<(bytes: ArrayBuffer) => Promise<unknown>>();
+const mockPdfDocumentLoad = jest.fn<(bytes: Uint8Array) => Promise<unknown>>();
 
 jest.unstable_mockModule('./loader.js', () => ({
   loadPdfLibs: jest.fn(async () => ({
@@ -28,15 +28,15 @@ let countUncachedDocuments: typeof AttachmentsModule.countUncachedDocuments;
 let mockFetch: jest.MockedFunction<typeof globalThis.fetch>;
 const originalFetch = globalThis.fetch;
 
-/** ArrayBuffer of `n` bytes whose first byte tags it, so tests can tell documents apart. */
-function bytesOf(n: number, tag = 0): ArrayBuffer {
+/** Uint8Array of `n` bytes whose first byte tags it, so tests can tell documents apart. */
+function bytesOf(n: number, tag = 0): Uint8Array {
   const buf = new Uint8Array(n);
   buf[0] = tag;
-  return buf.buffer;
+  return buf;
 }
 
-function okResponse(bytes: ArrayBuffer): Response {
-  return { ok: true, status: 200, arrayBuffer: async () => bytes } as unknown as Response;
+function okResponse(bytes: Uint8Array): Response {
+  return { ok: true, status: 200, arrayBuffer: async () => bytes.buffer } as unknown as Response;
 }
 
 function failResponse(status = 404): Response {
@@ -175,7 +175,9 @@ describe('acquireAttachments — fetching and validating', () => {
     expect(mockFetch).toHaveBeenCalledTimes(1);
     expect(result.attachments.map((a) => a.key)).toEqual(['inv-1:5', 'inv-2:5']);
     expect(result.attachments.map((a) => a.invoiceId)).toEqual(['inv-1', 'inv-2']);
-    expect(result.attachments.every((a) => a.bytes === bytes && a.size === 300)).toBe(true);
+    expect(result.attachments.every((a) => a.bytes.buffer === bytes.buffer && a.size === 300)).toBe(
+      true,
+    );
   });
 });
 

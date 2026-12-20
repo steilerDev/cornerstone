@@ -9,7 +9,7 @@
  */
 import { describe, it, expect } from '@jest/globals';
 import type { GenerateReportContentResponse } from '@cornerstone/shared';
-import type { ReportContent, ReportContentRow } from './types.js';
+import type { ReportContent, ReportContentRow } from '@cornerstone/shared/reportPdf';
 import { applyAiContent } from './applyAiContent.js';
 
 function makeRow(overrides: Partial<ReportContentRow> = {}): ReportContentRow {

@@ -29,16 +29,9 @@
  */
 import { describe, it, expect, jest, beforeEach, beforeAll } from '@jest/globals';
 import type { SourceReportResponse, SourceReportInvoice } from '@cornerstone/shared';
-import type { ReportContent } from '../reportContent/index.js';
+import type { ReportContent } from '@cornerstone/shared/reportPdf';
 import type * as MergeModule from './merge.js';
-import type * as CoverLetterPdfModule from './coverLetterPdf.js';
-import type * as OverviewPdfModule from './overviewPdf.js';
-import {
-  PAGE_MARGIN_X,
-  PAGE_TOP_MARGIN,
-  PAGE_MARGIN_BOTTOM,
-  TABLE_BODY_FONT_SIZE,
-} from './pageGeometry.js';
+import type * as ReportPdfModule from '@cornerstone/shared/reportPdf';
 
 // ─── Mock: ./loader.js ────────────────────────────────────────────────────────
 
@@ -72,9 +65,13 @@ jest.unstable_mockModule('./loader.js', () => ({
 
 // ─── Mock: ./shared.js ─────────────────────────────────────────────────────────
 
-jest.unstable_mockModule('./shared.js', () => ({
-  buildPageHeader: jest.fn(() => ({ text: 'HEADER' })),
-  buildPageFooter: jest.fn(() => () => ({ text: 'FOOTER' })),
+// The module moved to shared/ (pdfLayout.ts, was ./shared.js): the mock targets its resolved path,
+// which is the same module renderReport.ts -> docDefinition.ts import.
+const mockBuildPageHeader = jest.fn((..._args: string[]) => ({ text: 'HEADER' }));
+const mockBuildPageFooter = jest.fn((..._args: string[]) => () => ({ text: 'FOOTER' }));
+jest.unstable_mockModule('../../../../shared/src/reportPdf/pdfLayout.js', () => ({
+  buildPageHeader: mockBuildPageHeader,
+  buildPageFooter: mockBuildPageFooter,
   TABLE_LAYOUT: {},
   // NOTE (#1929 round 2): PAGE_TOP_MARGIN is deliberately NOT part of this mock — merge.ts no
   // longer imports it from shared.js at all (moved to pageGeometry.ts, which this file leaves
@@ -84,17 +81,28 @@ jest.unstable_mockModule('./shared.js', () => ({
 // ─── Mock: ./coverLetterPdf.js / ./overviewPdf.js ──────────────────────────────
 
 const mockBuildCoverLetterContent = jest
-  .fn<typeof CoverLetterPdfModule.buildCoverLetterContent>()
+  .fn<typeof ReportPdfModule.buildCoverLetterContent>()
   .mockReturnValue([{ text: 'COVER_LETTER' }]);
 const mockBuildOverviewContent = jest
-  .fn<typeof OverviewPdfModule.buildOverviewContent>()
+  .fn<typeof ReportPdfModule.buildOverviewContent>()
   .mockReturnValue([{ text: 'OVERVIEW' }]);
 
-jest.unstable_mockModule('./coverLetterPdf.js', () => ({
+jest.unstable_mockModule('../../../../shared/src/reportPdf/coverLetterPdf.js', () => ({
   buildCoverLetterContent: mockBuildCoverLetterContent,
 }));
-jest.unstable_mockModule('./overviewPdf.js', () => ({
+// The shared barrel re-exports the overview layout constants from this module, so the mock must
+// provide those names too (values are irrelevant: the orchestration never reads them).
+jest.unstable_mockModule('../../../../shared/src/reportPdf/overviewPdf.js', () => ({
   buildOverviewContent: mockBuildOverviewContent,
+  USAGE_WIDTH_7COL: 0,
+  USAGE_WIDTH_6COL: 0,
+  USAGE_SAFE_TOKEN_CHARS_7COL: 0,
+  USAGE_SAFE_TOKEN_CHARS_6COL: 0,
+  MAX_SAFE_USAGE_CHUNK_CHARS: 0,
+  HEADER_ROW_HEIGHT_MAX: 0,
+  MIN_CONTINUATION_ROW_FLOOR_CHARS: 0,
+  packUsageCellRowsWithMinimum: () => [],
+  usageChunkCharsForWidth: () => 0,
 }));
 
 // ─── Mock: ../paperlessApi.js (getDocumentPreviewUrl) ──────────────────────────
@@ -134,8 +142,17 @@ beforeAll(() => {
   }
 });
 
+// The geometry constants come from the shared barrel, which must load AFTER the module mocks above
+// (a static import would link the real pdfLayout/overviewPdf before the mocks are registered).
+let PAGE_MARGIN_X: number;
+let PAGE_TOP_MARGIN: number;
+let PAGE_MARGIN_BOTTOM: number;
+let TABLE_BODY_FONT_SIZE: number;
+
 beforeEach(async () => {
   ({ generateReportPdf } = (await import('./merge.js')) as typeof MergeModule);
+  ({ PAGE_MARGIN_X, PAGE_TOP_MARGIN, PAGE_MARGIN_BOTTOM, TABLE_BODY_FONT_SIZE } =
+    await import('@cornerstone/shared/reportPdf'));
 
   mockGetBlob.mockClear();
   mockCreatePdf.mockClear();
@@ -692,9 +709,9 @@ describe('generateReportPdf', () => {
     expect(def.header(1)).toBeNull();
     expect(def.header(2)).not.toBeNull();
 
-    const sharedModule = (await import('./shared.js')) as unknown as {
-      buildPageHeader: jest.Mock;
-      buildPageFooter: jest.Mock;
+    const sharedModule = {
+      buildPageHeader: mockBuildPageHeader,
+      buildPageFooter: mockBuildPageFooter,
     };
     // #1938: the third arg is "label: value", not the bare i18n key — the label cannot silently
     // lose its value again. labels.generatedAt='Generated At', generatedAtText='01/15/2026'.
@@ -756,8 +773,8 @@ describe('generateReportPdf', () => {
   });
 
   describe('#1929 round 2: PDF_STYLES / PDF_DEFAULT_STYLE exports (scenario 15)', () => {
-    it('are exported from merge.ts (PDF_STYLES and PDF_DEFAULT_STYLE both re-exported from pageGeometry.ts, #1939 and #2161) and structurally match what generateReportPdf actually passes to createPdf()', async () => {
-      const { PDF_STYLES, PDF_DEFAULT_STYLE } = (await import('./merge.js')) as typeof MergeModule;
+    it('are exported from the shared report barrel (PDF_STYLES and PDF_DEFAULT_STYLE, pageGeometry.ts, #1939 and #2161) and structurally match what generateReportPdf actually passes to createPdf()', async () => {
+      const { PDF_STYLES, PDF_DEFAULT_STYLE } = await import('@cornerstone/shared/reportPdf');
       expect(PDF_STYLES).toBeDefined();
       expect(PDF_DEFAULT_STYLE).toBeDefined();
 

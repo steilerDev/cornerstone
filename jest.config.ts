@@ -78,6 +78,7 @@ const config: Config = {
       testMatch: ['<rootDir>/client/src/**/*.test.{ts,tsx}'],
       moduleNameMapper: {
         ...baseConfig.moduleNameMapper,
+        '^@cornerstone/shared/reportPdf$': '<rootDir>/shared/src/reportPdf/index.ts',
         '^@cornerstone/shared$': '<rootDir>/shared/src/index.ts',
         '^nanoid$': '<rootDir>/client/src/test/nanoidMock.cjs',
         // Konva requires node-canvas (native binary, project policy forbids it).
@@ -113,6 +114,21 @@ const config: Config = {
       displayName: 'shared',
       testEnvironment: 'node',
       testMatch: ['<rootDir>/shared/src/**/*.test.ts'],
+      transform: {
+        '^.+\\.tsx?$': [
+          'ts-jest',
+          {
+            useESM: true,
+            tsconfig: {
+              module: 'ESNext',
+              moduleResolution: 'bundler',
+              esModuleInterop: true,
+              jsx: 'react-jsx',
+              resolveJsonModule: true,
+            },
+          },
+        ],
+      },
     },
   ],
 };

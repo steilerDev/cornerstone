@@ -1333,7 +1333,7 @@ describe('sourceReportService', () => {
 
   describe('getSourceReport — Story #1891 Rail A + Rail B', () => {
     // #2018 guard pair (server half). The SUBJECT is a cross-layer coupling: the client's
-    // `hasOwnTaggedDeposit` predicate (client/src/lib/reportContent/buildReportContent.ts) is only
+    // `hasOwnTaggedDeposit` predicate (shared/src/reportPdf/buildReportContent.ts) is only
     // sound because the server's step-i deposit filter keeps deposits tagged to THIS source (and
     // untagged ones) in `depositsVisibleToSource`. If that filter were narrowed (e.g. to untagged
     // only) the client predicate would silently go false and the Deposit badge would vanish. The

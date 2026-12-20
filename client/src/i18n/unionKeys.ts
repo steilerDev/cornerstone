@@ -3,7 +3,7 @@
  *
  * Every key set derives `${prefix}.${member}` for EVERY member of a runtime union tuple from
  * @cornerstone/shared, or a client-local `as const` tuple for client-only unions (e.g.
- * REPORT_SKIP_REASONS) (the union type is itself derived from that tuple, so the two cannot
+ * ATTENTION_KIND_WORDS) (the union type is itself derived from that tuple, so the two cannot
  * drift). The factory is deliberately module-private: every key set must live in
  * I18N_UNION_KEYS below, and unionKeys.test.ts iterates that registry against every locale —
  * so adding a union member without a translation key fails a test instead of printing a raw
@@ -13,6 +13,7 @@
  * Consumers pass `set.key(member)` to their own (injected or hook-provided) t().
  */
 import {
+  REPORT_KEY_SETS,
   ATTACHMENT_TYPES,
   ATTENTION_ACTIONS,
   ATTENTION_TIERS,
@@ -43,7 +44,6 @@ import {
   INVOICE_DEPOSIT_ENTRY_TYPES,
   INVOICE_DEPOSIT_STATUSES,
   INVOICE_STATUS_ACTIONS,
-  INVOICE_STATUSES,
   MANUAL_DIARY_ENTRY_TYPES,
   MILESTONE_DISPLAY_STATUSES,
   MILESTONE_STATUS_ACTIONS,
@@ -88,7 +88,6 @@ import { API_TOKEN_STATUSES } from '../lib/apiTokenStatus.js';
 import { API_TOKEN_EXPIRY_CHOICES } from '../lib/apiTokenExpiry.js';
 import { OAUTH_CLIENT_STATUSES } from '../lib/oauthClientStatus.js';
 import { TERM_HINT_TERMS } from '../lib/termHints.js';
-import { REPORT_SKIP_REASONS } from '../lib/reportContent/types.js';
 import { CREATE_MENU_ENTRY_IDS } from '../navigation/createEntries.js';
 import { QUICK_LOG_MODES } from '../navigation/createQuery.js';
 import { INVOICE_FORM_KINDS } from '../objectForms/invoiceCreateContext.js';
@@ -134,27 +133,15 @@ export const I18N_UNION_KEYS = {
   /** common — term-hint definition, one per term (#2258). */
   termHintDefinition: unionKeySet('common', 'termHint.definition', TERM_HINT_TERMS),
   /** budget — PDF table title per report use case. */
-  reportTitle: unionKeySet('budget', 'sourceReports.table.title', SOURCE_REPORT_TYPES),
+  reportTitle: REPORT_KEY_SETS.reportTitle,
   /** budget — PDF cover-letter subject per use case. */
-  reportCoverLetterSubject: unionKeySet(
-    'budget',
-    'sourceReports.coverLetter.subject',
-    SOURCE_REPORT_TYPES,
-  ),
+  reportCoverLetterSubject: REPORT_KEY_SETS.reportCoverLetterSubject,
   /** budget — PDF cover-letter body per use case (takes {{total}}). */
-  reportCoverLetterBody: unionKeySet(
-    'budget',
-    'sourceReports.coverLetter.body',
-    SOURCE_REPORT_TYPES,
-  ),
+  reportCoverLetterBody: REPORT_KEY_SETS.reportCoverLetterBody,
   /** budget — PDF source-type label. */
-  reportSourceType: unionKeySet('budget', 'sourceReports.sourceType', BUDGET_SOURCE_TYPES),
+  reportSourceType: REPORT_KEY_SETS.reportSourceType,
   /** budget — PDF attachment-type note (replaces #1912's ATTACHMENT_TYPE_KEYS). */
-  reportAttachmentType: unionKeySet(
-    'budget',
-    'sourceReports.table.attachmentType',
-    ATTACHMENT_TYPES,
-  ),
+  reportAttachmentType: REPORT_KEY_SETS.reportAttachmentType,
   /** documents — attachment-type label for the document card / live-region announcement. */
   documentAttachmentType: unionKeySet('documents', 'documentCard.attachmentType', ATTACHMENT_TYPES),
   /** documents — kind word of a 'Linked to' row on the Documents page (#2252). */
@@ -171,8 +158,8 @@ export const I18N_UNION_KEYS = {
   ),
   /** budget — budget-line confidence level label. */
   confidenceLevel: unionKeySet('budget', 'sources.lines.confidence', CONFIDENCE_LEVELS),
-  /** budget — reason a report document was skipped (client-local tuple). */
-  reportSkipReason: unionKeySet('budget', 'sourceReports.table', REPORT_SKIP_REASONS),
+  /** budget — reason a report document was skipped (shared with the server report builders). */
+  reportSkipReason: REPORT_KEY_SETS.reportSkipReason,
   /** diary — source-entity type label on the diary detail page / card. */
   diarySourceType: unionKeySet('diary', 'detailPage.sourceType', DIARY_SOURCE_ENTITY_TYPES),
   /** diary — weather chip label on the capture screen and entry pages. */
@@ -192,7 +179,7 @@ export const I18N_UNION_KEYS = {
   // 'statusVocabulary.<vocabulary>', labels = glossary.json English canon / approved German.
   // Every status surface reads these; the legacy per-surface duplicates were removed by #2195.
   /** common — invoice status chip (pending / paid / claimed / quotation). */
-  statusVocabularyInvoice: unionKeySet('common', 'statusVocabulary.invoice', INVOICE_STATUSES),
+  statusVocabularyInvoice: REPORT_KEY_SETS.invoiceStatus,
   /** common — cost line state chip (Estimate, Offered, Invoiced, Paid, Submitted), derived (#2235). */
   statusVocabularyCostLine: unionKeySet('common', 'statusVocabulary.costLine', COST_LINE_STATES),
   /** costLines — Basis value of a cost line (Own estimate … Invoice) (#2235). */

@@ -92,7 +92,7 @@ import enCommon from '../../i18n/en/common.json';
 import i18n from '../../i18n/index.js';
 import { ReportContentEditor } from './ReportContentEditor.js';
 import styles from './ReportContentEditor.module.css';
-import { usageChunkCharsForWidth, USAGE_WIDTH_7COL } from '../../lib/reportPdf/overviewPdf.js';
+import { usageChunkCharsForWidth, USAGE_WIDTH_7COL } from '@cornerstone/shared/reportPdf';
 
 const t = ((key: string, opts?: Record<string, unknown>) =>
   opts ? `${key}::${JSON.stringify(opts)}` : key) as unknown as TFunction;
@@ -1994,7 +1994,7 @@ describe('ReportContentEditor — #1950 AC2: usageText input cap stays below the
       throw new Error(
         `USAGE_TEXT_MAX_LENGTH (${renderedMaxLength}, from ReportContentEditor.tsx) is no longer ` +
           `strictly below usageChunkCharsForWidth(USAGE_WIDTH_7COL) (${sevenColumnUsageBudget}, from ` +
-          `client/src/lib/reportPdf/overviewPdf.ts). A legal single-field usageText override can now ` +
+          `shared/src/reportPdf/overviewPdf.ts). A legal single-field usageText override can now ` +
           `exceed the narrowest Usage column's own per-subset budget on its own, with no ` +
           `areaText/attachmentsNote contribution at all. See issue #1950.`,
       );

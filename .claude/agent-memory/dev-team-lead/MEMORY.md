@@ -105,3 +105,4 @@ You operate in three modes: `[MODE: spec]`, `[MODE: review]`, `[MODE: commit]`. 
 - [OAuth consent specs](oauth-consent-specs.md) — E2E MCP inactive, grants listed after exchange, banned en copy (Project/Manage), RelatedList limits, Auth-section sweeps, unfailable after-unmount tests, WebKit goto after fulfilled loopback
 - [MCP endpoint specs](mcp-endpoint-specs.md) — SDK legacy leg answers SSE, maxSubscriptions 0, batch cap 100, logger guard, http token endpoint refused, dead route handler
 - [Backup transfer specs](backup-transfer-specs.md) — early-refusal drain, parse-before-auth 415, VACUUM INTO vs secure_delete residue, tar strict side effects, toy-DB fixtures
+- [Shared-move refactor specs](shared-move-refactor-specs.md) — purity diff recipe, stale comments/ADR tables/grep guards/CLAUDE.md examples after a move, lazy-chunk check for subpaths
