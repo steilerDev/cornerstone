@@ -78,3 +78,6 @@ native addon binds `SqliteError` to the worker's first test file, so `instanceof
 order) and `withDisplayName` route registration (wiki Architecture). **Review trap:**
 a PR whose only proof is a passing Jest run can still break CI "Type check"; and a test that asserts
 migration behaviour on a new db must switch the template off.
+
+**Review trap (PR #2435 round 2):** weights refreshed from a run _before_ a rebase onto a test-moving PR go stale
+(14 dead keys, 31 unweighted after #2426). Diff `scripts/jest-timings.json` keys against `git ls-files` test files on the head.
