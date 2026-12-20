@@ -1114,7 +1114,7 @@ describe('Issue #1950: derived Ѹ ceiling guard for MAX_SAFE_USAGE_CHUNK_CHARS',
       throw new Error(
         `Derived Ѹ ceiling depending on [${inputsLabel}] is now ${actual}, not the ${expected} ` +
           `pinned by MAX_SAFE_USAGE_CHUNK_CHARS's doc comment ` +
-          `(client/src/lib/reportPdf/overviewPdf.ts). One of USAGE_WIDTH_7COL, ` +
+          `(shared/src/reportPdf/overviewPdf.ts). One of USAGE_WIDTH_7COL, ` +
           `TABLE_BODY_FONT_SIZE, TABLE_SMALL_FONT_SIZE, or DEFAULT_LINE_HEIGHT moved — re-read that ` +
           `comment (and issue #1950) before adjusting MAX_SAFE_USAGE_CHUNK_CHARS to match.`,
       );
@@ -1139,7 +1139,7 @@ describe('Issue #1950: derived Ѹ ceiling guard for MAX_SAFE_USAGE_CHUNK_CHARS',
       throw new Error(
         `DEFAULT_LINE_HEIGHT moved: the 44-line/8pt and 39-line/9pt budgets now convert to ` +
           `${budget8ptPt}pt/${budget9ptPt}pt, not the ~492.8pt/~491.4pt pinned by ` +
-          `MAX_SAFE_USAGE_CHUNK_CHARS's doc comment (client/src/lib/reportPdf/overviewPdf.ts). ` +
+          `MAX_SAFE_USAGE_CHUNK_CHARS's doc comment (shared/src/reportPdf/overviewPdf.ts). ` +
           `Re-read that comment (and issue #1950) before adjusting MAX_SAFE_USAGE_CHUNK_CHARS.`,
       );
     }

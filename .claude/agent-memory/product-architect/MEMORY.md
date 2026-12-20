@@ -46,6 +46,7 @@
 - [Partial schema in a card](recurring-patterns.md) — card-subset schema hooks still fetch areas/categories; cross-page CSS `composes` (PR #2361)
 - [Pseudo overlay touch targets](recurring-patterns.md) — `pointer-events:none` or host `overflow:hidden` fakes a 44 px pass (PR #2372)
 - [Wiki tables vs curated record](recurring-patterns.md) — Route-Map notes/carries drift past plan:check; diff mechanically; "Planned" contracts vs routes (#2262)
+- [File-move orphans](recurring-patterns.md) — moved tests: re-key jest-timings.json, grep old paths in error strings + other workspaces (PR #2436)
 - [Privacy-scan false positives/negatives](privacy-scan-false-positives.md) — date at diff-line start = phone; home-dir paths with the owner name are scanner-blind (#2383)
 - [Upstream and AJV traps](upstream-and-ajv-traps.md) — Paperless omits `all` on API v10; nullable-integer `""`→null; createRateLimit `isAllowed`
 - [Dual-rail aggregation](dual-rail-aggregation.md) — Rail A/B tagged-deposit invariants (#1891/PR #1894), residual-denominator rule, isSplit UNION

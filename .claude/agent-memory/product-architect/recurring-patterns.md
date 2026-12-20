@@ -2312,3 +2312,12 @@ wiki table rows, key them by `(from, to)`, and diff Note against the JSON and ba
 the code (`npx tsx` can import `routeMap.ts` directly). The same pass found two "Planned" API contracts
 whose stories had merged with a different design (12, 15). In a final or epic-close review, grep each
 contract heading's status word against `server/src/routes`, not only the banner list.
+
+## File-move refactors orphan paths outside the moved set (PR #2436, #2426)
+
+A move of tested modules into another workspace leaves three kinds of stale references that the diff does
+not show: `scripts/jest-timings.json` keys (moved files fall back to `DEFAULT_SECONDS`, so a measured
+10 s file gets weighted at 5 s), path names in thrown test error strings, and cross-workspace guard comments
+(for example, a server test that names the client half of a guard pair). Sweep for them mechanically: for each
+`git diff --name-status -M` rename, grep the old path repo-wide (`client server shared e2e scripts docs`), and
+list every `jest-timings.json` key whose file no longer exists.

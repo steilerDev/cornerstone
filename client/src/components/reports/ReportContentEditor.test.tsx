@@ -1994,7 +1994,7 @@ describe('ReportContentEditor — #1950 AC2: usageText input cap stays below the
       throw new Error(
         `USAGE_TEXT_MAX_LENGTH (${renderedMaxLength}, from ReportContentEditor.tsx) is no longer ` +
           `strictly below usageChunkCharsForWidth(USAGE_WIDTH_7COL) (${sevenColumnUsageBudget}, from ` +
-          `client/src/lib/reportPdf/overviewPdf.ts). A legal single-field usageText override can now ` +
+          `shared/src/reportPdf/overviewPdf.ts). A legal single-field usageText override can now ` +
           `exceed the narrowest Usage column's own per-subset budget on its own, with no ` +
           `areaText/attachmentsNote contribution at all. See issue #1950.`,
       );
