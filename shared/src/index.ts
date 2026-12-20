@@ -364,7 +364,12 @@ export type {
 export { CONFIDENCE_MARGINS } from './types/workItemBudget.js';
 
 // Runtime union tuples (#2029)
-export { SOURCE_REPORT_TYPES, REPORT_TYPE_INVOICE_STATUSES } from './types/sourceReport.js';
+export {
+  SOURCE_REPORT_TYPES,
+  REPORT_TYPE_INVOICE_STATUSES,
+  REPORT_HIDEABLE_COLUMNS,
+  FILE_REPORT_WARNING_KINDS,
+} from './types/sourceReport.js';
 export { BUDGET_SOURCE_TYPES, BUDGET_SOURCE_STATUSES } from './types/budgetSource.js';
 export {
   INVOICE_STATUSES,
@@ -694,6 +699,7 @@ export type {
   GenerateReportContentRequest,
   GenerateReportContentResponse,
   ReportHideableColumn,
+  FileSourceReportWarningKind,
   FileSourceReportRequest,
   FileSourceReportWarning,
   FileSourceReportResponse,

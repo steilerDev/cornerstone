@@ -11,10 +11,10 @@ import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 import i18next from 'i18next';
 import type { i18n as I18nInstance, Resource } from 'i18next';
+import { APP_LOCALES } from '@cornerstone/shared';
 import type { AppLocale } from '@cornerstone/shared';
 import type { ReportT } from '@cornerstone/shared/reportPdf';
 
-const LANGUAGES: readonly AppLocale[] = ['en', 'de'];
 const NAMESPACES = ['budget', 'common'] as const;
 
 /** First existing locale directory: the build copy (dist), else the client source (src, Jest). */
@@ -35,7 +35,7 @@ function getInstance(): I18nInstance {
   if (instance) return instance;
   const dir = resolveLocaleDir();
   const resources: Resource = {};
-  for (const lng of LANGUAGES) {
+  for (const lng of APP_LOCALES) {
     resources[lng] = {};
     for (const ns of NAMESPACES) {
       resources[lng][ns] = JSON.parse(readFileSync(join(dir, lng, `${ns}.json`), 'utf8')) as Record<

@@ -1,5 +1,6 @@
 import type { AttachmentType } from './document.js';
 import type { ReportSkipReason } from '../lib/reportKeys.js';
+import type { AppLocale } from '../lib/formatting.js';
 import type { BudgetSourceType } from './budgetSource.js';
 import type { InvoiceStatus, InvoiceDepositStatus, InvoiceDepositEntryType } from './invoice.js';
 
@@ -172,14 +173,29 @@ export interface GenerateReportContentResponse {
 }
 
 /** Report columns an agent may hide (`allocatedAmount` is always shown). Story #2426. */
-export type ReportHideableColumn =
-  'vendor' | 'invoiceNumber' | 'date' | 'status' | 'invoiceAmount' | 'usage';
+export const REPORT_HIDEABLE_COLUMNS = [
+  'vendor',
+  'invoiceNumber',
+  'date',
+  'status',
+  'invoiceAmount',
+  'usage',
+] as const;
+export type ReportHideableColumn = (typeof REPORT_HIDEABLE_COLUMNS)[number];
+
+/** Kinds of size warning a filed report can carry. */
+export const FILE_REPORT_WARNING_KINDS = [
+  'oversizedAttachment',
+  'reportExceedsLimit',
+  'partOverLimit',
+] as const;
+export type FileSourceReportWarningKind = (typeof FILE_REPORT_WARNING_KINDS)[number];
 
 /** Request to create a bank report on the server and file it in Paperless-ngx. Story #2426. */
 export interface FileSourceReportRequest {
   type: SourceReportType;
   sourceId: string;
-  language: 'en' | 'de';
+  language: AppLocale;
   includedInvoiceIds?: string[];
   excludedLineIds?: string[];
   includeCoverLetter?: boolean;
@@ -207,7 +223,7 @@ export interface FileSourceReportRequest {
 
 /** A size warning of a filed report: ids and sizes only, never names or titles. */
 export interface FileSourceReportWarning {
-  kind: 'oversizedAttachment' | 'reportExceedsLimit' | 'partOverLimit';
+  kind: FileSourceReportWarningKind;
   /** 0-based part index; null where the kind has none. */
   partIndex: number | null;
   documentId: number | null;

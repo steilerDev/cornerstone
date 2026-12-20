@@ -10,6 +10,13 @@ import {
   ReportGenerationBusyError,
   fileReportInPaperless,
 } from '../services/reportPaperlessUploadService.js';
+import {
+  APP_LOCALES,
+  FILE_REPORT_WARNING_KINDS,
+  REPORT_HIDEABLE_COLUMNS,
+  REPORT_SKIP_REASONS,
+  SOURCE_REPORT_TYPES,
+} from '@cornerstone/shared';
 import type {
   SourceReportType,
   MarkClaimedRequest,
@@ -38,7 +45,7 @@ export default async function sourceReportRoutes(fastify: FastifyInstance) {
         querystring: {
           type: 'object',
           properties: {
-            type: { type: 'string', enum: ['budget-overview', 'claim', 'proof-of-funds'] },
+            type: { type: 'string', enum: [...SOURCE_REPORT_TYPES] },
             sourceId: { type: 'string' },
           },
           required: ['type', 'sourceId'],
@@ -184,9 +191,9 @@ export default async function sourceReportRoutes(fastify: FastifyInstance) {
         body: {
           type: 'object',
           properties: {
-            type: { type: 'string', enum: ['budget-overview', 'claim', 'proof-of-funds'] },
+            type: { type: 'string', enum: [...SOURCE_REPORT_TYPES] },
             sourceId: { type: 'string', minLength: 1, maxLength: 100 },
-            language: { type: 'string', enum: ['en', 'de'] },
+            language: { type: 'string', enum: [...APP_LOCALES] },
             includedInvoiceIds: {
               type: 'array',
               items: { type: 'string', minLength: 1, maxLength: 100 },
@@ -235,9 +242,9 @@ export default async function sourceReportRoutes(fastify: FastifyInstance) {
         body: {
           type: 'object',
           properties: {
-            type: { type: 'string', enum: ['budget-overview', 'claim', 'proof-of-funds'] },
+            type: { type: 'string', enum: [...SOURCE_REPORT_TYPES] },
             sourceId: { type: 'string', minLength: 1, maxLength: 100 },
-            language: { type: 'string', enum: ['en', 'de'] },
+            language: { type: 'string', enum: [...APP_LOCALES] },
             title: { type: 'string', minLength: 1, maxLength: 100 },
             includedInvoiceIds: {
               type: 'array',
@@ -256,7 +263,7 @@ export default async function sourceReportRoutes(fastify: FastifyInstance) {
               type: 'array',
               items: {
                 type: 'string',
-                enum: ['vendor', 'invoiceNumber', 'date', 'status', 'invoiceAmount', 'usage'],
+                enum: [...REPORT_HIDEABLE_COLUMNS],
               },
               uniqueItems: true,
               maxItems: 6,
@@ -316,7 +323,7 @@ export default async function sourceReportRoutes(fastify: FastifyInstance) {
                   properties: {
                     invoiceId: { type: 'string' },
                     documentId: { type: 'integer' },
-                    reason: { type: 'string', enum: ['footnoteFetchFailed', 'footnoteInvalidPdf'] },
+                    reason: { type: 'string', enum: [...REPORT_SKIP_REASONS] },
                   },
                   required: ['invoiceId', 'documentId', 'reason'],
                 },
@@ -328,7 +335,7 @@ export default async function sourceReportRoutes(fastify: FastifyInstance) {
                   properties: {
                     kind: {
                       type: 'string',
-                      enum: ['oversizedAttachment', 'reportExceedsLimit', 'partOverLimit'],
+                      enum: [...FILE_REPORT_WARNING_KINDS],
                     },
                     partIndex: { type: ['integer', 'null'] },
                     documentId: { type: ['integer', 'null'] },
