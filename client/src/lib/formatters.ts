@@ -5,28 +5,11 @@
  * of currency, percentages, and dates throughout the application.
  */
 
-/**
- * Format a number as a currency string.
- *
- * Uses `Intl.NumberFormat` so the output respects locale conventions for
- * thousands separators and decimal points while always showing 2 fraction
- * digits and the currency symbol.
- *
- * Negative values are rendered correctly (e.g. −€1,234.56).
- *
- * @param amount - The numeric amount to format (may be negative).
- * @param locale - The locale for number formatting (default: 'en-US').
- * @param currency - The currency code (default: 'EUR').
- * @returns A locale-formatted currency string, e.g. "€1,234.56".
- */
-export function formatCurrency(amount: number, locale = 'en-US', currency = 'EUR'): string {
-  return new Intl.NumberFormat(locale, {
-    style: 'currency',
-    currency,
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  }).format(amount);
-}
+import { formatCurrency, formatDate, LOCALE_TAGS, type AppLocale } from '@cornerstone/shared';
+import type { ReportFormatters } from '@cornerstone/shared/reportPdf';
+
+// One implementation shared with the server report builders (shared/src/lib/formatting.ts).
+export { formatCurrency, formatDate };
 
 /**
  * Returns the currency symbol for a given ISO 4217 currency code and locale
@@ -58,36 +41,6 @@ export function formatPercent(rate: number, locale = 'en-US', digits = 2): strin
     minimumFractionDigits: digits,
     maximumFractionDigits: digits,
   }).format(rate)}%`;
-}
-
-/**
- * Format an ISO date string (YYYY-MM-DD or ISO timestamp) as a human-readable
- * localized date.
- *
- * Parses the date components directly from the string to avoid UTC midnight
- * timezone shift issues that can occur when passing an ISO string to
- * `new Date()` directly.
- *
- * @param dateStr - An ISO date string or null/undefined.
- * @param locale - The locale for formatting (default: 'en-US').
- * @param fallback - Value returned when dateStr is null/undefined/invalid. Defaults to '—'.
- * @param monthStyle - The month format style: 'short' (e.g. "Feb") or 'long' (e.g. "February"). Defaults to 'short'.
- * @returns A localized date string, e.g. "Feb 27, 2026", or the fallback value.
- */
-export function formatDate(
-  dateStr: string | null | undefined,
-  locale = 'en-US',
-  fallback = '—',
-  monthStyle: 'short' | 'long' = 'short',
-): string {
-  if (!dateStr) return fallback;
-  const [year, month, day] = dateStr.slice(0, 10).split('-').map(Number);
-  if (!year || !month || !day) return fallback;
-  return new Date(year, month - 1, day).toLocaleDateString(locale, {
-    year: 'numeric',
-    month: monthStyle,
-    day: 'numeric',
-  });
 }
 
 /**
@@ -384,17 +337,10 @@ export function formatDateTimeWithZone(date: Date, locale = 'en-US'): string {
 }
 
 /**
- * Formatters interface for PDF builders (subset of full formatters).
- * Contains only formatCurrency and formatDate methods.
+ * Formatters interface for PDF builders (subset of full formatters): the shared report
+ * formatters, so the wizard and the server builders accept the same shape.
  */
-export interface Formatters {
-  formatCurrency: (amount: number) => string;
-  formatDate: (
-    dateStr: string | null | undefined,
-    fallback?: string,
-    monthStyle?: 'short' | 'long',
-  ) => string;
-}
+export type Formatters = ReportFormatters;
 
 /**
  * Full set of formatter closures returned by createFormatters()/useFormatters(): the
@@ -431,7 +377,10 @@ import type { ResolvedLocale } from '../contexts/LocaleContext.js';
  * Single source of truth for this mapping — extend the map for a new locale rather than
  * scattering an inline ternary at each call site.
  */
-const BCP47_LOCALE_MAP: Record<ResolvedLocale, string> = { en: 'en-US', de: 'de-DE' };
+const BCP47_LOCALE_MAP: Record<ResolvedLocale, string> = LOCALE_TAGS satisfies Record<
+  AppLocale,
+  string
+>;
 
 export function toBcp47Locale(locale: ResolvedLocale): string {
   return BCP47_LOCALE_MAP[locale];

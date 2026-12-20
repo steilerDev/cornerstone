@@ -92,7 +92,7 @@ import enCommon from '../../i18n/en/common.json';
 import i18n from '../../i18n/index.js';
 import { ReportContentEditor } from './ReportContentEditor.js';
 import styles from './ReportContentEditor.module.css';
-import { usageChunkCharsForWidth, USAGE_WIDTH_7COL } from '../../lib/reportPdf/overviewPdf.js';
+import { usageChunkCharsForWidth, USAGE_WIDTH_7COL } from '@cornerstone/shared/reportPdf';
 
 const t = ((key: string, opts?: Record<string, unknown>) =>
   opts ? `${key}::${JSON.stringify(opts)}` : key) as unknown as TFunction;

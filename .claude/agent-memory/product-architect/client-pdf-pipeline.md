@@ -7,6 +7,14 @@ metadata:
 
 # Client-side PDF pipeline (`client/src/lib/reportPdf/`)
 
+> **Moved (#2426, 2026-12-20, wiki `b26ff54`):** builders, orchestrations (`renderReport.ts`, `renderReportParts.ts`,
+> `attachments.ts`), the content layer and `lineExclusions.ts` now live in `shared/src/reportPdf/` (subpath
+> `@cornerstone/shared/reportPdf`; `shared.ts` → `pdfLayout.ts`; `TFunction` → `ReportT`). Report key sets and
+> `REPORT_SKIP_REASONS` are in `shared/src/lib/reportKeys.ts`; `formatCurrency`/`formatDate` in
+> `shared/src/lib/formatting.ts`. The client keeps loader, engine, documentFetcher, sinks, Blob types and thin
+> wrappers. Paths below are historical: read each module at its new home. ADR-034's two grep guards now include
+> `shared/src/reportPdf` and skip `/test/` fixtures. The server renders the same report in #2426 PR B (ADR-043 §13).
+
 Introduced by story #1879 / PR #1887 (bank report wizard frontend, final story of the Bank Report
 Wizard mini-epic). Reviewed CHANGES_REQUIRED -- see [[story-reviews]] for the findings.
 
