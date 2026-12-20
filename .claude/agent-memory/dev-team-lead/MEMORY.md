@@ -100,4 +100,5 @@ You operate in three modes: `[MODE: spec]`, `[MODE: review]`, `[MODE: commit]`. 
 - [Page width specs](page-width-specs.md) — tablet has no sidebar (wrapper up to 895px), Sheet not portaled vs containers, inner media rules in half columns
 - [Picker kind mix-ups](picker-kind-mixups.md) — cost vs purchase categories, stubbed-picker tests pin the bug, `blockers` vs effects, plural union texts
 - [API token specs](api-token-specs.md) — fastify mock for route table/log tests, srOnly disabledReason, provider-hosted form, mono font token
+- [OAuth server specs](oauth-server-specs.md) — SPA fallback vs inactive 404, auth-first on /api, pinned session-only + non-/api lists, ErrorCode→errors.json, per-boot activation captured once
 - [Backup transfer specs](backup-transfer-specs.md) — early-refusal drain, parse-before-auth 415, VACUUM INTO vs secure_delete residue, tar strict side effects, toy-DB fixtures

@@ -70,6 +70,9 @@ export const ERROR_CODES = [
   'SUBMISSION_CHANGED',
   'SESSION_REQUIRED',
   'API_TOKEN_LIMIT_REACHED',
+  'OAUTH_REQUEST_NOT_FOUND',
+  'OAUTH_GRANT_LIMIT_REACHED',
+  'OAUTH_INSUFFICIENT_SCOPE',
 ] as const;
 
 export type ErrorCode = (typeof ERROR_CODES)[number];

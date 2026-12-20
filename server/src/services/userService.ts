@@ -13,6 +13,7 @@ import {
   OidcMissingEmailError,
   OidcNoMatchingAccountError,
 } from '../errors/AppError.js';
+import * as oauthService from './oauthService.js';
 import { toLikeContainsPattern } from './shared/likePattern.js';
 import {
   KEY_LEN,
@@ -673,13 +674,20 @@ export function updateUserById(
 
   const now = new Date().toISOString();
 
-  db.update(users)
-    .set({ ...updates, updatedAt: now })
-    .where(eq(users.id, userId))
-    .run();
+  return db.transaction((tx) => {
+    tx.update(users)
+      .set({ ...updates, updatedAt: now })
+      .where(eq(users.id, userId))
+      .run();
 
-  const row = db.select().from(users).where(eq(users.id, userId)).get();
-  return row!;
+    // A demoted user's OAuth grants and tokens lose the admin scope (ADR-043 §9)
+    if (updates.role === 'member') {
+      oauthService.stripAdminScope(tx, userId);
+    }
+
+    const row = tx.select().from(users).where(eq(users.id, userId)).get();
+    return row!;
+  });
 }
 
 /**

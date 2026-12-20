@@ -26,6 +26,8 @@ export interface AppConfig {
   paperlessFilterTag?: string;
   paperlessEnabled: boolean;
   externalUrl?: string;
+  /** MCP_ENABLED: true/false when set explicitly; undefined = unset (counts as on). ADR-043 §2. */
+  mcpEnabled?: boolean;
   photoStoragePath: string;
   photoMaxFileSizeMb: number;
   diaryDraftRetentionDays: number; // 0 = cleanup disabled
@@ -228,6 +230,18 @@ export function loadConfig(env: Record<string, string | undefined>): AppConfig {
     );
   }
   const oidcJitProvisioning = oidcJitProvisioningStr === 'true';
+
+  // MCP server and OAuth (ADR-043): undefined = unset, which counts as on
+  const mcpEnabledRaw = getValue('MCP_ENABLED');
+  let mcpEnabled: boolean | undefined = undefined;
+  if (mcpEnabledRaw !== undefined) {
+    const mcpEnabledStr = mcpEnabledRaw.toLowerCase();
+    if (mcpEnabledStr !== 'true' && mcpEnabledStr !== 'false') {
+      errors.push(`MCP_ENABLED must be 'true' or 'false', got: ${mcpEnabledRaw}`);
+    } else {
+      mcpEnabled = mcpEnabledStr === 'true';
+    }
+  }
 
   // Paperless-ngx configuration (all optional)
   const paperlessUrlRaw = getValue('PAPERLESS_URL');
@@ -480,6 +494,7 @@ export function loadConfig(env: Record<string, string | undefined>): AppConfig {
     oidcEnabled,
     oidcJitProvisioning,
     externalUrl,
+    mcpEnabled,
     paperlessUrl,
     paperlessExternalUrl,
     paperlessApiToken,
@@ -530,6 +545,7 @@ export default fp(
         secureCookies: config.secureCookies,
         trustProxy: config.trustProxy,
         externalUrl: config.externalUrl,
+        mcpEnabled: config.mcpEnabled,
         oidcEnabled: config.oidcEnabled,
         oidcIssuer: config.oidcIssuer,
         oidcJitProvisioning: config.oidcJitProvisioning,

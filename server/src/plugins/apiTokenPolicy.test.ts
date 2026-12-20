@@ -221,6 +221,10 @@ describe('route policy lists against the registered routes', () => {
         'POST /api/backups/:filename/restore',
         'POST /api/backups/upload',
         'GET /api/backups/:filename/download',
+        'GET /api/oauth/authorization-requests/:id',
+        'POST /api/oauth/authorization-requests/:id/decision',
+        'GET /api/users/me/oauth-grants',
+        'DELETE /api/users/me/oauth-grants/:id',
       ].sort(),
     );
   });

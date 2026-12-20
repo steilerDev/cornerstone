@@ -86,6 +86,8 @@ When you add required fields to a shared interface (e.g., `WorkItemDetail`, `Dep
 
 Worktrees have no `node_modules/`. TypeScript resolves `@cornerstone/shared` from the main repo's `node_modules/`, which points to the main repo's older `shared/`. Typecheck errors for types that exist in the worktree's `shared/` but not main repo's `shared/` are **false positives**. CI is authoritative — it runs `npm ci` which correctly resolves the worktree's shared package.
 
+Fresh worktree with no `node_modules`: `npm ci --ignore-scripts` (8s, no native build) then `npx tsc -p shared/tsconfig.json` (emits shared/dist, gitignored) makes `tsc --noEmit -p server/tsconfig.json` and lint work. better-sqlite3 binary is not built, so no DB runtime smoke tests.
+
 ## Formatting Gotcha
 
 CI runs `prettier --check` before typecheck. Always run Prettier from within the worktree directory to use the correct `.prettierrc`:

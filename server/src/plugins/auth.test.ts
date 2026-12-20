@@ -306,6 +306,19 @@ const NON_API_ROUTE_ALLOWLIST: { name: string; matches: (url: string) => boolean
     name: 'well-known redirects to /dav/',
     matches: (u) => u === '/.well-known/caldav' || u === '/.well-known/carddav',
   },
+  {
+    name: 'OAuth authorization server and protocol metadata (own client auth, ADR-043)',
+    matches: (u) =>
+      [
+        '/.well-known/oauth-authorization-server',
+        '/.well-known/oauth-protected-resource',
+        '/.well-known/oauth-protected-resource/mcp',
+        '/oauth/register',
+        '/oauth/authorize',
+        '/oauth/token',
+        '/oauth/revoke',
+      ].includes(u),
+  },
   { name: 'static file handler wildcard', matches: (u) => u === '/*' },
 ];
 

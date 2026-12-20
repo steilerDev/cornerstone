@@ -901,3 +901,24 @@ export type {
   CreateApiTokenRequest,
   CreateApiTokenResponse,
 } from './types/apiToken.js';
+
+export {
+  OAUTH_SCOPES,
+  OAUTH_GRANT_LIMIT,
+  OAUTH_REDIRECT_KINDS,
+  OAUTH_APPLICATION_TYPES,
+  OAUTH_DECISIONS,
+  OAUTH_CONSENT_ERRORS,
+} from './types/oauth.js';
+export type {
+  OAuthScope,
+  OAuthRedirectKind,
+  OAuthApplicationType,
+  OAuthDecision,
+  OAuthConsentError,
+  OAuthAuthorizationRequestView,
+  OAuthDecisionRequest,
+  OAuthDecisionResponse,
+  OAuthGrant,
+  OAuthGrantListResponse,
+} from './types/oauth.js';

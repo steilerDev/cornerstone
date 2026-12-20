@@ -1,0 +1,22 @@
+---
+name: mcp-oauth-design
+description: ADR-043 MCP server + own OAuth AS — spec revision, SDK package facts, key design choices to keep consistent in story reviews
+metadata:
+  type: project
+---
+
+ADR-043 (2026-12-19, Accepted 2026-12-20) designs `/mcp` + Cornerstone as its own OAuth 2.1 AS. Primary client: sbx MCP gateway (needs DCR + `token_endpoint_auth_methods_supported: ["none"]`).
+
+**Why:** owner-confirmed epic "MCP server with OAuth"; decisions in the ADR Context are not to be re-opened.
+
+**How to apply (review checklist for its stories):**
+
+- Spec revision designed against: **2026-07-28** (stateless, no `initialize`, `server/discover`, DCR deprecated in favour of CIMD, `iss` SHOULD). Check `gh api repos/modelcontextprotocol/modelcontextprotocol/contents/docs/specification` for newer revisions before trusting this.
+- SDK: v2 is split packages; use `@modelcontextprotocol/server` (`createMcpHandler`, legacy `'stateless'`, `responseMode: 'json'`) with an own Fastify↔web Request bridge. v1 `@modelcontextprotocol/sdk` OAuth helpers are Express routers; `@modelcontextprotocol/node` pulls Hono. Neither may enter the runtime tree.
+- `csat_` tokens work on `/api/*` only with the per-boot dispatch marker (audience binding); a PR that accepts them without it is a finding.
+- Tool names are derived (method + literal segments + `_by_id`), ≤48 chars; never hand-written. Every new `/api` route needs a catalog entry or exclusion (parity test).
+- `PATCH /api/users/:id` on oneself is refused under OAuth; demotion strips `admin` from grants.
+- Owner decisions 2026-12-20 (ADR-043 §15, status Accepted): CIMD out (DCR only); `MCP_ENABLED` default **true**, active only with a usable `EXTERNAL_URL`, app never fails to start over it (explicit `true` without it = one `error` log line); no `cst_` at `/mcp`; grants and refresh tokens have **no time limit** (only Revoke, user deactivation/deletion or reuse detection end them; `oauth_grants` has no `expires_at`, refresh rows have NULL `expires_at`); 20-grants-per-user limit kept. Open-DCR and indefinite-grant risks are owner-accepted — do not re-flag them as findings, but do flag a PR that drops the DCR hardening or the reuse detection.
+- #2421 amendments (wiki `780e934`): non-grantable `admin` is dropped silently (no `OAUTH_SCOPE_NOT_GRANTABLE`); `/oauth/token` uses `invalid_grant` for another client's code/refresh token, while `/oauth/revoke` keeps `invalid_client`; the token request is fully validated before anything is consumed; while MCP is inactive, `/oauth/*`, `/.well-known/oauth-*` and `/mcp` return 404 first, `/api/oauth/*` runs the auth hook before its 404, and the grants API keeps working. Body limits: 16 KiB for forms, 64 KiB for registration.
+- I had recommended `MCP_ENABLED` default false; the owner overrode it. Present such defaults as trade-offs, not settled choices.
+  Related: [[recurring-patterns]]

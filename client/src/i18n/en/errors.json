@@ -65,5 +65,8 @@
   "SUBMISSION_ALREADY_REVERTED": "This submission was already reverted.",
   "SUBMISSION_CHANGED": "Some invoices changed since the submission, so it can't be reverted.",
   "SESSION_REQUIRED": "Sign in with your browser to do this. An API token is not enough.",
-  "API_TOKEN_LIMIT_REACHED": "You have reached the token limit. Revoke one to create another."
+  "API_TOKEN_LIMIT_REACHED": "You have reached the token limit. Revoke one to create another.",
+  "OAUTH_REQUEST_NOT_FOUND": "This connection request has expired or is no longer available. Start the connection again from the app.",
+  "OAUTH_GRANT_LIMIT_REACHED": "You have reached the limit of connected apps. Revoke one to connect another.",
+  "OAUTH_INSUFFICIENT_SCOPE": "This connected app does not have permission for administration."
 }
