@@ -470,7 +470,7 @@ describe('every AppError subclass', () => {
   ) as [string, ErrorCtor][];
 
   it('is discovered (guards against the table silently becoming empty)', () => {
-    expect(subclasses).toHaveLength(55);
+    expect(subclasses).toHaveLength(58);
   });
 
   it.each(subclasses)(

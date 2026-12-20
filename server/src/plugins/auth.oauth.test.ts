@@ -311,6 +311,40 @@ describe('OAuth access tokens in the authentication hook', () => {
       }
     });
 
+    it('counts dead grants in the one cleanup info line', async () => {
+      // Mutation caught: deadGrants missing from the total, so the line is never logged for them.
+      jest.useFakeTimers({
+        doNotFake: [
+          'Date',
+          'hrtime',
+          'nextTick',
+          'performance',
+          'queueMicrotask',
+          'setImmediate',
+          'clearImmediate',
+          'setTimeout',
+          'clearTimeout',
+        ],
+      });
+      const probe = await startProbeApp();
+      try {
+        const user = await createUserWithSession(probe.app, 'dead@example.com');
+        // Activated grant whose only access token has expired and that has no refresh token.
+        const { grantId } = seedAccessToken(probe.app, user.id, {
+          expiresAt: new Date(Date.now() - 1000).toISOString(),
+        });
+        jest.advanceTimersByTime(60 * 60 * 1000);
+        const lines = probe.logs().filter((l) => l.msg === 'Cleaned up OAuth records');
+        expect(lines).toHaveLength(1);
+        expect(lines[0]).toMatchObject({ deadGrants: 1, codesAndAccess: 1 });
+        expect(
+          probe.app.db.select().from(oauthGrants).where(eq(oauthGrants.id, grantId)).all(),
+        ).toEqual([]);
+      } finally {
+        await probe.close();
+      }
+    });
+
     it('logs nothing about OAuth records when the hourly tick finds nothing to remove', async () => {
       jest.useFakeTimers({
         doNotFake: [

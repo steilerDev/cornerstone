@@ -140,11 +140,12 @@ describe('oauthTokenService', () => {
     );
   }
 
-  /** consent + exchange. */
+  /** consent + exchange; the client is refresh-capable, so a refresh token is always present. */
   function connect(over: Parameters<typeof consent>[0] = {}) {
     const c = consent(over);
     const res = exchange(c, {}, over.now ?? NOW);
-    return { ...c, ...res };
+    expect(res.refresh_token).toBeDefined();
+    return { ...c, ...res, refresh_token: res.refresh_token as string };
   }
 
   const count = (t: 'oauth_tokens' | 'oauth_grants') =>
@@ -209,7 +210,7 @@ describe('oauthTokenService', () => {
         sqlite.prepare('SELECT token_hash FROM oauth_tokens').all() as { token_hash: string }[]
       ).map((r) => r.token_hash);
       expect(hashes).toContain(tokens.hashSecret(res.access_token));
-      expect(hashes).toContain(tokens.hashSecret(res.refresh_token));
+      expect(hashes).toContain(tokens.hashSecret(res.refresh_token as string));
       expect(hashes).toContain(tokens.hashSecret(c.code));
     });
 
@@ -442,7 +443,11 @@ describe('oauthTokenService', () => {
       refreshToken: string,
       over: Partial<Parameters<typeof tokens.refreshAccessToken>[1]> = {},
       now = NOW,
-    ) => tokens.refreshAccessToken(db, { refreshToken, clientId, log, ...over }, now);
+    ) => {
+      const res = tokens.refreshAccessToken(db, { refreshToken, clientId, log, ...over }, now);
+      expect(res.refresh_token).toBeDefined();
+      return { ...res, refresh_token: res.refresh_token as string };
+    };
 
     it('rotates: new access and refresh tokens, the old refresh token is marked used (AC 26)', () => {
       const t = connect();
@@ -731,6 +736,127 @@ describe('oauthTokenService', () => {
         tokens.refreshAccessToken(racing(), { refreshToken: t.refresh_token, clientId }, at(MIN)),
       );
       expect(grantRow(t.grantId)).toBeUndefined();
+    });
+  });
+
+  describe('a client registered without the refresh_token grant', () => {
+    let noRefreshClient: string;
+
+    beforeEach(() => {
+      noRefreshClient = registerClient(
+        db,
+        { redirect_uris: [REDIRECT], grant_types: ['authorization_code'] },
+        NOW,
+      ).client_id;
+    });
+
+    const exchangeNoRefresh = (now = NOW) => {
+      const c = consent({ client: noRefreshClient, now });
+      const res = exchange(c, { clientId: noRefreshClient }, now);
+      return { c, res };
+    };
+
+    // Mutation caught: issuing a refresh token regardless of the registered grant types.
+    it('gets an access token only: no refresh_token key, no refresh row, grant activated', () => {
+      const { c, res } = exchangeNoRefresh();
+      expect(Object.keys(res).sort()).toEqual(
+        ['access_token', 'expires_in', 'scope', 'token_type'].sort(),
+      );
+      expect('refresh_token' in res).toBe(false);
+      expect(tokenByKind(c.grantId, 'refresh')).toHaveLength(0);
+      expect(tokenByKind(c.grantId, 'access')).toHaveLength(1);
+      expect(grantRow(c.grantId)?.activatedAt).toBe(NOW.toISOString());
+      expect(tokens.validateAccessToken(db, res.access_token, at(MIN))?.grantId).toBe(c.grantId);
+    });
+
+    it('still replaces an earlier grant of the same user and client', () => {
+      const first = exchangeNoRefresh();
+      const second = exchangeNoRefresh(at(MIN));
+      expect(grantRow(first.c.grantId)).toBeUndefined();
+      expect(grantRow(second.c.grantId)).toBeDefined();
+      expect(tokens.validateAccessToken(db, first.res.access_token, at(MIN))).toBeNull();
+    });
+
+    // Mutation caught: dropping the grant-type gate (such a client could mint new access tokens).
+    it('refuses a refresh with unauthorized_client (400), not counted, before anything is loaded', () => {
+      const { c } = exchangeNoRefresh();
+      const before = JSON.stringify([
+        sqlite.prepare('SELECT * FROM oauth_tokens ORDER BY id').all(),
+        sqlite.prepare('SELECT * FROM oauth_grants ORDER BY id').all(),
+      ]);
+      const err = thrown(() =>
+        tokens.refreshAccessToken(
+          db,
+          { refreshToken: `csrt_${'5'.repeat(64)}`, clientId: noRefreshClient, log },
+          at(MIN),
+        ),
+      );
+      expect([err.error, err.statusCode, err.options.countsAsFailure ?? false]).toEqual([
+        'unauthorized_client',
+        400,
+        false,
+      ]);
+      expect(
+        JSON.stringify([
+          sqlite.prepare('SELECT * FROM oauth_tokens ORDER BY id').all(),
+          sqlite.prepare('SELECT * FROM oauth_grants ORDER BY id').all(),
+        ]),
+      ).toBe(before);
+      expect(grantRow(c.grantId)).toBeDefined();
+    });
+
+    // Pins the code's behaviour: the gate runs on the presenting client, before the token is
+    // looked up, so another client's valid refresh token is neither consumed nor reuse-flagged.
+    it("answers unauthorized_client (not invalid_grant) for a refresh-capable client's token and consumes nothing", () => {
+      const t = connect();
+      const err = thrown(() =>
+        tokens.refreshAccessToken(
+          db,
+          { refreshToken: t.refresh_token, clientId: noRefreshClient, log },
+          at(MIN),
+        ),
+      );
+      expect([err.error, err.options.countsAsFailure ?? false]).toEqual([
+        'unauthorized_client',
+        false,
+      ]);
+      const row = db
+        .select()
+        .from(oauthTokens)
+        .where(eq(oauthTokens.tokenHash, tokens.hashSecret(t.refresh_token)))
+        .get();
+      expect(row?.usedAt).toBeNull();
+      expect(grantRow(t.grantId)).toBeDefined();
+      expect(warn).not.toHaveBeenCalled();
+      expect(() =>
+        tokens.refreshAccessToken(db, { refreshToken: t.refresh_token, clientId }, at(2 * MIN)),
+      ).not.toThrow();
+    });
+
+    it('answers invalid_client (not unauthorized_client) for an unknown client', () => {
+      const err = thrown(() =>
+        tokens.refreshAccessToken(
+          db,
+          { refreshToken: `csrt_${'5'.repeat(64)}`, clientId: `csc_${'d'.repeat(32)}` },
+          NOW,
+        ),
+      );
+      expect(err.error).toBe('invalid_client');
+    });
+
+    it('leaves a default-registered client unchanged: it still gets a refresh token', () => {
+      const def = registerClient(db, { redirect_uris: [REDIRECT] }, NOW).client_id;
+      const c = consent({ client: def });
+      const res = exchange(c, { clientId: def });
+      expect(res.refresh_token).toMatch(/^csrt_[0-9a-f]{64}$/);
+      expect(tokenByKind(c.grantId, 'refresh')).toHaveLength(1);
+      expect(() =>
+        tokens.refreshAccessToken(
+          db,
+          { refreshToken: res.refresh_token as string, clientId: def },
+          at(MIN),
+        ),
+      ).not.toThrow();
     });
   });
 

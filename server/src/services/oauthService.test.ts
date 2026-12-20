@@ -498,6 +498,54 @@ describe('oauthService', () => {
     });
   });
 
+  describe('stored redirect URI re-validation', () => {
+    const BAD = ['javascript:alert(1)', 'http://evil.example.com/cb'];
+
+    // Mutation caught: trusting the stored redirect_uri (a script URL or open redirect from a
+    // crafted row, for example one that came in with an uploaded backup).
+    it.each(BAD)('view: deletes the request and answers not found for %s', (uri) => {
+      const alice = addUser('alice');
+      const id = newRequest({ redirectUri: uri });
+      expect(() => oauthService.viewAuthorizationRequest(db, id, alice, NOW)).toThrow(
+        OAuthRequestNotFoundError,
+      );
+      expect(requestRow(id)).toBeUndefined();
+      expect(() => oauthService.viewAuthorizationRequest(db, id, alice, NOW)).toThrow(
+        OAuthRequestNotFoundError,
+      );
+    });
+
+    it.each(BAD)(
+      'allow: no grant, no code, no redirect for %s; the request stays deleted',
+      (uri) => {
+        const alice = addUser('alice');
+        const id = newRequest({ redirectUri: uri });
+        expect(() =>
+          oauthService.decideAuthorizationRequest(
+            db,
+            id,
+            alice,
+            { decision: 'allow' },
+            ISSUER,
+            NOW,
+          ),
+        ).toThrow(OAuthRequestNotFoundError);
+        expect(requestRow(id)).toBeUndefined();
+        expect(db.select().from(oauthGrants).all()).toHaveLength(0);
+        expect(db.select().from(oauthTokens).all()).toHaveLength(0);
+      },
+    );
+
+    it.each(BAD)('deny: no redirect URL for %s; the request stays deleted', (uri) => {
+      const alice = addUser('alice');
+      const id = newRequest({ redirectUri: uri });
+      expect(() =>
+        oauthService.decideAuthorizationRequest(db, id, alice, { decision: 'deny' }, ISSUER, NOW),
+      ).toThrow(OAuthRequestNotFoundError);
+      expect(requestRow(id)).toBeUndefined();
+    });
+  });
+
   describe('listGrants', () => {
     it('lists only activated grants of the user, newest first, with the public fields', () => {
       addUser('alice');

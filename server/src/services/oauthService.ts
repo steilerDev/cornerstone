@@ -1,5 +1,5 @@
 import { randomBytes, randomUUID } from 'node:crypto';
-import { and, desc, eq, gt, inArray, isNull, lt, ne, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, inArray, isNotNull, isNull, lt, ne, sql } from 'drizzle-orm';
 import type { BetterSQLite3Database } from 'drizzle-orm/better-sqlite3';
 import { OAUTH_GRANT_LIMIT } from '@cornerstone/shared';
 import type {
@@ -22,7 +22,7 @@ import {
   OAuthRequestNotFoundError,
 } from '../errors/AppError.js';
 import { touchClientLastUsed } from './oauthClientService.js';
-import { buildClientRedirect, redirectDisplay } from './oauthRedirectUri.js';
+import { buildClientRedirect, classifyRedirectUri, redirectDisplay } from './oauthRedirectUri.js';
 import {
   formatScopes,
   intersectScopes,
@@ -131,7 +131,17 @@ export function viewAuthorizationRequest(
   user: { id: string; role: string },
   now: Date = new Date(),
 ): OAuthAuthorizationRequestView {
-  const row = db.transaction((tx) => bindAndLoad(tx, id, user.id, now));
+  // A stored URI that fails the registration rules is not trusted: the request is deleted.
+  // The delete is committed by returning null; the error is thrown after the commit.
+  const row = db.transaction((tx) => {
+    const loaded = bindAndLoad(tx, id, user.id, now);
+    if (classifyRedirectUri(loaded.redirectUri) === null) {
+      tx.delete(oauthAuthorizationRequests).where(eq(oauthAuthorizationRequests.id, id)).run();
+      return null;
+    }
+    return loaded;
+  });
+  if (!row) throw new OAuthRequestNotFoundError();
   const requestedScopes = parseStoredScopes(row.scope);
   const redirect = redirectDisplay(row.redirectUri);
   return {
@@ -157,8 +167,14 @@ export function decideAuthorizationRequest(
   issuer: string,
   now: Date = new Date(),
 ): OAuthDecisionResponse & { grantId?: string; clientId: string } {
-  return db.transaction((tx) => {
+  // Same outcome-then-throw pattern as the token service: an untrusted stored redirect URI
+  // deletes the request, the commit keeps that, and the error is thrown afterwards.
+  const result = db.transaction((tx) => {
     const row = bindAndLoad(tx, id, user.id, now);
+    if (classifyRedirectUri(row.redirectUri) === null) {
+      tx.delete(oauthAuthorizationRequests).where(eq(oauthAuthorizationRequests.id, id)).run();
+      return null;
+    }
 
     if (body.decision === 'deny') {
       tx.delete(oauthAuthorizationRequests).where(eq(oauthAuthorizationRequests.id, id)).run();
@@ -214,6 +230,8 @@ export function decideAuthorizationRequest(
       }),
     };
   });
+  if (!result) throw new OAuthRequestNotFoundError();
+  return result;
 }
 
 /** The user's active grants (connected apps), newest first. */
@@ -280,6 +298,7 @@ export interface OAuthCleanupCounts {
   codesAndAccess: number;
   usedRefresh: number;
   inactiveGrants: number;
+  deadGrants: number;
   pendingClients: number;
   staleClients: number;
 }
@@ -309,6 +328,19 @@ export function cleanupExpired(db: DbType, now: Date = new Date()): OAuthCleanup
       and(isNull(oauthGrants.activatedAt), lt(oauthGrants.createdAt, ago(INACTIVE_GRANT_TTL_MS))),
     )
     .run().changes;
+  // An activated grant with no live access token and no unused refresh token can never work
+  // again (a client registered without refresh_token). Evaluated against `now`, so it does
+  // not depend on the order of the deletes above.
+  const deadGrants = db
+    .delete(oauthGrants)
+    .where(
+      and(
+        isNotNull(oauthGrants.activatedAt),
+        sql`NOT EXISTS (SELECT 1 FROM ${oauthTokens} WHERE ${oauthTokens.grantId} = ${oauthGrants.id} AND ${oauthTokens.kind} = 'access' AND ${oauthTokens.expiresAt} > ${iso})`,
+        sql`NOT EXISTS (SELECT 1 FROM ${oauthTokens} WHERE ${oauthTokens.grantId} = ${oauthGrants.id} AND ${oauthTokens.kind} = 'refresh' AND ${oauthTokens.usedAt} IS NULL)`,
+      ),
+    )
+    .run().changes;
   const pendingClients = db
     .delete(oauthClients)
     .where(
@@ -325,5 +357,13 @@ export function cleanupExpired(db: DbType, now: Date = new Date()): OAuthCleanup
     )
     .run().changes;
 
-  return { requests, codesAndAccess, usedRefresh, inactiveGrants, pendingClients, staleClients };
+  return {
+    requests,
+    codesAndAccess,
+    usedRefresh,
+    inactiveGrants,
+    deadGrants,
+    pendingClients,
+    staleClients,
+  };
 }

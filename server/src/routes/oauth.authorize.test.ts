@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll } from '@jest/globals';
+import { randomBytes } from 'node:crypto';
 import { eq } from 'drizzle-orm';
-import { oauthAuthorizationRequests } from '../db/schema.js';
+import { oauthAuthorizationRequests, oauthClients } from '../db/schema.js';
 import * as oauthClientService from '../services/oauthClientService.js';
 import { OAUTH_TEST_ISSUER, nextIp, pkcePair, startOAuthApp } from '../test-helpers/oauthFlow.js';
 import type { OAuthTestApp } from '../test-helpers/oauthFlow.js';
@@ -145,6 +146,45 @@ describe('GET /oauth/authorize', () => {
         redirect_uri: 'https://agent.example.org:8443/callback',
       });
       expect(url.search).toBe('?error=invalid_redirect_uri');
+    });
+  });
+
+  describe('a stored redirect URI that did not come through registration', () => {
+    function insertClientRow(redirectUri: string): string {
+      const id = `csc_${randomBytes(16).toString('hex')}`;
+      t.app.db
+        .insert(oauthClients)
+        .values({
+          id,
+          clientName: null,
+          redirectUris: JSON.stringify([redirectUri]),
+          grantTypes: JSON.stringify(['authorization_code']),
+          applicationType: 'native',
+          createdAt: new Date().toISOString(),
+          lastUsedAt: null,
+        })
+        .run();
+      return id;
+    }
+
+    for (const stored of ['javascript:alert(1)', 'http://evil.example.com/cb']) {
+      it(`answers invalid_redirect_uri on the consent page for a lone stored ${stored} and creates no request`, async () => {
+        // Mutation caught: using the single stored URI unclassified when redirect_uri is absent.
+        const clientId = insertClientRow(stored);
+        const before = t.app.db.select().from(oauthAuthorizationRequests).all().length;
+        const { res, url } = await authorize(clientId, { redirect_uri: undefined, state: 's' });
+        expect(res.statusCode).toBe(302);
+        expect(url.pathname).toBe('/connect');
+        expect(url.search).toBe('?error=invalid_redirect_uri');
+        expect(res.headers['cache-control']).toBe('no-store');
+        expect(t.app.db.select().from(oauthAuthorizationRequests).all().length).toBe(before);
+      });
+    }
+
+    it('still creates the request for one valid registered URI without the parameter', async () => {
+      const { res, url } = await authorize(newClient(), { redirect_uri: undefined });
+      expect(res.statusCode).toBe(302);
+      expect(url.searchParams.get('request')).toMatch(/^csq_[0-9a-f]{64}$/);
     });
   });
 

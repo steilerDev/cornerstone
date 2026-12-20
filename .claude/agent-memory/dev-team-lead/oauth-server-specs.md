@@ -34,6 +34,14 @@ new ErrorCodes or a new env var:
    pull new files under 95% branch coverage. Also: a fixed-description error class makes
    `description !== undefined` spreads dead (JSON drops undefined keys anyway).
 
+9. **A new migration / new credential table touches the backup code (CI-only failures).**
+   Backup tests assume "the last migration creates `api_tokens`" (drop table + delete last
+   `_migrations` row, SQLITE_FULL patch regex), `AppError.test.ts` pins the subclass count, and
+   the "wipe the middle 16 KiB" damage fixture moves onto `sqlite_master` when the schema grows
+   (SQLITE_CORRUPT on every read → classified `invalid`, not `damaged`). And a new token table
+   must join `removeCredentials` in `backupDatabase.ts` (uploads drop all tokens, ADR-042 §6).
+   Grep `backupDatabase.ts`, `backupArchives.ts`, `at(-1)`, `MAX(name)` at spec time.
+
 **Why:** all were invisible from the ADR and found only by reading the tests and app.ts.
 **How to apply:** check them on any story that adds protocol routes, ErrorCodes or config.
 Related: [[unmodified-tests-constraint]], [[api-token-specs]], [[account-provisioning-hazards]].

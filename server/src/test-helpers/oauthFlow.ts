@@ -206,6 +206,8 @@ export interface OAuthFlowOptions {
   decisionScopes?: string[];
   state?: string;
   clientName?: string;
+  /** grant_types sent at registration; omitted keeps the server default. */
+  grantTypes?: string[];
   /** Send redirect_uri at authorize and exchange (default true). */
   sendRedirectUri?: boolean;
 }
@@ -235,10 +237,10 @@ export async function obtainAuthorizationCode(
   opts: OAuthFlowOptions,
 ): Promise<ObtainedCode> {
   const sendRedirectUri = opts.sendRedirectUri ?? true;
-  const { clientId, redirectUri } = await registerOAuthClient(
-    app,
-    opts.clientName ? { client_name: opts.clientName } : {},
-  );
+  const { clientId, redirectUri } = await registerOAuthClient(app, {
+    ...(opts.clientName ? { client_name: opts.clientName } : {}),
+    ...(opts.grantTypes ? { grant_types: opts.grantTypes } : {}),
+  });
   const { verifier, challenge } = pkcePair();
   const auth = await authorize(app, {
     clientId,

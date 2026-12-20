@@ -15,6 +15,7 @@ import * as oauthTokenService from '../services/oauthTokenService.js';
 import { parseScopeParam } from '../services/oauthScopes.js';
 import {
   buildClientRedirect,
+  classifyRedirectUri,
   matchRegisteredRedirectUri,
   resourceMatches,
 } from '../services/oauthRedirectUri.js';
@@ -199,7 +200,10 @@ export default async function oauthRoutes(fastify: FastifyInstance) {
       return consentError('invalid_redirect_uri');
     } else if (requestedRedirect === undefined) {
       const only = client.redirectUris.length === 1 ? client.redirectUris[0] : undefined;
-      if (only === undefined) return consentError('invalid_redirect_uri');
+      // A stored URI must still pass the registration rules (defence in depth)
+      if (only === undefined || classifyRedirectUri(only) === null) {
+        return consentError('invalid_redirect_uri');
+      }
       redirectUri = only;
       redirectUriGiven = false;
     } else {

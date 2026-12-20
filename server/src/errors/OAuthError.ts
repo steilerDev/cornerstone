@@ -5,6 +5,7 @@ export const OAUTH_PROTOCOL_ERRORS = [
   'invalid_grant',
   'unsupported_grant_type',
   'invalid_scope',
+  'unauthorized_client',
   'invalid_target',
   'invalid_redirect_uri',
   'invalid_client_metadata',

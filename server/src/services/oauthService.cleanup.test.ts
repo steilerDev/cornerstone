@@ -83,6 +83,7 @@ describe('cleanupExpired', () => {
     codesAndAccess: 0,
     usedRefresh: 0,
     inactiveGrants: 0,
+    deadGrants: 0,
     pendingClients: 0,
     staleClients: 0,
   };
@@ -131,9 +132,10 @@ describe('cleanupExpired', () => {
   it('rule 3: does not apply the used-at retention to codes', () => {
     client('c1', iso(-1 * HOUR), iso(-1 * HOUR));
     grant('g1', 'c1', iso(-1 * HOUR), iso(-1 * HOUR));
+    token('ref-live', 'g1', 'refresh', null);
     token('code-used', 'g1', 'code', iso(1), iso(-90 * DAY));
     expect(cleanupExpired(db, NOW)).toEqual(zero);
-    expect(ids('oauth_tokens')).toEqual(['code-used']);
+    expect(ids('oauth_tokens')).toEqual(['code-used', 'ref-live']);
   });
 
   it('rule 4: deletes never-activated grants older than 15 minutes, with their tokens', () => {
@@ -161,6 +163,7 @@ describe('cleanupExpired', () => {
     client('c-recent', iso(-300 * DAY), iso(-10 * DAY));
     client('c-with-grant', iso(-300 * DAY), iso(-200 * DAY));
     grant('g1', 'c-with-grant', iso(-200 * DAY), iso(-200 * DAY));
+    token('ref', 'g1', 'refresh', null);
     expect(cleanupExpired(db, NOW)).toEqual({ ...zero, staleClients: 1 });
     expect(ids('oauth_clients')).toEqual(['c-edge', 'c-recent', 'c-with-grant']);
     expect(ids('oauth_grants')).toEqual(['g1']);
@@ -194,8 +197,109 @@ describe('cleanupExpired', () => {
       codesAndAccess: 1,
       usedRefresh: 1,
       inactiveGrants: 1,
+      deadGrants: 1,
       pendingClients: 1,
       staleClients: 1,
     });
+  });
+  describe('rule 7: dead grants', () => {
+    function liveClient() {
+      client('c1', iso(-1 * HOUR), iso(-1 * HOUR));
+    }
+
+    // Mutation caught: > vs >= on the access-token expiry in the NOT EXISTS (kept one tick too long).
+    it('deletes an access-only grant whose access token expires exactly now, keeps it 1 ms before', () => {
+      liveClient();
+      grant('g-edge', 'c1', iso(-1 * HOUR), iso(-1 * HOUR));
+      token('a-edge', 'g-edge', 'access', iso(0));
+      grant('g-live', 'c1', iso(-1 * HOUR), iso(-1 * HOUR));
+      token('a-live', 'g-live', 'access', iso(1));
+      // codes and access (rule 2) delete only the expired token, the dead grant is rule 7
+      expect(cleanupExpired(db, NOW)).toEqual({ ...zero, deadGrants: 1 });
+      expect(ids('oauth_grants')).toEqual(['g-live']);
+      expect(ids('oauth_tokens')).toEqual(['a-live']);
+    });
+
+    it('deletes the grant with its already expired token rows by cascade and counts it', () => {
+      liveClient();
+      grant('g1', 'c1', iso(-1 * HOUR), iso(-1 * HOUR));
+      token('a1', 'g1', 'access', iso(-1 * MIN));
+      token('a2', 'g1', 'access', iso(-2 * MIN));
+      const res = cleanupExpired(db, NOW);
+      expect(res.deadGrants).toBe(1);
+      expect(res.codesAndAccess).toBe(2);
+      expect(ids('oauth_grants')).toEqual([]);
+      expect(ids('oauth_tokens')).toEqual([]);
+    });
+
+    // Mutation caught: treating the grant as dead when only the access token expired.
+    it('keeps a refresh-capable grant with an expired access token and an unused refresh token, also at +400 days', () => {
+      liveClient();
+      grant('g1', 'c1', iso(-1 * HOUR), iso(-1 * HOUR));
+      token('a1', 'g1', 'access', iso(-1 * MIN));
+      token('r1', 'g1', 'refresh', null);
+      expect(cleanupExpired(db, NOW)).toEqual({ ...zero, codesAndAccess: 1 });
+      expect(ids('oauth_grants')).toEqual(['g1']);
+      const later = new Date(NOW.getTime() + 400 * DAY);
+      expect(cleanupExpired(db, later)).toEqual(zero);
+      expect(ids('oauth_grants')).toEqual(['g1']);
+      expect(ids('oauth_tokens')).toEqual(['r1']);
+    });
+
+    it('keeps a grant with a used refresh token while its access token is live', () => {
+      liveClient();
+      grant('g1', 'c1', iso(-1 * HOUR), iso(-1 * HOUR));
+      token('a1', 'g1', 'access', iso(MIN));
+      token('r1', 'g1', 'refresh', null, iso(-1 * MIN));
+      expect(cleanupExpired(db, NOW)).toEqual(zero);
+      expect(ids('oauth_grants')).toEqual(['g1']);
+    });
+
+    it('deletes a grant whose refresh token is used and whose access token is expired', () => {
+      liveClient();
+      grant('g1', 'c1', iso(-1 * HOUR), iso(-1 * HOUR));
+      token('a1', 'g1', 'access', iso(-1 * MIN));
+      token('r1', 'g1', 'refresh', null, iso(-1 * MIN));
+      expect(cleanupExpired(db, NOW)).toEqual({ ...zero, codesAndAccess: 1, deadGrants: 1 });
+      expect(ids('oauth_grants')).toEqual([]);
+      expect(ids('oauth_tokens')).toEqual([]);
+    });
+
+    it('does not count a live code as keeping an activated grant alive', () => {
+      liveClient();
+      grant('g1', 'c1', iso(-1 * HOUR), iso(-1 * HOUR));
+      token('c1', 'g1', 'code', iso(MIN));
+      expect(cleanupExpired(db, NOW)).toEqual({ ...zero, deadGrants: 1 });
+      expect(ids('oauth_grants')).toEqual([]);
+    });
+
+    // Mutation caught: a dropped activated_at IS NOT NULL guard (would kill fresh consents).
+    it('does not match a never-activated grant; only the 15-minute rule reaps it', () => {
+      liveClient();
+      grant('g-new', 'c1', iso(-1 * MIN), null);
+      token('code', 'g-new', 'code', iso(MIN));
+      expect(cleanupExpired(db, NOW)).toEqual(zero);
+      expect(ids('oauth_grants')).toEqual(['g-new']);
+      expect(cleanupExpired(db, at15())).toEqual({
+        ...zero,
+        requests: 0,
+        codesAndAccess: 1,
+        inactiveGrants: 1,
+      });
+    });
+
+    // Mutation caught: ordering dependence (result would differ if rule 2 ran later or earlier).
+    it('decides against now, not against what earlier rules deleted', () => {
+      liveClient();
+      grant('g1', 'c1', iso(-1 * HOUR), iso(-1 * HOUR));
+      token('a1', 'g1', 'access', iso(-1));
+      const first = cleanupExpired(db, NOW);
+      expect(first.deadGrants).toBe(1);
+      expect(cleanupExpired(db, NOW)).toEqual(zero);
+    });
+
+    function at15() {
+      return new Date(NOW.getTime() + 15 * MIN + 1);
+    }
   });
 });

@@ -33,7 +33,8 @@ export interface OAuthTokenResponse {
   access_token: string;
   token_type: 'Bearer';
   expires_in: number;
-  refresh_token: string;
+  /** Absent when the client did not register the refresh_token grant. */
+  refresh_token?: string;
   scope: string;
 }
 
@@ -136,9 +137,9 @@ function insertAccessAndRefresh(
   accessScope: string,
   refreshScope: string,
   now: Date,
-): { access: string; refresh: string } {
+  withRefresh = true,
+): { access: string; refresh?: string } {
   const access = newSecret(OAUTH_ACCESS_TOKEN_PREFIX);
-  const refresh = newSecret(OAUTH_REFRESH_TOKEN_PREFIX);
   const createdAt = now.toISOString();
   tx.insert(oauthTokens)
     .values({
@@ -152,6 +153,10 @@ function insertAccessAndRefresh(
       usedAt: null,
     })
     .run();
+  if (!withRefresh) {
+    return { access };
+  }
+  const refresh = newSecret(OAUTH_REFRESH_TOKEN_PREFIX);
   tx.insert(oauthTokens)
     .values({
       id: randomUUID(),
@@ -179,9 +184,11 @@ export function exchangeAuthorizationCode(
   },
   now: Date = new Date(),
 ): OAuthTokenResponse {
-  if (!findClient(db, p.clientId)) {
+  const client = findClient(db, p.clientId);
+  if (!client) {
     throw fail('invalid_client');
   }
+  const withRefresh = client.grantTypes.includes('refresh_token');
   return runOutcome<OAuthTokenResponse>(db, (tx) => {
     if (!CODE_PATTERN.test(p.code)) {
       return { error: fail('invalid_grant', true) };
@@ -264,7 +271,14 @@ export function exchangeAuthorizationCode(
         ),
       )
       .run();
-    const { access, refresh } = insertAccessAndRefresh(tx, row.grantId, row.scope, row.scope, now);
+    const { access, refresh } = insertAccessAndRefresh(
+      tx,
+      row.grantId,
+      row.scope,
+      row.scope,
+      now,
+      withRefresh,
+    );
     touchClientLastUsed(tx, row.grantClientId, now);
 
     return {
@@ -272,7 +286,7 @@ export function exchangeAuthorizationCode(
         access_token: access,
         token_type: 'Bearer',
         expires_in: ACCESS_TOKEN_TTL_SECONDS,
-        refresh_token: refresh,
+        ...(refresh !== undefined && { refresh_token: refresh }),
         scope: row.scope,
       },
     };
@@ -290,8 +304,12 @@ export function refreshAccessToken(
   },
   now: Date = new Date(),
 ): OAuthTokenResponse {
-  if (!findClient(db, p.clientId)) {
+  const client = findClient(db, p.clientId);
+  if (!client) {
     throw fail('invalid_client');
+  }
+  if (!client.grantTypes.includes('refresh_token')) {
+    throw fail('unauthorized_client', false, 'The client may not use this grant type');
   }
   return runOutcome<OAuthTokenResponse>(db, (tx) => {
     if (!REFRESH_PATTERN.test(p.refreshToken)) {

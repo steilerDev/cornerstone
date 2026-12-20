@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeAll, afterAll } from '@jest/globals';
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { oauthAuthorizationRequests, oauthClients, oauthGrants } from '../db/schema.js';
@@ -340,6 +340,56 @@ describe('OAuth consent API', () => {
       // The request is kept, so the person can remove a connected app and try again.
       expect((await viewRequest(t.app, user.cookie, blocked.requestId)).statusCode).toBe(200);
     });
+  });
+
+  describe('a stored request with an unsafe redirect URI', () => {
+    async function insertBadRequest(
+      bindTo: string | null,
+    ): Promise<{ id: string; clientId: string }> {
+      const { clientId } = await registerOAuthClient(t.app);
+      const id = `csq_${randomBytes(32).toString('hex')}`;
+      t.app.db
+        .insert(oauthAuthorizationRequests)
+        .values({
+          id,
+          clientId,
+          userId: bindTo,
+          redirectUri: 'javascript:alert(1)',
+          redirectUriGiven: true,
+          scope: 'project',
+          state: 'st',
+          codeChallenge: pkcePair().challenge,
+          resource: `${OAUTH_TEST_ISSUER}/mcp`,
+          createdAt: new Date().toISOString(),
+          expiresAt: new Date(Date.now() + 600_000).toISOString(),
+        })
+        .run();
+      return { id, clientId };
+    }
+
+    it('answers 404 OAUTH_REQUEST_NOT_FOUND on view and deletes the row', async () => {
+      // Mutation caught: showing consent for a request whose redirect would run script.
+      const user = await newUser();
+      const { id } = await insertBadRequest(null);
+      const res = await viewRequest(t.app, user.cookie, id);
+      expect(res.statusCode).toBe(404);
+      expect(res.json().error.code).toBe('OAUTH_REQUEST_NOT_FOUND');
+      expect(requestRow(id)).toBeUndefined();
+    });
+
+    for (const decision of ['allow', 'deny'] as const) {
+      it(`answers 404 on decision ${decision}, deletes the row and creates no grant or redirectUrl`, async () => {
+        // Mutation caught: building the client redirect from an unvalidated stored URI.
+        const user = await newUser();
+        const { id, clientId } = await insertBadRequest(user.id);
+        const res = await decideRequest(t.app, user.cookie, id, { decision });
+        expect(res.statusCode).toBe(404);
+        expect(res.json().error.code).toBe('OAUTH_REQUEST_NOT_FOUND');
+        expect(res.json()).not.toHaveProperty('redirectUrl');
+        expect(requestRow(id)).toBeUndefined();
+        expect(grantsOf(clientId)).toEqual([]);
+      });
+    }
   });
 
   describe('credentials (AC 22)', () => {

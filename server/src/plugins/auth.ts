@@ -146,6 +146,7 @@ export default fp(
           c.codesAndAccess +
           c.usedRefresh +
           c.inactiveGrants +
+          c.deadGrants +
           c.pendingClients +
           c.staleClients;
         if (total > 0) {
@@ -176,8 +177,8 @@ export default fp(
       const route = normalizeRouteUrl(routeUrl);
       const isPublicRoute = PUBLIC_ROUTES.has(route);
 
-      // A personal API token ("Authorization: Bearer cst_...") decides alone: the cookie
-      // is not read. Other Authorization values are ignored.
+      // A personal API token ("Bearer cst_...") or an OAuth access token ("Bearer csat_...")
+      // decides alone: the cookie is not read. Other Authorization values are ignored.
       const bearer = isPublicRoute ? null : extractBearer(request.headers.authorization);
 
       // Counts a failed credential; 429 once the shared limit is exceeded, else 401.

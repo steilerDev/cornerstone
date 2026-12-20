@@ -24,13 +24,14 @@ describe('OAuthProtocolError', () => {
     expect(err.options).toEqual({ countsAsFailure: true, retryAfterSeconds: 3600 });
   });
 
-  it('lists the 10 protocol error codes', () => {
+  it('lists the 11 protocol error codes', () => {
     expect([...OAUTH_PROTOCOL_ERRORS]).toEqual([
       'invalid_request',
       'invalid_client',
       'invalid_grant',
       'unsupported_grant_type',
       'invalid_scope',
+      'unauthorized_client',
       'invalid_target',
       'invalid_redirect_uri',
       'invalid_client_metadata',

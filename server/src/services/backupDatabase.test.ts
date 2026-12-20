@@ -26,7 +26,12 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import BetterSqlite3 from 'better-sqlite3';
 import { disposableTempDir } from '../test-helpers/disposables.js';
-import { forgedIndexDatabase, VALID_SCRYPT_HASH } from '../test-helpers/backupArchives.js';
+import {
+  forgedIndexDatabase,
+  lastMigrationTables,
+  undoLastMigration,
+  VALID_SCRYPT_HASH,
+} from '../test-helpers/backupArchives.js';
 import type { DisposableTempDir } from '../test-helpers/disposables.js';
 import { listMigrationFiles, runMigrations } from '../db/migrate.js';
 import { registerSqlFunctions } from '../db/sqlFunctions.js';
@@ -40,7 +45,7 @@ let template: string;
 let work: DisposableTempDir;
 let n = 0;
 
-/** A fully migrated database with one user, one session, one API token, a DAV token and a photo. */
+/** A fully migrated database with one user, one session, one API token, a DAV token, an OAuth client with grant, tokens and a pending request, and a photo. */
 function buildTemplate(file: string): void {
   const db = new BetterSqlite3(file);
   try {
@@ -56,6 +61,26 @@ function buildTemplate(file: string): void {
     db.prepare(
       `INSERT INTO api_tokens (id, user_id, name, token_hash, token_hint, created_at)
        VALUES ('t1', 'u1', 'Token', 'hash-1', 'abcd', '2026-01-01')`,
+    ).run();
+    db.prepare(
+      `INSERT INTO oauth_clients (id, client_name, redirect_uris, grant_types, created_at, last_used_at)
+       VALUES ('csc_00000000000000000000000000000001', 'Agent', '["https://app.example.com/cb"]', '["authorization_code","refresh_token"]', '2026-01-01', '2026-01-01')`,
+    ).run();
+    db.prepare(
+      `INSERT INTO oauth_grants (id, user_id, client_id, scope, resource, redirect_uri, redirect_uri_given, code_challenge, created_at, activated_at)
+       VALUES ('g1', 'u1', 'csc_00000000000000000000000000000001', 'project', 'https://cornerstone.example.com/mcp', 'https://app.example.com/cb', 1, 'challenge', '2026-01-01', '2026-01-01')`,
+    ).run();
+    db.prepare(
+      `INSERT INTO oauth_tokens (id, grant_id, kind, token_hash, scope, created_at, expires_at)
+       VALUES ('ot-access', 'g1', 'access', 'oauth-hash-access', 'project', '2026-01-01', '2099-01-01')`,
+    ).run();
+    db.prepare(
+      `INSERT INTO oauth_tokens (id, grant_id, kind, token_hash, scope, created_at)
+       VALUES ('ot-refresh', 'g1', 'refresh', 'oauth-hash-refresh', 'project', '2026-01-01')`,
+    ).run();
+    db.prepare(
+      `INSERT INTO oauth_authorization_requests (id, client_id, redirect_uri, redirect_uri_given, scope, code_challenge, resource, created_at, expires_at)
+       VALUES ('csq_pending', 'csc_00000000000000000000000000000001', 'https://app.example.com/cb', 1, 'project', 'challenge', 'https://cornerstone.example.com/mcp', '2026-01-01', '2099-01-01')`,
     ).run();
     db.prepare(
       `INSERT INTO photos (id, entity_type, entity_id, filename, original_filename, mime_type, file_size, created_at, updated_at)
@@ -147,12 +172,60 @@ describe('prepareBackupDatabase: every database', () => {
     ]);
   });
 
+  const OAUTH_TABLES = [
+    'oauth_tokens',
+    'oauth_grants',
+    'oauth_authorization_requests',
+    'oauth_clients',
+  ] as const;
+  const oauthCounts = (file: string) =>
+    Object.fromEntries(
+      OAUTH_TABLES.map((t) => [
+        t,
+        query<{ n: number }>(file, `SELECT count(*) AS n FROM ${t}`)[0]!.n,
+      ]),
+    );
+
+  it('keeps all OAuth data of a local backup', () => {
+    const file = freshCopy();
+    prepareBackupDatabase(file, { untrusted: false });
+    expect(oauthCounts(file)).toEqual({
+      oauth_tokens: 2,
+      oauth_grants: 1,
+      oauth_authorization_requests: 1,
+      oauth_clients: 1,
+    });
+  });
+
+  // Mutation caught: dropping any of the four deletes, or running them for local restores.
+  it('removes OAuth tokens, grants, requests and clients of an uploaded backup', () => {
+    const file = freshCopy();
+    prepareBackupDatabase(file, { untrusted: true });
+    expect(oauthCounts(file)).toEqual({
+      oauth_tokens: 0,
+      oauth_grants: 0,
+      oauth_authorization_requests: 0,
+      oauth_clients: 0,
+    });
+  });
+
+  // Mutation caught: keeping client rows (a crafted client with a javascript: redirect URI)
+  it('does not let a crafted OAuth client of an uploaded backup survive', () => {
+    const file = freshCopy();
+    edit(file, (db) =>
+      db
+        .prepare(
+          `INSERT INTO oauth_clients (id, redirect_uris, grant_types, created_at) VALUES ('csc_00000000000000000000000000000002', '["javascript:alert(1)"]', '[]', '2026-01-01')`,
+        )
+        .run(),
+    );
+    prepareBackupDatabase(file, { untrusted: true });
+    expect(query(file, 'SELECT id FROM oauth_clients')).toEqual([]);
+  });
+
   it('runs the pending migrations on the copy and records them', () => {
     const file = freshCopy();
-    edit(file, (db) => {
-      db.exec('DROP TABLE api_tokens');
-      db.prepare('DELETE FROM _migrations WHERE name = ?').run(listMigrationFiles().at(-1)!);
-    });
+    edit(file, (db) => undoLastMigration(db));
     jest.spyOn(console, 'warn').mockImplementation(() => {});
 
     prepareBackupDatabase(file, { untrusted: false });
@@ -162,9 +235,9 @@ describe('prepareBackupDatabase: every database', () => {
         (r) => r.name,
       ),
     ).toEqual(listMigrationFiles());
-    expect(query(file, `SELECT 1 AS x FROM sqlite_master WHERE name = 'api_tokens'`)).toHaveLength(
-      1,
-    );
+    expect(
+      query(file, `SELECT 1 AS x FROM sqlite_master WHERE name = '${lastMigrationTables()[0]}'`),
+    ).toHaveLength(1);
   });
 
   it('refuses a file that is not a database', () => {
@@ -175,7 +248,7 @@ describe('prepareBackupDatabase: every database', () => {
     );
     for (const untrusted of [false, true]) {
       const r = rejection(() => prepareBackupDatabase(file, { untrusted }));
-      expect(['invalid', 'damaged']).toContain(r.reason);
+      expect(r.reason).toBe('damaged');
       expect(r.message).toBe('Backup database failed the integrity check');
     }
   });
@@ -197,6 +270,59 @@ describe('prepareBackupDatabase: every database', () => {
     expect(rejection(() => prepareBackupDatabase(file, { untrusted: false })).reason).toBe(
       'damaged',
     );
+  });
+
+  /** Overwrites whole pages of the file; `pages` are 1-based page numbers. */
+  function wipePages(file: string, pages: number[]): void {
+    const pageSize = query<{ page_size: number }>(file, 'PRAGMA page_size')[0]!.page_size;
+    const bytes = readFileSync(file);
+    for (const page of pages) bytes.fill(0xab, (page - 1) * pageSize, page * pageSize);
+    writeFileSync(file, bytes);
+  }
+
+  // Deterministic: the root page of a data table is wiped, the schema stays readable, so the
+  // quick check (not the open) finds the damage, however many tables the schema has.
+  it('refuses a database whose data table root page is wiped as damaged', () => {
+    const file = freshCopy();
+    const [photos] = query<{ rootpage: number }>(
+      file,
+      `SELECT rootpage FROM sqlite_master WHERE type = 'table' AND name = 'photos'`,
+    );
+    wipePages(file, [photos!.rootpage]);
+    const r = rejection(() => prepareBackupDatabase(file, { untrusted: false }));
+    expect([r.reason, r.message]).toEqual([
+      'damaged',
+      'Backup database failed the integrity check',
+    ]);
+    expect(() => prepareBackupDatabase(file, { untrusted: true })).toThrow(ArchiveRejection);
+  });
+
+  // Mutation caught: dropping isCorruptFileError (SQLITE_CORRUPT on the schema pages -> invalid).
+  // The whole schema lives on page 1 here: its header stays, the schema b-tree behind it goes.
+  it('refuses a database with a wiped schema page as damaged, not invalid', () => {
+    const file = freshCopy();
+    const bytes = readFileSync(file);
+    const pageSize = query<{ page_size: number }>(file, 'PRAGMA page_size')[0]!.page_size;
+    bytes.fill(0xab, 100, pageSize);
+    writeFileSync(file, bytes);
+    for (const untrusted of [false, true]) {
+      const r = rejection(() => prepareBackupDatabase(file, { untrusted }));
+      expect(r.reason).toBe('damaged');
+    }
+  });
+
+  // Mutation caught: treating forged schema text like a broken file
+  it('still refuses forged schema text ("malformed database schema") as invalid', () => {
+    const file = freshCopy();
+    edit(file, (db) => {
+      db.unsafeMode(true);
+      db.pragma('writable_schema = ON');
+      db.exec(
+        `UPDATE sqlite_master SET sql = 'CREATE TABLE photos (garbage' WHERE name = 'photos'`,
+      );
+    });
+    const r = rejection(() => prepareBackupDatabase(file, { untrusted: true }));
+    expect(r.reason).toBe('invalid');
   });
 
   it('refuses a database without a _migrations table as invalid', () => {
@@ -276,9 +402,9 @@ describe('prepareBackupDatabase: every database', () => {
     expect(r.reason).toBe('invalid');
     expect(r.message).toBe('Backup database could not be upgraded');
     // The failed migration rolled back with its record
-    expect(query(file, `SELECT 1 AS x FROM sqlite_master WHERE name = 'api_tokens'`)).toHaveLength(
-      1,
-    );
+    expect(
+      query(file, `SELECT 1 AS x FROM sqlite_master WHERE name = '${lastMigrationTables()[0]}'`),
+    ).toHaveLength(1);
     expect(
       query<{ name: string }>(
         file,

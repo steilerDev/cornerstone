@@ -25,12 +25,27 @@ import { isUsablePasswordHash } from './scryptHash.js';
 
 /** A rejection or a full disk stays as it is (callers tell the user); anything else is wrapped. */
 function wrap(e: unknown, reason: ArchiveRejectionReason, message: string): unknown {
+  if (isCorruptFileError(e)) return new ArchiveRejection('damaged', INTEGRITY, e);
   return e instanceof ArchiveRejection || isDiskFullError(e)
     ? e
     : new ArchiveRejection(reason, message, e);
 }
 
 const INTEGRITY = 'Backup database failed the integrity check';
+
+/** A broken file (not a forged schema): SQLite cannot read its pages. */
+function isCorruptFileError(e: unknown): boolean {
+  const code = (e as { code?: unknown } | null)?.code;
+  // No `instanceof Error`: the native addon's errors can come from another realm (Jest VM)
+  const rawMessage = (e as { message?: unknown } | null)?.message;
+  const text = typeof rawMessage === 'string' ? rawMessage : '';
+  return (
+    code === 'SQLITE_NOTADB' ||
+    (typeof code === 'string' &&
+      code.startsWith('SQLITE_CORRUPT') &&
+      !text.includes('malformed database schema'))
+  );
+}
 
 /** SQLite compares type and table names without regard to case, so this does as well. */
 function hasTable(db: Database.Database, name: string): boolean {
@@ -182,11 +197,16 @@ const countRows = (db: Database.Database, sql: string): number =>
 /** Remove sessions (and, for an uploaded file, tokens) and check nothing of it is left. */
 function removeCredentials(db: Database.Database, untrusted: boolean): void {
   // Sessions never survive a restore; an uploaded file has been outside the server, so its
-  // tokens are not trusted either
+  // API tokens, DAV tokens, OAuth grants (with their tokens) and OAuth clients are not trusted
+  // either: client rows from an uploaded file bypass every registration check
   const hasSessions = hasTable(db, 'sessions');
   if (hasSessions) db.exec('DELETE FROM sessions');
   if (untrusted) {
     db.exec('DELETE FROM api_tokens');
+    db.exec('DELETE FROM oauth_tokens');
+    db.exec('DELETE FROM oauth_grants');
+    db.exec('DELETE FROM oauth_authorization_requests');
+    db.exec('DELETE FROM oauth_clients');
     db.exec('UPDATE users SET dav_token = NULL');
   }
   // Whatever the schema says, nothing of this may be left
@@ -194,6 +214,9 @@ function removeCredentials(db: Database.Database, untrusted: boolean): void {
     (hasSessions && countRows(db, 'SELECT count(*) AS n FROM sessions') !== 0) ||
     (untrusted &&
       (countRows(db, 'SELECT count(*) AS n FROM api_tokens') !== 0 ||
+        countRows(db, 'SELECT count(*) AS n FROM oauth_tokens') !== 0 ||
+        countRows(db, 'SELECT count(*) AS n FROM oauth_grants') !== 0 ||
+        countRows(db, 'SELECT count(*) AS n FROM oauth_clients') !== 0 ||
         countRows(db, 'SELECT count(*) AS n FROM users WHERE dav_token IS NOT NULL') !== 0))
   ) {
     throw new ArchiveRejection('invalid', INTEGRITY);

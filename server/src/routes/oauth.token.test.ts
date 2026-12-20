@@ -587,6 +587,51 @@ describe('POST /oauth/token failure limiter (AC 38)', () => {
     expect(other.statusCode).toBe(400);
   });
 
+  it('answers unauthorized_client for refresh by a client registered without it, issues no refresh token, and counts no failure', async () => {
+    // Mutation caught: marking unauthorized_client countsAsFailure (a legitimate client locking itself out),
+    // or issuing a refresh token to a client registered without the grant.
+    const user = await createUserWithSession(t.app, 'norefresh@example.com');
+    const ip = '203.0.113.140';
+    const flow = await obtainAuthorizationCode(t.app, {
+      cookie: user.cookie,
+      grantTypes: ['authorization_code'],
+    });
+    const exchanged = await exchangeCode(t.app, {
+      ...flow,
+      redirectUri: flow.redirectUri,
+      remoteAddress: ip,
+    });
+    expect(exchanged.statusCode).toBe(200);
+    const body = exchanged.json();
+    expect(Object.keys(body).sort()).toEqual(
+      ['access_token', 'expires_in', 'scope', 'token_type'].sort(),
+    );
+    expect(body).not.toHaveProperty('refresh_token');
+    expect(body.token_type).toBe('Bearer');
+    expect(body.expires_in).toBe(3600);
+    expect(body.scope).toBe('project');
+
+    // More than AUTH_RATE_LIMIT_MAX (3) attempts from one address.
+    for (let i = 0; i < 6; i++) {
+      const res = await refreshTokens(t.app, {
+        refreshToken: `csrt_${String(i).padStart(64, '0')}`,
+        clientId: flow.clientId,
+        remoteAddress: ip,
+      });
+      expect([i, res.statusCode, res.json().error]).toEqual([i, 400, 'unauthorized_client']);
+      expect(res.headers['cache-control']).toBe('no-store');
+    }
+    // The shared limiter did not trip: a valid exchange from the same address still works.
+    const other = await obtainAuthorizationCode(t.app, { cookie: user.cookie });
+    const ok = await exchangeCode(t.app, {
+      ...other,
+      redirectUri: other.redirectUri,
+      remoteAddress: ip,
+    });
+    expect(ok.statusCode).toBe(200);
+    expect(ok.json().refresh_token).toMatch(/^csrt_[0-9a-f]{64}$/);
+  });
+
   it('counts invalid_request and invalid_client as no failure', async () => {
     const clientId = await realClient();
     const ip = '203.0.113.132';
