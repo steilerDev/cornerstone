@@ -54,6 +54,8 @@ declare module 'fastify' {
   }
 }
 
+const ROLE_REQUIREMENTS = new WeakMap<object, readonly UserRole[]>();
+
 /**
  * Role-based access control decorator for Fastify routes.
  * Returns a preHandler that checks if the authenticated user has one of the required roles.
@@ -69,7 +71,7 @@ declare module 'fastify' {
  * });
  */
 export function requireRole(...roles: UserRole[]): preHandlerHookHandler {
-  return async function roleCheck(request, _reply) {
+  const roleCheck: preHandlerHookHandler = async function roleCheck(request, _reply) {
     // At this point, the preValidation hook has already run.
     // If the user is on a protected route, request.user is set.
     // If request.user is null, the user isn't authenticated.
@@ -80,6 +82,13 @@ export function requireRole(...roles: UserRole[]): preHandlerHookHandler {
       throw new ForbiddenError('Insufficient permissions');
     }
   };
+  ROLE_REQUIREMENTS.set(roleCheck, Object.freeze([...roles]));
+  return roleCheck;
+}
+
+/** The roles a requireRole() handler admits, or undefined for any other value (ADR-043 §11 tools/list). */
+export function requiredRolesOf(handler: unknown): readonly UserRole[] | undefined {
+  return typeof handler === 'function' ? ROLE_REQUIREMENTS.get(handler) : undefined;
 }
 
 const BEARER_PATTERN = /^bearer\s+(.+)$/i;

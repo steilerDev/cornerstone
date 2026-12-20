@@ -12,6 +12,7 @@ import type { ApiErrorResponse } from '@cornerstone/shared';
 import { MULTIPART_FILE_SIZE_CAP_MB } from './constants.js';
 import configPlugin from './plugins/config.js';
 import mcpEnablementPlugin from './plugins/mcpEnablement.js';
+import { attachToolRegistry } from './mcp/toolRegistry.js';
 import dbPlugin from './plugins/db.js';
 import errorHandlerPlugin from './plugins/errorHandler.js';
 import authPlugin from './plugins/auth.js';
@@ -89,6 +90,9 @@ export async function buildApp(): Promise<FastifyInstance> {
     },
     trustProxy: process.env.TRUST_PROXY === 'true',
   });
+
+  // MCP tool registry (ADR-043 §11): collects every /api route; frozen at onReady
+  attachToolRegistry(app);
 
   // Add custom HTTP methods for WebDAV (CalDAV/CardDAV)
   app.addHttpMethod('PROPFIND', { hasBody: true });
