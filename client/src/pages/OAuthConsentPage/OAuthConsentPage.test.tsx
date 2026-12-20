@@ -146,36 +146,6 @@ describe('OAuthConsentPage', () => {
       await screen.findByTestId('oauth-consent-allow');
       expect(status()).toHaveTextContent('');
     });
-
-    it('does not apply a response that arrives after unmount', async () => {
-      let resolve!: (v: OAuthAuthorizationRequestView) => void;
-      mockGet.mockReturnValue(
-        new Promise((r) => {
-          resolve = r;
-        }),
-      );
-      const { unmount } = renderPage();
-      unmount();
-      await act(async () => {
-        resolve(view());
-      });
-      expect(screen.queryByTestId('oauth-consent-allow')).toBeNull();
-    });
-
-    it('does not apply a failure that arrives after unmount', async () => {
-      let reject!: (e: unknown) => void;
-      mockGet.mockReturnValue(
-        new Promise((_, r) => {
-          reject = r;
-        }),
-      );
-      const { unmount } = renderPage();
-      unmount();
-      await act(async () => {
-        reject(apiError(404, 'OAUTH_REQUEST_NOT_FOUND'));
-      });
-      expect(screen.queryByText('This request is no longer available')).toBeNull();
-    });
   });
 
   describe('consent screen', () => {
@@ -556,6 +526,82 @@ describe('OAuthConsentPage', () => {
       await waitFor(() => expect(mockDecide).toHaveBeenCalledTimes(1));
       expect(mockDecide.mock.calls[0]![0]).toBe(idA);
       expect(mockDecide).not.toHaveBeenCalledWith(idB, expect.anything());
+    });
+
+    const idA = `csq_${'a'.repeat(64)}`;
+    const idB = `csq_${'b'.repeat(64)}`;
+    const named = (id: string, name: string) => view({ id, client: { ...view().client, name } });
+
+    /** Two loads that settle by hand: A for the first URL, B after the URL changes to it. */
+    async function renderWithTwoPendingLoads() {
+      let settleA!: {
+        resolve: (v: OAuthAuthorizationRequestView) => void;
+        reject: (e: unknown) => void;
+      };
+      let settleB!: {
+        resolve: (v: OAuthAuthorizationRequestView) => void;
+        reject: (e: unknown) => void;
+      };
+      mockGet.mockReturnValueOnce(
+        new Promise((resolve, reject) => {
+          settleA = { resolve, reject };
+        }),
+      );
+      mockGet.mockReturnValueOnce(
+        new Promise((resolve, reject) => {
+          settleB = { resolve, reject };
+        }),
+      );
+      let go!: (to: string) => void;
+      function Nav() {
+        go = useNavigate();
+        return null;
+      }
+      render(
+        <MemoryRouter initialEntries={[`/connect?request=${idA}`]}>
+          <Nav />
+          <OAuthConsentPage />
+        </MemoryRouter>,
+      );
+      await waitFor(() => expect(mockGet).toHaveBeenCalledWith(idA));
+      act(() => go(`/connect?request=${idB}`));
+      await waitFor(() => expect(mockGet).toHaveBeenCalledWith(idB));
+      return { settleA, settleB };
+    }
+
+    it('keeps the newer request when the older one answers late', async () => {
+      const { settleA, settleB } = await renderWithTwoPendingLoads();
+      await act(async () => {
+        settleB.resolve(named(idB, 'Example B'));
+      });
+      await screen.findByText('Example B');
+
+      await act(async () => {
+        settleA.resolve(named(idA, 'Example A'));
+      });
+
+      expect(screen.getByText('Example B')).toBeInTheDocument();
+      expect(screen.queryByText('Example A')).toBeNull();
+      fireEvent.click(allow());
+      await waitFor(() => expect(mockDecide).toHaveBeenCalledTimes(1));
+      expect(mockDecide.mock.calls[0]![0]).toBe(idB);
+    });
+
+    it('ignores a late failure of the older request', async () => {
+      const { settleA, settleB } = await renderWithTwoPendingLoads();
+      await act(async () => {
+        settleB.resolve(named(idB, 'Example B'));
+      });
+      await screen.findByText('Example B');
+
+      await act(async () => {
+        settleA.reject(apiError(404, 'OAUTH_REQUEST_NOT_FOUND'));
+      });
+
+      expect(screen.getByText('Example B')).toBeInTheDocument();
+      expect(allow()).toBeInTheDocument();
+      expect(screen.queryByText('This request is no longer available')).toBeNull();
+      expect(screen.queryByText('Could not load the request. Try again.')).toBeNull();
     });
   });
 

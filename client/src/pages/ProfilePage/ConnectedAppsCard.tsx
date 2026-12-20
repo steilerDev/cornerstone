@@ -40,8 +40,13 @@ export function ConnectedAppsCard() {
 
   useAnchorHeadingFocus(CONNECTED_APPS_ANCHOR, headingRef);
 
-  useEffect(() => {
+  // One loader for mount and Retry; unmounting (or StrictMode's remount) cancels the pending load.
+  const cancelLoadRef = useRef<(() => void) | null>(null);
+  const load = useCallback(() => {
     let cancelled = false;
+    cancelLoadRef.current = () => {
+      cancelled = true;
+    };
     void listOAuthGrants().then(
       (data) => {
         if (cancelled) return;
@@ -53,22 +58,17 @@ export function ConnectedAppsCard() {
         if (!cancelled) setLoadFailed(true);
       },
     );
-    return () => {
-      cancelled = true;
-    };
   }, []);
+
+  useEffect(() => {
+    load();
+    return () => cancelLoadRef.current?.();
+  }, [load]);
 
   const retry = () => {
     setLoadFailed(false);
     setGrants(null);
-    void listOAuthGrants().then(
-      (data) => {
-        setGrants(data.grants);
-        setLimit(data.limit);
-        setMcpUrl(data.mcpUrl);
-      },
-      () => setLoadFailed(true),
-    );
+    load();
   };
 
   const focusFallback = useCallback(

@@ -2666,17 +2666,13 @@
       "de": {
         "singular": "Verbundene App",
         "plural": "Verbundene Apps",
-        "note": "Approved by the product owner in #2422 (2026-12-20). Label form capitalised."
+        "note": "Approved by the product owner in #2422."
       },
       "deSource": "approved",
-      "definition": "An app or AI agent you allowed to use your Cornerstone data, until you revoke it.",
+      "definition": "An app you allowed to work in Cornerstone as you, until you revoke it.",
       "doNotUse": [
         {
           "word": "client",
-          "locale": "en"
-        },
-        {
-          "word": "authorized app",
           "locale": "en"
         }
       ],

@@ -23,6 +23,7 @@ import { ProfilePage } from '../../pages/ProfilePage.js';
 import {
   A11Y_CONSENT_REQUEST_ID,
   GRANT_LIMIT_ERROR,
+  REQUEST_NOT_FOUND_ERROR,
   MOCK_CALLBACK_URL,
   adminConsentView,
   consentView,
@@ -162,7 +163,7 @@ test.describe('OAuth consent page (mocked)', { tag: '@responsive' }, () => {
   test('11: a decision 404 shows "not available"; a load error offers Retry', async ({ page }) => {
     // Decision 404
     await mockConsentRequest(page, consentView());
-    await mockDecision(page, { status: 404 });
+    await mockDecision(page, { status: 404, body: REQUEST_NOT_FOUND_ERROR });
     const consent = await openConsent(page);
     await consent.allow();
     await expect(consent.heading).toHaveText('This request is no longer available');

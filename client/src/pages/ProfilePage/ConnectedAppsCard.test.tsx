@@ -2,9 +2,10 @@
  * @jest-environment jsdom
  */
 import { jest, describe, it, expect, beforeEach, afterEach } from '@jest/globals';
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { UserEvent } from '@testing-library/user-event';
+import { StrictMode } from 'react';
 import { MemoryRouter } from 'react-router-dom';
 import type { OAuthGrant, OAuthGrantListResponse } from '@cornerstone/shared';
 import { ApiClientError } from '../../lib/apiClient.js';
@@ -284,32 +285,46 @@ describe('ConnectedAppsCard', () => {
       ).toBeVisible();
     });
 
-    it('ignores a response that arrives after unmount', async () => {
-      let resolve!: (value: OAuthGrantListResponse) => void;
-      mockList.mockReturnValue(
-        new Promise((r) => {
-          resolve = r;
-        }),
+    type Settle = {
+      resolve: (value: OAuthGrantListResponse) => void;
+      reject: (reason: unknown) => void;
+    };
+    async function renderStrictWithPendingLoads() {
+      const pending: Settle[] = [];
+      mockList.mockImplementation(
+        () =>
+          new Promise<OAuthGrantListResponse>((resolve, reject) => {
+            pending.push({ resolve, reject });
+          }),
       );
-      const { unmount } = render(tree());
-      unmount();
-      resolve({ grants: [grant('g1')], limit: 20, mcpUrl });
-      await Promise.resolve();
-      expect(screen.queryByTestId('account-oauth-grants-row-g1')).toBeNull();
+      render(<StrictMode>{tree()}</StrictMode>);
+      await waitFor(() => expect(pending.length).toBeGreaterThanOrEqual(2));
+      return pending;
+    }
+
+    it('keeps the newer list when an older load fails late (StrictMode double load)', async () => {
+      const pending = await renderStrictWithPendingLoads();
+
+      pending[pending.length - 1]!.resolve({ grants: [grant('new')], limit: 20, mcpUrl });
+      await screen.findByTestId('account-oauth-grants-row-new');
+      await act(async () => {
+        pending[0]!.reject(new Error('network'));
+      });
+
+      expect(rowIds()).toEqual(['new']);
+      expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
     });
 
-    it('ignores a failure that arrives after unmount', async () => {
-      let reject!: (reason: unknown) => void;
-      mockList.mockReturnValue(
-        new Promise((_, r) => {
-          reject = r;
-        }),
-      );
-      const { unmount } = render(tree());
-      unmount();
-      reject(new Error('late'));
-      await Promise.resolve();
-      expect(screen.queryByText(/Could not load/)).toBeNull();
+    it('keeps the newer result when an older load answers late (StrictMode double load)', async () => {
+      const pending = await renderStrictWithPendingLoads();
+
+      pending[pending.length - 1]!.resolve({ grants: [grant('new')], limit: 20, mcpUrl });
+      await screen.findByTestId('account-oauth-grants-row-new');
+      await act(async () => {
+        pending[0]!.resolve({ grants: [grant('old')], limit: 20, mcpUrl });
+      });
+
+      expect(rowIds()).toEqual(['new']);
     });
   });
 

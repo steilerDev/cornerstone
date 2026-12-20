@@ -7,6 +7,9 @@
 
 import type { Page } from '@playwright/test';
 import type {
+  ApiErrorResponse,
+  ErrorCode,
+  OAuthDecisionRequest,
   OAuthAuthorizationRequestView,
   OAuthDecisionResponse,
   OAuthGrant,
@@ -61,6 +64,16 @@ export function grantFixture(overrides: Partial<OAuthGrant> = {}): OAuthGrant {
   };
 }
 
+/** A typed API error body (the shape every error response of the API has). */
+export function errorBody(code: ErrorCode, message = 'Mocked error'): ApiErrorResponse {
+  return { error: { code, message } };
+}
+
+/** The real error code a mocked HTTP status stands for. */
+function statusCode(status: number): ErrorCode {
+  return status === 404 ? 'NOT_FOUND' : 'INTERNAL_ERROR';
+}
+
 const REQUEST_API = '**/api/oauth/authorization-requests/**';
 
 /** Mocks `GET …/authorization-requests/:id` with a view, or with a status (404, 500). */
@@ -75,7 +88,7 @@ export async function mockConsentRequest(
       return route.fulfill({
         status: view.status,
         contentType: 'application/json',
-        body: JSON.stringify({ error: { code: 'ERROR', message: 'mock', details: {} } }),
+        body: JSON.stringify(errorBody(statusCode(view.status))),
       });
     }
     return route.fulfill({
@@ -88,7 +101,7 @@ export async function mockConsentRequest(
 
 export interface DecisionMock {
   /** The JSON bodies the page posted, in order. */
-  bodies: Array<{ decision: string; scopes?: string[] }>;
+  bodies: OAuthDecisionRequest[];
 }
 
 /** Mocks `POST …/decision`; records the request bodies. */
@@ -96,7 +109,7 @@ export async function mockDecision(
   page: Page,
   reply: {
     status: number;
-    body?: OAuthDecisionResponse | { error: { code: string; message: string; details: object } };
+    body?: OAuthDecisionResponse | ApiErrorResponse;
   },
 ): Promise<DecisionMock> {
   const mock: DecisionMock = { bodies: [] };
@@ -105,24 +118,29 @@ export async function mockDecision(
     if (request.method() !== 'POST' || !request.url().endsWith('/decision')) {
       return route.fallback();
     }
-    mock.bodies.push(request.postDataJSON() as { decision: string; scopes?: string[] });
+    mock.bodies.push(request.postDataJSON() as OAuthDecisionRequest);
     return route.fulfill({
       status: reply.status,
       contentType: 'application/json',
-      body: JSON.stringify(reply.body ?? { redirectUrl: MOCK_CALLBACK_URL }),
+      body: JSON.stringify(
+        reply.body ??
+          (reply.status >= 400
+            ? errorBody(statusCode(reply.status))
+            : ({ redirectUrl: MOCK_CALLBACK_URL } satisfies OAuthDecisionResponse)),
+      ),
     });
   });
   return mock;
 }
 
 /** The error body the server sends for the 20-app limit. */
-export const GRANT_LIMIT_ERROR = {
-  error: {
-    code: 'OAUTH_GRANT_LIMIT_REACHED',
-    message: 'Too many connected apps',
-    details: {},
-  },
-};
+export const GRANT_LIMIT_ERROR: ApiErrorResponse = errorBody(
+  'OAUTH_GRANT_LIMIT_REACHED',
+  'Too many connected apps',
+);
+
+/** The error body the server sends for an unknown, used or foreign request. */
+export const REQUEST_NOT_FOUND_ERROR: ApiErrorResponse = errorBody('OAUTH_REQUEST_NOT_FOUND');
 
 /** Mocks `GET /api/users/me/oauth-grants`. */
 export async function mockGrants(
@@ -135,7 +153,7 @@ export async function mockGrants(
       return route.fulfill({
         status: response.status,
         contentType: 'application/json',
-        body: JSON.stringify({ error: { code: 'ERROR', message: 'mock', details: {} } }),
+        body: JSON.stringify(errorBody(statusCode(response.status))),
       });
     }
     return route.fulfill({
@@ -158,7 +176,7 @@ export async function mockRevoke(page: Page, status = 204): Promise<string[]> {
         : {
             status,
             contentType: 'application/json',
-            body: JSON.stringify({ error: { code: 'ERROR', message: 'mock', details: {} } }),
+            body: JSON.stringify(errorBody(statusCode(status))),
           },
     );
   });
@@ -184,7 +202,7 @@ export async function mockConsentRequestSequence(
       return route.fulfill({
         status: reply.status,
         contentType: 'application/json',
-        body: JSON.stringify({ error: { code: 'ERROR', message: 'mock', details: {} } }),
+        body: JSON.stringify(errorBody(statusCode(reply.status))),
       });
     }
     return route.fulfill({

@@ -27,6 +27,8 @@ Found at spec time for #2422; reusable for any shell-less page, OAuth/MCP UI or 
 7. Adding a route prefix makes any server literal of that path fail `routeSource.test.ts`; pinned
    counts in `routeMap.test.ts` (entries, ids) move.
 8. `window.location.assign` is non-configurable in jsdom: wrap it in a one-function lib module.
+9. "Ignores a response after unmount" tests cannot fail under React 19 (unmount empties the document; late setState is a silent no-op). Spec stale-response guards with failable tests instead: StrictMode double load (older load settles late) or a URL-param switch A→B with A answering/failing late. Sweep the whole file for the pattern in the first fix spec, not one test per round.
+10. A second cancel inside a loader (beside the effect cleanup) is dead when Retry only appears after a settled load; check reachability before accepting "defence in depth".
 
 **Why:** none of these were visible from the ADR, the AC or the UX spec.
 **How to apply:** check them on any story that adds a shell-less route, OAuth UI or new en copy.
