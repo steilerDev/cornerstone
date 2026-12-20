@@ -7,8 +7,9 @@ metadata:
 
 # CI Jest shard tuning (settled on PR #2114, #2078)
 
-**Current shape:** 6 shards x `--maxWorkers=2`, ~8 min per job (~1m45s setup + ~6.5 min tests),
-no `--testTimeout` override (Jest's default 5 s). Shards are packed by recorded per-file runtime
+**Current shape (since #2431 / PR #2435):** 6 shards x `--maxWorkers=2`, Node heap 4096 MB (was 6144),
+ts-jest transpile-only. Test jobs 204-334 s ("Run tests" 156-277 s, so a shard's test budget is ~4.5 min),
+no `--testTimeout` override (Jest's default 5 s). Before #2431 (run 48505991009) Test jobs took 589-890 s. Shards are packed by recorded per-file runtime
 (`scripts/jest-shard-sequencer.mjs` + `scripts/jest-timings.json`, refreshed with
 `node scripts/update-jest-timings.mjs <run-id>`), not Jest's default path hash.
 
@@ -17,8 +18,15 @@ no `--testTimeout` override (Jest's default 5 s). Shards are packed by recorded 
 - The path-hash split ignored runtime; with runtime packing, **shard count is a real lever** again
   — total worker-time / (2 x shards) predicts per-shard test time well. A single file still can't
   be split across shards, so keep every file well under a shard's budget.
-- `ubuntu-latest` has 4 vCPUs but only 2 physical cores. 3 workers measured ~2x slower per file and
-  ~30% more total CPU (run 36722807521) — stay at 2.
+- `ubuntu-latest` has 4 vCPUs but only 2 physical cores — stay at 2 workers. #2431 A/B:
+  E1 run 50671570166 (2 workers / 6144 MB): green, Test jobs 204-334 s, steps 1204 s total; Quality Gates
+  done 6 min 5 s after run start, tied between the slowest shard and Docker -> E2E smoke.
+  E2 run 50672269731 (3 workers / 4096 MB): Test jobs 175-284 s (steps 1078 s, ~10% less), no OOM, but a
+  timing-sensitive test failed under the load, and Quality Gates gained nothing (Static Analysis and
+  Docker -> E2E smoke bound it at ~6 min). Shards are no longer the critical path, so more Jest
+  parallelism buys nothing until those jobs get faster. (Older run 36722807521 had 3 workers ~2x slower
+  per file — that was before the nwsapi fix and transpile-only.)
+- `scripts/jest-timings.json` total weight fell from ~7833 to ~2370 worker-seconds with #2431.
 - `--coverage` costs ~0.3% (A/B on WorkItemPicker) — not worth optimising.
 - The earlier "CI runner is ~1.8x slower than the dev box", "contention", and 60-240 s timeout
   stopgaps were all built on a misdiagnosis: the picker-family suites were slow because of an
@@ -65,6 +73,8 @@ All three ts-jest transforms run `isolatedModules: true` + `diagnostics: false`,
 per-workspace `npx tsc --noEmit -p <ws>/tsconfig.json` (plus `-p tsconfig.mocks.json` for root
 `__mocks__/`; `npm run build -w shared` first after a shared change, since server/client read
 `shared/dist`) — the full `npm run typecheck` stays CI-owned. The same PR added the test-only
-migrated-template db hook and `withDisplayName` route registration (wiki Architecture). **Review trap:**
+migrated-template db hook, the per-file better-sqlite3 rebind (`rebindSqliteAddonForTestFile()`: the
+native addon binds `SqliteError` to the worker's first test file, so `instanceof Error` failed by file
+order) and `withDisplayName` route registration (wiki Architecture). **Review trap:**
 a PR whose only proof is a passing Jest run can still break CI "Type check"; and a test that asserts
 migration behaviour on a new db must switch the template off.

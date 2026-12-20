@@ -1205,13 +1205,17 @@ describe('one upload at a time', () => {
     const first = startSend(server.port, { body: validArchive, stallAfter: 20_000 });
     await first.written;
     await waitFor(() => isUploadInProgress());
+    // The lock is taken before the temp directory is made, so wait for the directory too
+    await waitFor(() => readdirSync(backupDir).some((n) => n.startsWith(UPLOAD_TMP_PREFIX)));
+    const firstTmp = readdirSync(backupDir).filter((n) => n.startsWith(UPLOAD_TMP_PREFIX));
+    expect(firstTmp).toHaveLength(1);
 
     const second = await send(server.port, { body: validArchive });
     expect(second.status).toBe(409);
     expect(second.body?.code).toBe('BACKUP_UPLOAD_IN_PROGRESS');
     // The refused upload neither released the lock nor removed the first upload's files
     expect(isUploadInProgress()).toBe(true);
-    expect(readdirSync(backupDir).some((n) => n.startsWith(UPLOAD_TMP_PREFIX))).toBe(true);
+    expect(readdirSync(backupDir).filter((n) => n.startsWith(UPLOAD_TMP_PREFIX))).toEqual(firstTmp);
 
     // The first upload still completes
     first.req.write(validArchive.subarray(20_000));
