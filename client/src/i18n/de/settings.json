@@ -266,6 +266,31 @@
       "failed": "Das Token konnte nicht widerrufen werden. Bitte versuche es erneut."
     }
   },
+  "connectedApps": {
+    "heading": "Verbundene Apps",
+    "description": "Apps, denen du erlaubt hast, in Cornerstone in deinem Namen zu arbeiten, zum Beispiel ein KI-Agent. Jede kann die Daten, die du freigegeben hast, lesen, ändern und löschen, bis du sie widerrufst.",
+    "addressLabel": "Um eine App zu verbinden, gib ihr diese Adresse:",
+    "mcpOffNote": "Auf diesem Server ist das Verbinden neuer Apps ausgeschaltet. Die hier aufgeführten Apps kannst du trotzdem widerrufen.",
+    "listTitle": "Apps",
+    "empty": "Noch keine verbundenen Apps. Wenn sich eine App verbindet, wirst du hier in Cornerstone gefragt, ob du sie erlauben möchtest.",
+    "emptyOff": "Keine verbundenen Apps. Das Verbinden von Apps ist auf diesem Server ausgeschaltet.",
+    "scopesOne": "Kann verwenden: {{scope}}",
+    "scopesTwo": "Kann verwenden: {{first}} und {{second}}",
+    "connected": "Verbunden am {{date}}",
+    "lastUsed": "Zuletzt verwendet am {{date}}",
+    "neverUsed": "Nie verwendet",
+    "opens": "Leitet dich zurück zu {{address}}",
+    "limitReached": "Du hast das Limit von {{limit}} verbundenen Apps erreicht. Widerrufe eine, um eine andere zu verbinden.",
+    "loadFailed": "Deine verbundenen Apps konnten nicht geladen werden. Bitte versuche es erneut.",
+    "revoke": {
+      "action": "Widerrufen",
+      "title": "{{name}} widerrufen?",
+      "lead": "Diese App verliert sofort den Zugriff. Das kann nicht rückgängig gemacht werden: Die App muss erneut um Zugriff bitten.",
+      "busy": "Wird widerrufen…",
+      "failed": "Diese App konnte nicht widerrufen werden. Bitte versuche es erneut."
+    },
+    "revokedAnnouncement": "Zugriff für {{name}} widerrufen."
+  },
   "trades": {
     "plumbing": "Sanitär",
     "hvac": "Heizung, Klima, Lüftung",

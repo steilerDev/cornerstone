@@ -784,6 +784,16 @@
   "apiTokenStatus": {
     "expired": "Abgelaufen"
   },
+  "oauthClientStatus": {
+    "unverified": "Nicht verifiziert"
+  },
+  "oauthScope": {
+    "project": "Alle Baudaten",
+    "admin": "Verwaltung"
+  },
+  "oauthClient": {
+    "unnamed": "App ohne Namen"
+  },
   "apiTokenExpiry": {
     "30": "30 Tage",
     "90": "90 Tage",

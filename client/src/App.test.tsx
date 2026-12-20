@@ -60,6 +60,14 @@ jest.unstable_mockModule('./lib/authApi.js', () => ({
   oidcLoginUrl: jest.fn(),
 }));
 
+// The consent page (lazy) loads its request on mount; a request that never settles keeps it quiet.
+jest.unstable_mockModule('./lib/oauthApi.js', () => ({
+  getAuthorizationRequest: jest.fn(() => new Promise(() => {})),
+  decideAuthorizationRequest: jest.fn(),
+  listOAuthGrants: jest.fn(() => new Promise(() => {})),
+  revokeOAuthGrant: jest.fn(),
+}));
+
 jest.unstable_mockModule('./lib/budgetCategoriesApi.js', () => ({
   fetchBudgetCategories: mockFetchBudgetCategories,
   createBudgetCategory: mockCreateBudgetCategory,
@@ -1128,6 +1136,40 @@ describe('App', () => {
       await waitFor(() => expect(window.location.pathname).toBe('/login'), { timeout: 5000 });
       const next = new URLSearchParams(window.location.search).get('next');
       expect(next).toBe('/project/work-items/new?areaId=x');
+    }, 15000);
+  });
+
+  describe('OAuth consent route (#2422)', () => {
+    const REQUEST = `csq_${'a'.repeat(64)}`;
+
+    it('sends a signed-out visitor to /login with next = the consent URL, request kept', async () => {
+      mockGetAuthMe.mockResolvedValue({ user: null, setupRequired: false, oidcEnabled: false });
+      window.history.pushState({}, '', '/connect?request=csq_x');
+      render(<App />);
+
+      await waitFor(() => expect(window.location.pathname).toBe('/login'), { timeout: 5000 });
+      expect(window.location.search).toBe('?next=%2Fconnect%3Frequest%3Dcsq_x');
+    }, 15000);
+
+    it('renders the consent page for a signed-in user without the app shell', async () => {
+      window.history.pushState({}, '', `/connect?request=${REQUEST}`);
+      const { unmount } = render(<App />);
+
+      expect(
+        await screen.findByRole(
+          'heading',
+          { level: 1, name: 'Connect an app to Cornerstone' },
+          { timeout: 5000 },
+        ),
+      ).toBeInTheDocument();
+      expect(screen.queryByRole('banner')).toBeNull();
+      expect(screen.queryByRole('navigation')).toBeNull();
+      unmount();
+
+      // The same checks would pass on a broken shell, so prove the shell does render a banner.
+      window.history.pushState({}, '', '/');
+      render(<App />);
+      expect(await screen.findByRole('banner', undefined, { timeout: 5000 })).toBeInTheDocument();
     }, 15000);
   });
 

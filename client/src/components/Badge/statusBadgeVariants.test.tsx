@@ -20,6 +20,7 @@ import {
 import { COST_LINE_STATES } from '../CostLineTable/costLineState.js';
 import { USER_ACCOUNT_STATUSES } from '../../lib/userAccountStatus.js';
 import { API_TOKEN_STATUSES } from '../../lib/apiTokenStatus.js';
+import { OAUTH_CLIENT_STATUSES } from '../../lib/oauthClientStatus.js';
 import {
   BACKUP_ORIGINS,
   BACKUP_RUN_OUTCOMES,
@@ -35,6 +36,7 @@ import badgeStyles from './Badge.module.css';
 import {
   CheckIcon,
   buildApiTokenStatusVariants,
+  buildOAuthClientStatusVariants,
   buildBackupOriginVariants,
   buildBackupRunVariants,
   buildCostLineStateVariants,
@@ -489,6 +491,14 @@ describe.each([
     'apiTokenStatus',
     { expired: 'Expired' },
     { expired: 'warning' },
+  ],
+  [
+    'buildOAuthClientStatusVariants (#2422)',
+    buildOAuthClientStatusVariants,
+    OAUTH_CLIENT_STATUSES,
+    'oauthClientStatus',
+    { unverified: 'Unverified' },
+    { unverified: 'warning' },
   ],
 ] as const)('%s', (_name, build, members, key, labels, classes) => {
   const variants = build(realT) as Record<string, { label: string; className?: string }>;

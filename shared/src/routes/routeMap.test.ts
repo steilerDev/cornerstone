@@ -66,8 +66,8 @@ function instantiate(pattern: string): string {
 }
 
 describe('ROUTE_MAP invariants', () => {
-  it('has 90 entries', () => {
-    expect(ENTRIES).toHaveLength(90);
+  it('has 91 entries', () => {
+    expect(ENTRIES).toHaveLength(91);
   });
 
   it('has a unique from on every entry', () => {
@@ -77,8 +77,26 @@ describe('ROUTE_MAP invariants', () => {
 
   it('has a unique id on every entry that carries one', () => {
     const ids = ENTRIES.flatMap((e) => (e.id === undefined ? [] : [e.id]));
-    expect(ids).toHaveLength(53);
+    expect(ids).toHaveLength(54);
     expect(new Set(ids).size).toBe(ids.length);
+  });
+
+  it('has the OAuth consent page (#2422): Auth section, member guard, request and error params', () => {
+    const entry = ENTRIES.find((e) => e.id === 'oauthConsent');
+    expect(entry).toMatchObject({
+      id: 'oauthConsent',
+      from: '/connect',
+      to: '/connect',
+      kind: 'page',
+      section: 'Auth',
+      guard: 'member',
+      gate: 'none',
+      permanent: false,
+      stage: 'done',
+    });
+    expect(entry?.carries).toEqual(['request', 'error']);
+    expect(entry?.parent).toBeUndefined();
+    expect(entry?.interim).toBeUndefined();
   });
 
   it('gives every id a plain-path from (no query, hash or condition)', () => {

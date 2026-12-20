@@ -30,6 +30,7 @@ describe('useStatusBadgeVariants', () => {
       'integration',
       'invoice',
       'milestone',
+      'oauthClient',
       'progressPayment',
       'purchase',
       'refund',
@@ -110,6 +111,9 @@ describe('useStatusBadgeVariants', () => {
     expect(Object.keys(result.current.apiToken)).toEqual(['expired']);
     expect(result.current.apiToken.expired).toMatchObject({ label: 'Expired' });
     expect(result.current.apiToken.expired!.className).toBeTruthy();
+    expect(Object.keys(result.current.oauthClient)).toEqual(['unverified']);
+    expect(result.current.oauthClient.unverified).toMatchObject({ label: 'Unverified' });
+    expect(result.current.oauthClient.unverified!.className).toBeTruthy();
     expect(Object.keys(result.current.defect).sort()).toEqual(['in_progress', 'open', 'resolved']);
     expect(Object.keys(result.current.diaryType).sort()).toEqual(
       [

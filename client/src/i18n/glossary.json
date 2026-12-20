@@ -4,7 +4,7 @@
     "schemaVersion": 2,
     "glossaryVersion": "v1",
     "locales": ["de"],
-    "lastUpdated": "2026-12-07",
+    "lastUpdated": "2026-12-20",
     "approval": {
       "owner": {
         "decision": "Q12 (glossary v1) and the approved status and money vocabulary",
@@ -2655,6 +2655,31 @@
       "deSource": "approved",
       "definition": "A secret string that lets a script or an agent act as you without signing in.",
       "doNotUse": [],
+      "formerly": []
+    },
+    "Connected app": {
+      "groups": ["supportingNoun"],
+      "en": {
+        "singular": "Connected app",
+        "plural": "Connected apps"
+      },
+      "de": {
+        "singular": "Verbundene App",
+        "plural": "Verbundene Apps",
+        "note": "Approved by the product owner in #2422 (2026-12-20). Label form capitalised."
+      },
+      "deSource": "approved",
+      "definition": "An app or AI agent you allowed to use your Cornerstone data, until you revoke it.",
+      "doNotUse": [
+        {
+          "word": "client",
+          "locale": "en"
+        },
+        {
+          "word": "authorized app",
+          "locale": "en"
+        }
+      ],
       "formerly": []
     },
     "Calendar & contacts sync": {

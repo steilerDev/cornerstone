@@ -87,6 +87,7 @@ const HouseholdItemDetailPage = lazy(
 const MilestonesPage = lazy(() => import('./pages/MilestonesPage/MilestonesPage'));
 const MilestoneDetailPage = lazy(() => import('./pages/MilestoneDetailPage/MilestoneDetailPage'));
 const ManagePage = lazy(() => import('./pages/ManagePage/ManagePage.js'));
+const OAuthConsentPage = lazy(() => import('./pages/OAuthConsentPage/OAuthConsentPage'));
 const ProfilePage = lazy(() => import('./pages/ProfilePage/ProfilePage'));
 const UserManagementPage = lazy(() => import('./pages/UserManagementPage/UserManagementPage'));
 const BackupsPage = lazy(() => import('./pages/BackupsPage/BackupsPage'));
@@ -169,6 +170,15 @@ function RoutedApp() {
                         />
                         {/* Protected app routes (with AuthGuard and AppShell wrapper) */}
                         <Route element={<AuthGuard />}>
+                          {/* OAuth consent (behind AuthGuard, no AppShell: nothing to wander off to mid-decision) */}
+                          <Route
+                            path={routePattern('oauthConsent')}
+                            element={
+                              <Suspense fallback={<RouteFallback />}>
+                                <OAuthConsentPage />
+                              </Suspense>
+                            }
+                          />
                           <Route element={<AppShell />}>
                             <Route path={routePattern('home')} element={<HomePage />} />
                             <Route path={routePattern('workItems')} element={<WorkItemsPage />} />

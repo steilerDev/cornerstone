@@ -60,6 +60,7 @@ const SERVER_URL_WRITERS = [
   'server/src/services/vendorVcard.ts',
   'server/src/services/calendarIcal.ts',
   'server/src/routes/oidc.ts',
+  'server/src/routes/oauth.ts',
   'server/src/services/oidcService.ts',
 ].map((f) => path.join(REPO_ROOT, f));
 

@@ -4,6 +4,11 @@ import type { StartedNetwork, StartedTestContainer } from 'testcontainers';
 export interface CornerstoneContainerConfig {
   network: StartedNetwork;
   oidcPort?: number;
+  /**
+   * Extra environment variables merged over the base ones. Used by specs that need their own
+   * container with a different server mode (e.g. MCP on: `MCP_ENABLED`, `EXTERNAL_URL`).
+   */
+  environment?: Record<string, string>;
 }
 
 export interface StartedCornerstoneContainer {
@@ -21,7 +26,7 @@ export interface StartedCornerstoneContainer {
 export async function startCornerstoneContainer(
   config: CornerstoneContainerConfig,
 ): Promise<StartedCornerstoneContainer> {
-  const { network, oidcPort } = config;
+  const { network, oidcPort, environment: extraEnvironment } = config;
 
   // Base environment variables
   const environment = {
@@ -44,6 +49,8 @@ export async function startCornerstoneContainer(
       OIDC_CLIENT_SECRET: 'e2e-secret',
     });
   }
+
+  if (extraEnvironment) Object.assign(environment, extraEnvironment);
 
   // Handle proxy configuration for npm access inside container if needed
   const caPath = '/usr/local/share/ca-certificates/proxy-ca.crt';

@@ -54,6 +54,8 @@ export function RelatedList({
   const { t } = useTranslation('common');
   const { showUndoToast } = useToast();
   const userText = useUserText();
+  const titleProps = (row: RelatedListRow, className: string) =>
+    row.titleIsUserText === false ? { className } : userText(className);
   const headingId = useId();
   const sectionRef = useRef<HTMLElement>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
@@ -211,12 +213,12 @@ export function RelatedList({
                 to={row.to}
                 state={linkState}
                 data-testid={`${testId}-link-${row.id}`}
-                {...userText(styles.link)}
+                {...titleProps(row, styles.link!)}
               >
                 {row.title}
               </NavAnchor>
             ) : (
-              <span {...userText(styles.plainTitle)}>{row.title}</span>
+              <span {...titleProps(row, styles.plainTitle!)}>{row.title}</span>
             )}
           </div>
           {row.badges || row.facts ? (

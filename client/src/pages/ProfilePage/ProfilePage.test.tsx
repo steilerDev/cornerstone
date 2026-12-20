@@ -70,6 +70,15 @@ jest.unstable_mockModule('./ApiTokensCard.js', () => ({
   ),
 }));
 
+// The Connected apps section has its own tests; here it only has to sit in the right place.
+jest.unstable_mockModule('./ConnectedAppsCard.js', () => ({
+  ConnectedAppsCard: () => (
+    <section aria-labelledby="account-connected-apps" data-testid="account-connected-apps">
+      <h2 id="account-connected-apps">Connected apps</h2>
+    </section>
+  ),
+}));
+
 jest.unstable_mockModule('../../lib/formatters.js', () => {
   const fmtDate = (d: string | null | undefined, fallback = '—') => {
     if (!d) return fallback;
@@ -221,12 +230,13 @@ describe('ProfilePage', () => {
   });
 
   describe('section structure', () => {
-    it('shows the five sections in order: details, sync, API access, preferences, password', () => {
+    it('shows the six sections in order: details, sync, API access, connected apps, preferences, password', () => {
       renderPage();
       const ids = [
         'account-profile',
         'account-sync',
         'account-api',
+        'account-connected-apps',
         'account-preferences',
         'account-password',
       ];
@@ -244,18 +254,20 @@ describe('ProfilePage', () => {
         'Your details',
         'Calendar & contacts sync',
         'API access',
+        'Connected apps',
         'Preferences',
         'Password',
       ]);
       expect(headings[0]).toBe('Your details');
     });
 
-    it('puts the five cards directly in one settings grid, in order (#2391)', () => {
+    it('puts the six cards directly in one settings grid, in order (#2391)', () => {
       renderPage();
       const sections = [
         'account-profile',
         'account-sync',
         'account-api',
+        'account-connected-apps',
         'account-preferences',
         'account-password',
       ].map((id) => screen.getByTestId(id));

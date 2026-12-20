@@ -25,6 +25,7 @@
       "MilestonesPage": { "destinations": 0, "primaryButtons": 1, "searchFields": 1 },
       "NoAccessPage": { "destinations": 0, "primaryButtons": 0, "searchFields": 0 },
       "NotFoundPage": { "destinations": 1, "primaryButtons": 1, "searchFields": 0 },
+      "OAuthConsentPage": { "destinations": 0, "primaryButtons": 1, "searchFields": 0 },
       "PaperlessInvoiceReviewPage": { "destinations": 0, "primaryButtons": 5, "searchFields": 0 },
       "PhotosPage": { "destinations": 1, "primaryButtons": 1, "searchFields": 0 },
       "PhotoSpotViewerPage": { "destinations": 1, "primaryButtons": 1, "searchFields": 0 },

@@ -47,6 +47,8 @@ import {
   MANUAL_DIARY_ENTRY_TYPES,
   MILESTONE_DISPLAY_STATUSES,
   MILESTONE_STATUS_ACTIONS,
+  OAUTH_CONSENT_ERRORS,
+  OAUTH_SCOPES,
   OIDC_LOGIN_ERROR_CODES,
   PROGRESS_PAYMENT_STATUS_ACTIONS,
   PURCHASE_STATUS_ACTIONS,
@@ -84,6 +86,7 @@ import {
 import { USER_ACCOUNT_STATUSES } from '../lib/userAccountStatus.js';
 import { API_TOKEN_STATUSES } from '../lib/apiTokenStatus.js';
 import { API_TOKEN_EXPIRY_CHOICES } from '../lib/apiTokenExpiry.js';
+import { OAUTH_CLIENT_STATUSES } from '../lib/oauthClientStatus.js';
 import { TERM_HINT_TERMS } from '../lib/termHints.js';
 import { REPORT_SKIP_REASONS } from '../lib/reportContent/types.js';
 import { CREATE_MENU_ENTRY_IDS } from '../navigation/createEntries.js';
@@ -309,6 +312,16 @@ export const I18N_UNION_KEYS = {
   userAccountStatus: unionKeySet('common', 'userAccountStatus', USER_ACCOUNT_STATUSES),
   /** common — expired chip on Settings > Account > API access (#2394). */
   apiTokenStatus: unionKeySet('common', 'apiTokenStatus', API_TOKEN_STATUSES),
+  /** common — Unverified chip beside a connected app's name (#2422). */
+  oauthClientStatus: unionKeySet('common', 'oauthClientStatus', OAUTH_CLIENT_STATUSES),
+  /** common — scope label of the consent page and the Connected apps card (#2422). */
+  oauthScope: unionKeySet('common', 'oauthScope', OAUTH_SCOPES),
+  /** auth — what a scope allows, on the consent page (#2422). */
+  oauthScopeDescription: unionKeySet('auth', 'oauthConsent.scopeDescription', OAUTH_SCOPES),
+  /** auth — heading of the consent page's error state (#2422). */
+  oauthConsentErrorTitle: unionKeySet('auth', 'oauthConsent.errorTitle', OAUTH_CONSENT_ERRORS),
+  /** auth — text of the consent page's error state (#2422). */
+  oauthConsentErrorText: unionKeySet('auth', 'oauthConsent.errorText', OAUTH_CONSENT_ERRORS),
   /** common — Expires choices of the New API token form (30, 90, 365, none) (#2394). */
   apiTokenExpiry: unionKeySet('common', 'apiTokenExpiry', API_TOKEN_EXPIRY_CHOICES),
   /** common — New menu / New sheet entry label. */
