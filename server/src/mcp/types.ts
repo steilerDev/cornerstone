@@ -1,3 +1,4 @@
+import type { FastifyBaseLogger } from 'fastify';
 import type { OAuthScope, UserRole } from '@cornerstone/shared';
 import type { ToolExclusionReason } from './toolExclusions.js';
 
@@ -91,4 +92,25 @@ export interface RegistryProblem {
   readonly key: string; // 'METHOD /api/pattern'
   readonly code: RegistryProblemCode;
   readonly detail?: string;
+}
+
+/** The protocol era a request is served in: 2025 revisions (legacy) or 2026-07-28 (modern). */
+export type McpEra = 'legacy' | 'modern';
+
+/** The authenticated caller of one POST /mcp request. `token` is the csat_ secret: never logged. */
+export interface McpCaller {
+  readonly userId: string;
+  /** Live role from the token validation, not the role at consent time. */
+  readonly role: UserRole;
+  readonly grantId: string;
+  readonly clientId: string;
+  readonly scopes: readonly OAuthScope[];
+  readonly token: string;
+  /** The client address (request.ip), carried to the dispatched route for its own rate limits. */
+  readonly ip: string | undefined;
+}
+
+export interface McpCallContext {
+  readonly caller: McpCaller;
+  readonly log: Pick<FastifyBaseLogger, 'info'>;
 }

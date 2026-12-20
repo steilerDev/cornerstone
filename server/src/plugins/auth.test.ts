@@ -319,6 +319,10 @@ const NON_API_ROUTE_ALLOWLIST: { name: string; matches: (url: string) => boolean
         '/oauth/revoke',
       ].includes(u),
   },
+  {
+    name: 'MCP endpoint (own Bearer authentication, ADR-043 §10)',
+    matches: (u) => u === '/mcp',
+  },
   { name: 'static file handler wildcard', matches: (u) => u === '/*' },
 ];
 

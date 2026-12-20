@@ -522,3 +522,63 @@ export async function startStubAuthApp(): Promise<FastifyInstance> {
   await app.ready();
   return app;
 }
+
+export const MCP_LEGACY_VERSION = '2025-06-18';
+export const MCP_MODERN_VERSION = '2026-07-28';
+
+/** The `_meta` envelope every 2026-07-28 request carries. */
+export function modernMeta(): Record<string, unknown> {
+  return {
+    'io.modelcontextprotocol/protocolVersion': MCP_MODERN_VERSION,
+    'io.modelcontextprotocol/clientInfo': { name: 'test-agent', version: '1.0.0' },
+    'io.modelcontextprotocol/clientCapabilities': {},
+  };
+}
+
+/** A JSON-RPC request of the 2026-07-28 era: version, method and name headers plus `_meta`. */
+export function modernRequest(
+  id: number,
+  method: string,
+  params: Record<string, unknown> = {},
+): { body: Record<string, unknown>; headers: Record<string, string> } {
+  const headers: Record<string, string> = {
+    'mcp-protocol-version': MCP_MODERN_VERSION,
+    'mcp-method': method,
+  };
+  if (typeof params.name === 'string') headers['mcp-name'] = params.name;
+  return {
+    body: { jsonrpc: '2.0', id, method, params: { ...params, _meta: modernMeta() } },
+    headers,
+  };
+}
+
+/**
+ * POST /mcp through `app.inject`. Defaults to a 2025-06-18 request (JSON content type, the accept
+ * header the Streamable HTTP transport requires) from a fresh address; `token` adds the Bearer
+ * header. `body` may be an object, a batch, or a raw string; `headers` override the defaults.
+ */
+export function mcpPost(
+  app: FastifyInstance,
+  opts: {
+    token?: string;
+    body?: unknown;
+    headers?: Record<string, string>;
+    remoteAddress?: string;
+  },
+) {
+  return app.inject({
+    method: 'POST',
+    url: '/mcp',
+    remoteAddress: opts.remoteAddress ?? nextIp(),
+    headers: {
+      'content-type': 'application/json',
+      accept: 'application/json, text/event-stream',
+      'mcp-protocol-version': MCP_LEGACY_VERSION,
+      ...(opts.token !== undefined && { authorization: `Bearer ${opts.token}` }),
+      ...opts.headers,
+    },
+    ...(opts.body !== undefined && {
+      payload: typeof opts.body === 'string' ? opts.body : JSON.stringify(opts.body),
+    }),
+  });
+}

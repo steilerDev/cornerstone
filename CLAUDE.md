@@ -374,21 +374,22 @@ When `gh` or `git push` commands fail with a GitHub rate-limit error (primary AP
 
 ## Tech Stack
 
-| Layer                      | Technology              | Version           | ADR     |
-| -------------------------- | ----------------------- | ----------------- | ------- |
-| Server                     | Fastify                 | 5.x               | ADR-001 |
-| Client                     | React                   | 19.x              | ADR-002 |
-| Client Routing             | React Router            | 7.x               | ADR-002 |
-| Database                   | SQLite (better-sqlite3) | --                | ADR-003 |
-| ORM                        | Drizzle ORM             | 0.45.x            | ADR-003 |
-| Bundler (client)           | Webpack                 | 5.x               | ADR-004 |
-| Styling                    | CSS Modules             | --                | ADR-006 |
-| Testing (unit/integration) | Jest (ts-jest)          | 30.x              | ADR-005 |
-| Testing (E2E)              | Playwright              | 1.63.x            | ADR-005 |
-| Language                   | TypeScript              | ~6.0              | --      |
-| Runtime                    | Node.js                 | 24 LTS (>= 24.15) | --      |
-| Container                  | Docker (DHI Alpine)     | --                | --      |
-| Monorepo                   | npm workspaces          | --                | ADR-007 |
+| Layer                      | Technology                     | Version           | ADR     |
+| -------------------------- | ------------------------------ | ----------------- | ------- |
+| Server                     | Fastify                        | 5.x               | ADR-001 |
+| Client                     | React                          | 19.x              | ADR-002 |
+| Client Routing             | React Router                   | 7.x               | ADR-002 |
+| Database                   | SQLite (better-sqlite3)        | --                | ADR-003 |
+| ORM                        | Drizzle ORM                    | 0.45.x            | ADR-003 |
+| MCP protocol               | `@modelcontextprotocol/server` | 2.6.x             | ADR-043 |
+| Bundler (client)           | Webpack                        | 5.x               | ADR-004 |
+| Styling                    | CSS Modules                    | --                | ADR-006 |
+| Testing (unit/integration) | Jest (ts-jest)                 | 30.x              | ADR-005 |
+| Testing (E2E)              | Playwright                     | 1.63.x            | ADR-005 |
+| Language                   | TypeScript                     | ~6.0              | --      |
+| Runtime                    | Node.js                        | 24 LTS (>= 24.15) | --      |
+| Container                  | Docker (DHI Alpine)            | --                | --      |
+| Monorepo                   | npm workspaces                 | --                | ADR-007 |
 
 Full rationale for each decision is in the corresponding ADR on the GitHub Wiki.
 
@@ -663,7 +664,7 @@ Hand-written SQL files in `server/src/db/migrations/` with a numeric prefix (e.g
 | `SESSION_DURATION`           | `604800`                   | Session duration in seconds (default: 7 days)                                                                                                                                                                                                                                                    |
 | `SECURE_COOKIES`             | `true`                     | Enable HTTPS-only cookie flag                                                                                                                                                                                                                                                                    |
 | `TRUST_PROXY`                | `false`                    | Trust X-Forwarded-\* headers from a reverse proxy                                                                                                                                                                                                                                                |
-| `AUTH_RATE_LIMIT_MAX`        | `20`                       | Login endpoint rate limit: max requests per IP per window (positive integer); also the max failed API token attempts, failed OAuth access tokens (`csat_`) and failed `/oauth/token` grants                                                                                                      |
+| `AUTH_RATE_LIMIT_MAX`        | `20`                       | Login endpoint rate limit: max requests per IP per window (positive integer); also the max failed API token attempts, failed OAuth access tokens (`csat_`; at `/mcp` every failed `Bearer <value>`, including `cst_` values) and failed `/oauth/token` grants                                    |
 | `AUTH_RATE_LIMIT_WINDOW`     | `15 minutes`               | Time window for `AUTH_RATE_LIMIT_MAX`, login, failed API tokens, failed OAuth access tokens and failed `/oauth/token` grants (ms library format, e.g. `15 minutes`, `1h`)                                                                                                                        |
 | `OIDC_ISSUER`                | (none)                     | OpenID Connect issuer URL                                                                                                                                                                                                                                                                        |
 | `OIDC_CLIENT_ID`             | (none)                     | OIDC application client ID                                                                                                                                                                                                                                                                       |

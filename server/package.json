@@ -20,6 +20,7 @@
     "@fastify/multipart": "10.1.9",
     "@fastify/rate-limit": "11.3.0",
     "@fastify/static": "10.1.12",
+    "@modelcontextprotocol/server": "2.6.0",
     "better-sqlite3": "13.2.0",
     "drizzle-orm": "0.45.4",
     "fastify": "5.12.8",
