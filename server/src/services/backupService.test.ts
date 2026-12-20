@@ -54,6 +54,7 @@ import {
   backupArchive,
   gzip,
   forgedIndexDatabase,
+  lastMigrationTables,
   migratedDatabase,
   tarBytes,
   PHOTO_ID,
@@ -2571,13 +2572,15 @@ describe('executeRestore() in place', () => {
           buildArchive(env, V1_ARCHIVE, (root) => {
             const file = join(root, 'data', DB_NAME);
             buildMigratedDb(file, ['x']);
-            // The last migration's table stays, its record goes: re-running it must fail
+            // The last migration's tables stay, its record goes: re-running it must fail
             const broken = new BetterSqlite3(file);
             broken
               .prepare('DELETE FROM _migrations WHERE name = ?')
               .run(listMigrationFiles().at(-1)!);
             expect(
-              broken.prepare("SELECT 1 AS x FROM sqlite_master WHERE name = 'api_tokens'").get(),
+              broken
+                .prepare('SELECT 1 AS x FROM sqlite_master WHERE name = ?')
+                .get(lastMigrationTables()[0]),
             ).toEqual({ x: 1 });
             broken.close();
           }),
@@ -4144,6 +4147,15 @@ describe('restoring uploaded and local backups (#2405)', () => {
     expect(restored('SELECT * FROM sessions')).toEqual([]);
     expect(restored('SELECT * FROM api_tokens')).toEqual([]);
     expect(restored('SELECT dav_token FROM users')).toEqual([{ dav_token: null }]);
+    // Mutation caught: a restore that keeps a client, grant or token of an uploaded file
+    for (const table of [
+      'oauth_tokens',
+      'oauth_grants',
+      'oauth_authorization_requests',
+      'oauth_clients',
+    ]) {
+      expect(restored(`SELECT * FROM ${table}`)).toEqual([]);
+    }
     // Users and passwords of the backup apply
     expect(restored('SELECT id FROM users')).toEqual([{ id: 'u1' }]);
     expect(restored('SELECT id FROM photos')).toEqual([{ id: PHOTO_ID }]);
@@ -4159,6 +4171,17 @@ describe('restoring uploaded and local backups (#2405)', () => {
     expect(restored('SELECT * FROM sessions')).toEqual([]);
     expect(restored('SELECT id FROM api_tokens')).toEqual([{ id: 't1' }]);
     expect(restored('SELECT dav_token FROM users')).toEqual([{ dav_token: 'dav-secret' }]);
+    expect(restored('SELECT id FROM oauth_tokens ORDER BY id')).toEqual([
+      { id: 'ot-access' },
+      { id: 'ot-refresh' },
+    ]);
+    expect(restored('SELECT id FROM oauth_grants')).toEqual([{ id: 'g1' }]);
+    expect(restored('SELECT id FROM oauth_authorization_requests')).toEqual([
+      { id: 'csq_pending' },
+    ]);
+    expect(restored('SELECT id FROM oauth_clients')).toEqual([
+      { id: 'csc_00000000000000000000000000000001' },
+    ]);
   });
 
   it('removes sessions from an old local archive that still holds them', async () => {

@@ -11,6 +11,7 @@ import { sql } from 'drizzle-orm';
 import type { ApiErrorResponse } from '@cornerstone/shared';
 import { MULTIPART_FILE_SIZE_CAP_MB } from './constants.js';
 import configPlugin from './plugins/config.js';
+import mcpEnablementPlugin from './plugins/mcpEnablement.js';
 import dbPlugin from './plugins/db.js';
 import errorHandlerPlugin from './plugins/errorHandler.js';
 import authPlugin from './plugins/auth.js';
@@ -63,6 +64,9 @@ import householdItemSubsidyPaybackRoutes from './routes/householdItemSubsidyPayb
 import vendorContactRoutes from './routes/vendorContacts.js';
 import davTokenRoutes from './routes/davTokens.js';
 import apiTokenRoutes from './routes/apiTokens.js';
+import oauthGrantRoutes from './routes/oauthGrants.js';
+import oauthConsentRoutes from './routes/oauthConsent.js';
+import oauthRoutes from './routes/oauth.js';
 import davRoutes from './routes/dav.js';
 import backupRoutes from './routes/backups.js';
 import undoRoutes from './routes/undo.js';
@@ -93,6 +97,9 @@ export async function buildApp(): Promise<FastifyInstance> {
 
   // Configuration (must be first)
   await app.register(configPlugin);
+
+  // MCP / OAuth activation (needs config; before auth, which reads it)
+  await app.register(mcpEnablementPlugin);
 
   // Photos in the trash belong to Undo tokens, which do not survive a restart (#2221)
   await photoService.purgePhotoTrash(app.config.photoStoragePath).catch((err: unknown) => {
@@ -152,6 +159,11 @@ export async function buildApp(): Promise<FastifyInstance> {
 
   // Personal API token routes (nested under users)
   await app.register(apiTokenRoutes, { prefix: '/api/users/me/api-tokens' });
+
+  // OAuth: connected apps (grants), consent API, and the protocol endpoints (ADR-043)
+  await app.register(oauthGrantRoutes, { prefix: '/api/users/me/oauth-grants' });
+  await app.register(oauthConsentRoutes, { prefix: '/api/oauth/authorization-requests' });
+  await app.register(oauthRoutes);
 
   // Work item routes
   await app.register(workItemRoutes, { prefix: '/api/work-items' });

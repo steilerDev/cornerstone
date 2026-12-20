@@ -486,3 +486,24 @@ export class ApiTokenLimitReachedError extends AppError {
     this.name = 'ApiTokenLimitReachedError';
   }
 }
+
+export class OAuthRequestNotFoundError extends AppError {
+  constructor() {
+    super('OAUTH_REQUEST_NOT_FOUND', 404, 'Authorization request not found');
+    this.name = 'OAuthRequestNotFoundError';
+  }
+}
+
+export class OAuthGrantLimitReachedError extends AppError {
+  constructor(limit: number) {
+    super('OAUTH_GRANT_LIMIT_REACHED', 409, 'Too many connected apps', { limit });
+    this.name = 'OAuthGrantLimitReachedError';
+  }
+}
+
+export class OAuthInsufficientScopeError extends AppError {
+  constructor() {
+    super('OAUTH_INSUFFICIENT_SCOPE', 403, 'Token lacks a scope');
+    this.name = 'OAuthInsufficientScopeError';
+  }
+}

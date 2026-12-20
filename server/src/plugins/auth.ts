@@ -1,16 +1,23 @@
 import fp from 'fastify-plugin';
-import type { preHandlerHookHandler } from 'fastify';
+import type { FastifyRequest, preHandlerHookHandler } from 'fastify';
 import type { UserRole } from '@cornerstone/shared';
 import type { users } from '../db/schema.js';
 import * as sessionService from '../services/sessionService.js';
 import * as apiTokenService from '../services/apiTokenService.js';
+import * as oauthTokenService from '../services/oauthTokenService.js';
+import * as oauthService from '../services/oauthService.js';
+import { createDispatchMarker, MCP_DISPATCH_HEADER } from '../services/mcpDispatchMarker.js';
+import type { McpDispatchMarker } from '../services/mcpDispatchMarker.js';
 import { isApiTokenRouteAllowed, normalizeRouteUrl } from './apiTokenPolicy.js';
+import { isOAuthRouteAllowed } from './oauthPolicy.js';
 import {
   AppError,
   UnauthorizedError,
   ForbiddenError,
   SessionRequiredError,
+  OAuthInsufficientScopeError,
 } from '../errors/AppError.js';
+import type { OAuthScope } from '@cornerstone/shared';
 import { COOKIE_NAME } from '../constants.js';
 
 const CLEANUP_INTERVAL_MS = 60 * 60 * 1000; // 1 hour
@@ -33,7 +40,17 @@ declare module 'fastify' {
   interface FastifyRequest {
     user: typeof users.$inferSelect | null;
     /** How the request authenticated; null when it did not (or on a public route). */
-    authMethod: 'session' | 'api_token' | null;
+    authMethod: 'session' | 'api_token' | 'oauth' | null;
+    /** Set for an OAuth access token (`csat_`); null otherwise. */
+    oauth: { grantId: string; clientId: string; scopes: OAuthScope[] } | null;
+  }
+  interface FastifyInstance {
+    /** Per-boot marker the MCP endpoint sets on its internal dispatch to /api (ADR-043). */
+    mcpDispatchMarker: McpDispatchMarker;
+    /** Counts a failed credential on the shared limiter (also used by the token endpoint). */
+    countFailedCredential(
+      request: FastifyRequest,
+    ): Promise<{ exceeded: boolean; retryAfterSeconds: number }>;
   }
 }
 
@@ -67,13 +84,24 @@ export function requireRole(...roles: UserRole[]): preHandlerHookHandler {
 
 const BEARER_PATTERN = /^bearer\s+(.+)$/i;
 
-/** Returns the secret of an "Authorization: Bearer cst_..." header, else null. */
-function extractApiTokenSecret(header: string | undefined): string | null {
+/**
+ * Returns the secret of an "Authorization: Bearer cst_..." (personal API token) or
+ * "Bearer csat_..." (OAuth access token) header, else null.
+ */
+function extractBearer(
+  header: string | undefined,
+): { kind: 'api_token' | 'oauth'; secret: string } | null {
   if (!header) return null;
   const match = BEARER_PATTERN.exec(header.trim());
   const value = match?.[1];
-  if (!value?.startsWith(apiTokenService.API_TOKEN_PREFIX)) return null;
-  return value;
+  if (!value) return null;
+  if (value.startsWith(apiTokenService.API_TOKEN_PREFIX)) {
+    return { kind: 'api_token', secret: value };
+  }
+  if (value.startsWith(oauthTokenService.OAUTH_ACCESS_TOKEN_PREFIX)) {
+    return { kind: 'oauth', secret: value };
+  }
+  return null;
 }
 
 export default fp(
@@ -81,12 +109,24 @@ export default fp(
     // Decorate request with user property
     fastify.decorateRequest('user', null);
     fastify.decorateRequest('authMethod', null);
+    fastify.decorateRequest('oauth', null);
+    fastify.decorate('mcpDispatchMarker', createDispatchMarker());
 
     // Own counter for failed API token attempts (separate from the login limiter).
     // Key generator and /64 handling come from the global rate-limit settings.
     const limitFailedToken = fastify.createRateLimit({
       max: fastify.config.authRateLimitMax,
       timeWindow: fastify.config.authRateLimitWindow,
+    });
+
+    fastify.decorate('countFailedCredential', async (request: FastifyRequest) => {
+      // No allowList is configured, so the limiter never answers isAllowed: true without a
+      // counter; the assertion only exposes the fields of the counted branch.
+      const limit = (await limitFailedToken(request)) as Extract<
+        Awaited<ReturnType<typeof limitFailedToken>>,
+        { isAllowed: false }
+      >;
+      return { exceeded: limit.isExceeded, retryAfterSeconds: limit.ttlInSeconds };
     });
 
     // Start periodic cleanup of expired sessions
@@ -98,6 +138,22 @@ export default fp(
         }
       } catch (err) {
         fastify.log.error({ err }, 'Failed to clean up expired sessions');
+      }
+      try {
+        const c = oauthService.cleanupExpired(fastify.db);
+        const total =
+          c.requests +
+          c.codesAndAccess +
+          c.usedRefresh +
+          c.inactiveGrants +
+          c.deadGrants +
+          c.pendingClients +
+          c.staleClients;
+        if (total > 0) {
+          fastify.log.info(c, 'Cleaned up OAuth records');
+        }
+      } catch (err) {
+        fastify.log.error({ err }, 'Failed to clean up OAuth records');
       }
     }, CLEANUP_INTERVAL_MS);
 
@@ -113,7 +169,7 @@ export default fp(
       // The matched route pattern decides.
       // Not-found requests have no pattern, the static handler's pattern is a
       // wildcard, and non-API routes (e.g. DAV with its own auth) are outside /api/.
-      const routeUrl = request.routeOptions?.url;
+      const routeUrl = request.routeOptions.url;
       if (!routeUrl || !routeUrl.startsWith('/api/')) {
         return;
       }
@@ -121,22 +177,67 @@ export default fp(
       const route = normalizeRouteUrl(routeUrl);
       const isPublicRoute = PUBLIC_ROUTES.has(route);
 
-      // A personal API token ("Authorization: Bearer cst_...") decides alone: the cookie
-      // is not read. Other Authorization values are ignored.
-      const bearer = isPublicRoute ? null : extractApiTokenSecret(request.headers.authorization);
-      if (bearer !== null) {
-        const validated = apiTokenService.validateToken(fastify.db, bearer);
+      // A personal API token ("Bearer cst_...") or an OAuth access token ("Bearer csat_...")
+      // decides alone: the cookie is not read. Other Authorization values are ignored.
+      const bearer = isPublicRoute ? null : extractBearer(request.headers.authorization);
+
+      // Counts a failed credential; 429 once the shared limit is exceeded, else 401.
+      const rejectCredential = async (): Promise<never> => {
+        const failed = await fastify.countFailedCredential(request);
+        if (failed.exceeded) {
+          reply.header('Retry-After', failed.retryAfterSeconds);
+          throw new AppError(
+            'RATE_LIMIT_EXCEEDED',
+            429,
+            `Too many requests. Please try again after ${failed.retryAfterSeconds} seconds.`,
+          );
+        }
+        throw new UnauthorizedError('Authentication required');
+      };
+
+      // An OAuth access token works only inside an MCP tool call (active MCP + dispatch marker).
+      // Without the marker the token is not even looked up. The cookie is never read.
+      if (bearer?.kind === 'oauth') {
+        const markerOk =
+          fastify.mcpActivation.active &&
+          fastify.mcpDispatchMarker.matches(request.headers[MCP_DISPATCH_HEADER]);
+        const validated = markerOk
+          ? oauthTokenService.validateAccessToken(fastify.db, bearer.secret)
+          : null;
         if (!validated) {
-          const limit = await limitFailedToken(request);
-          if (!limit.isAllowed && limit.isExceeded) {
-            reply.header('Retry-After', limit.ttlInSeconds);
-            throw new AppError(
-              'RATE_LIMIT_EXCEEDED',
-              429,
-              `Too many requests. Please try again after ${limit.ttlInSeconds} seconds.`,
-            );
-          }
-          throw new UnauthorizedError('Authentication required');
+          return rejectCredential();
+        }
+        try {
+          oauthTokenService.touchOAuthUse(fastify.db, validated);
+        } catch (err) {
+          fastify.log.error(
+            { err, grantId: validated.grantId },
+            'Failed to record OAuth token use',
+          );
+        }
+        const decision = isOAuthRouteAllowed(
+          request.method,
+          route,
+          validated.scopes,
+          request.params as Record<string, unknown> | undefined,
+          validated.user.id,
+        );
+        if (decision === 'session_required') throw new SessionRequiredError();
+        if (decision === 'insufficient_scope') throw new OAuthInsufficientScopeError();
+        request.user = validated.user;
+        request.authMethod = 'oauth';
+        request.oauth = {
+          grantId: validated.grantId,
+          clientId: validated.clientId,
+          scopes: validated.scopes,
+        };
+        return;
+      }
+
+      if (bearer?.kind === 'api_token') {
+        const validated = apiTokenService.validateToken(fastify.db, bearer.secret);
+        if (!validated) {
+          return rejectCredential();
         }
 
         // Record the use after every successful validation, also when the policy refuses.
@@ -173,6 +274,6 @@ export default fp(
   },
   {
     name: 'auth',
-    dependencies: ['config', 'db', 'rate-limit'],
+    dependencies: ['config', 'db', 'rate-limit', 'mcp-enablement'],
   },
 );

@@ -10,9 +10,10 @@
 import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import zlib from 'node:zlib';
 import BetterSqlite3 from 'better-sqlite3';
-import { runMigrations } from '../db/migrate.js';
+import { listMigrationFiles, runMigrations } from '../db/migrate.js';
 import { registerSqlFunctions } from '../db/sqlFunctions.js';
 
 /** A well-formed stored password hash (never verifiable): what login accepts the shape of. */
@@ -120,6 +121,26 @@ export function migratedDatabase(edit?: (db: BetterSqlite3.Database) => void): B
         db.prepare(
           `INSERT INTO api_tokens (id, user_id, name, token_hash, token_hint, created_at)
            VALUES ('t1', 'u1', 'Token', 'hash-1', 'abcd', '2026-01-01')`,
+        ).run();
+        db.prepare(
+          `INSERT INTO oauth_clients (id, client_name, redirect_uris, grant_types, created_at, last_used_at)
+           VALUES ('csc_00000000000000000000000000000001', 'Agent', '["https://app.example.com/cb"]', '["authorization_code","refresh_token"]', '2026-01-01', '2026-01-01')`,
+        ).run();
+        db.prepare(
+          `INSERT INTO oauth_grants (id, user_id, client_id, scope, resource, redirect_uri, redirect_uri_given, code_challenge, created_at, activated_at)
+           VALUES ('g1', 'u1', 'csc_00000000000000000000000000000001', 'project', 'https://cornerstone.example.com/mcp', 'https://app.example.com/cb', 1, 'challenge', '2026-01-01', '2026-01-01')`,
+        ).run();
+        db.prepare(
+          `INSERT INTO oauth_tokens (id, grant_id, kind, token_hash, scope, created_at, expires_at)
+           VALUES ('ot-access', 'g1', 'access', 'oauth-hash-access', 'project', '2026-01-01', '2099-01-01')`,
+        ).run();
+        db.prepare(
+          `INSERT INTO oauth_tokens (id, grant_id, kind, token_hash, scope, created_at)
+           VALUES ('ot-refresh', 'g1', 'refresh', 'oauth-hash-refresh', 'project', '2026-01-01')`,
+        ).run();
+        db.prepare(
+          `INSERT INTO oauth_authorization_requests (id, client_id, redirect_uri, redirect_uri_given, scope, code_challenge, resource, created_at, expires_at)
+           VALUES ('csq_pending', 'csc_00000000000000000000000000000001', 'https://app.example.com/cb', 1, 'project', 'challenge', 'https://cornerstone.example.com/mcp', '2026-01-01', '2099-01-01')`,
         ).run();
         db.prepare(
           `INSERT INTO photos (id, entity_type, entity_id, filename, original_filename, mime_type, file_size, created_at, updated_at)
@@ -230,4 +251,34 @@ export function forgedIndexDatabase(): Buffer {
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+}
+
+const MIGRATIONS_DIR = fileURLToPath(new URL('../db/migrations/', import.meta.url));
+
+/** File name of the newest migration, whatever it is. */
+export function lastMigrationName(): string {
+  return listMigrationFiles().at(-1)!;
+}
+
+/** The tables the newest migration creates, in file order. */
+export function lastMigrationTables(): string[] {
+  const text = readFileSync(join(MIGRATIONS_DIR, lastMigrationName()), 'utf-8')
+    .split('\n')
+    .filter((line) => !line.trimStart().startsWith('--'))
+    .join('\n');
+  const names = [...text.matchAll(/CREATE TABLE\s+(?:IF NOT EXISTS\s+)?"?(\w+)"?/gi)].map(
+    (m) => m[1]!,
+  );
+  if (names.length === 0) {
+    throw new Error(`${lastMigrationName()} creates no table`);
+  }
+  return names;
+}
+
+/** Puts a migrated database back one migration: drops its tables and forgets its record. */
+export function undoLastMigration(db: BetterSqlite3.Database): void {
+  for (const table of [...lastMigrationTables()].reverse()) {
+    db.exec(`DROP TABLE ${table}`);
+  }
+  db.prepare('DELETE FROM _migrations WHERE name = ?').run(lastMigrationName());
 }

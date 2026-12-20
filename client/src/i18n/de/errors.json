@@ -65,5 +65,8 @@
   "SUBMISSION_ALREADY_REVERTED": "Diese Einreichung wurde bereits rückgängig gemacht.",
   "SUBMISSION_CHANGED": "Einige Rechnungen haben sich seit der Einreichung geändert, daher kann sie nicht rückgängig gemacht werden.",
   "SESSION_REQUIRED": "Melde dich in deinem Browser an, um das zu tun. Ein API-Token reicht dafür nicht aus.",
-  "API_TOKEN_LIMIT_REACHED": "Du hast das Limit für API-Tokens erreicht. Widerrufe eines, um ein neues zu erstellen."
+  "API_TOKEN_LIMIT_REACHED": "Du hast das Limit für API-Tokens erreicht. Widerrufe eines, um ein neues zu erstellen.",
+  "OAUTH_REQUEST_NOT_FOUND": "Diese Verbindungsanfrage ist abgelaufen oder nicht mehr verfügbar. Starte die Verbindung in der App erneut.",
+  "OAUTH_GRANT_LIMIT_REACHED": "Du hast das Limit für verbundene Apps erreicht. Widerrufe eine, um eine andere zu verbinden.",
+  "OAUTH_INSUFFICIENT_SCOPE": "Diese verbundene App hat keine Berechtigung zur Verwaltung."
 }

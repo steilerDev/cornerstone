@@ -12,6 +12,7 @@
 
 ## Stories and bugs, newest first
 
+- [Story #2421 OAuth server route tests](story-2421-oauth-server-route-tests.md) (2026-12-20) — jest OOM recipe, oauthFlow harness, unique-IP rule, AJV leniency, auth.test allowlist gap
 - [Story #2405 Backups upload/download client tests](story-2405-backups-client-tests.md) (2026-12-07) — fake XHR + real-api harness, status-by-role trap, 2 focus defects pinned
 - [Story #2258 vocabulary + term-hint tests](story-2258-vocabulary-german-tests.md) (2026-11-25) — --changedSince for json ripple, disk-walk guards, popover quirks, Unteraufgabe glossary gap
 - [Story #2252 Documents page tests](story-2252-documents-page-tests.md) (2026-11-15) — no planned route left, waitFor-render OOM, hasMore needs >100 rows, SidePanel/Sheet quirks
@@ -128,3 +129,4 @@
 - [archive-2026-04.md](archive-2026-04.md) — CostBreakdownTable chain, BudgetBar mock anti-pattern, ESM spyOn anti-pattern, AJV removeAdditional (overlaps 04-to-05)
 - [archive-2026-03-gaps.md](archive-2026-03-gaps.md) — coverage gaps 2-7, backup/restore, ManagePage, CalDAV/CardDAV, i18n, Modal, dashboards (overlaps 02-to-03)
 - [archive-2026-02-03-features.md](archive-2026-02-03-features.md) — vendors/invoices/budget-sources/subsidies pages, CPM engine, calendar/gantt (overlaps 02-to-03)
+- [Jest in-band/heap + race Proxy](gotcha-jest-inband-heap-and-race-proxy.md) (2026-12) — -i + 6 GB heap in sandbox; Proxy tx to cover lost-race branches

@@ -14,17 +14,24 @@ import { join } from 'node:path';
 import { drizzle } from 'drizzle-orm/better-sqlite3';
 import { disposableTempDir } from '../test-helpers/disposables.js';
 import type { DisposableTempDir } from '../test-helpers/disposables.js';
-import { backupArchive, migratedDatabase } from '../test-helpers/backupArchives.js';
+import {
+  backupArchive,
+  lastMigrationTables,
+  migratedDatabase,
+  undoLastMigration,
+} from '../test-helpers/backupArchives.js';
 import type { AppConfig } from '../plugins/config.js';
 
 const require = createRequire(import.meta.url);
 const RealDatabase = require('better-sqlite3') as typeof BetterSqlite3;
 
 const flags = { full: false, journal: false };
+// Computed before the mock is registered: the first table of the newest migration
+const LAST_TABLE_PATTERN = new RegExp(`CREATE TABLE[^;]*\\b${lastMigrationTables()[0]}\\b`, 'i');
 
 class PatchedDatabase extends RealDatabase {
   override exec(sql: string): this {
-    if (flags.full && /api_tokens/.test(sql) && /CREATE TABLE/i.test(sql)) {
+    if (flags.full && LAST_TABLE_PATTERN.test(sql)) {
       throw Object.assign(new Error('database or disk is full'), { code: 'SQLITE_FULL' });
     }
     return super.exec(sql);
@@ -54,11 +61,7 @@ const { isUploadInProgress } = await import('./backupUploadService.js');
 let dir: DisposableTempDir;
 
 /** A database that has one pending migration (the last one, whose table is dropped). */
-const pending = (): Buffer =>
-  migratedDatabase((db) => {
-    db.exec('DROP TABLE api_tokens');
-    db.prepare(`DELETE FROM _migrations WHERE name = (SELECT MAX(name) FROM _migrations)`).run();
-  });
+const pending = (): Buffer => migratedDatabase((db) => undoLastMigration(db));
 
 beforeEach(() => {
   dir = disposableTempDir('cornerstone-failure-modes-');
