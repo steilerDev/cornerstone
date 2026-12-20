@@ -1,4 +1,4 @@
-import Fastify from 'fastify';
+import Fastify, { LogController } from 'fastify';
 import type { FastifyInstance } from 'fastify';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -68,6 +68,8 @@ import apiTokenRoutes from './routes/apiTokens.js';
 import oauthGrantRoutes from './routes/oauthGrants.js';
 import oauthConsentRoutes from './routes/oauthConsent.js';
 import oauthRoutes from './routes/oauth.js';
+import mcpRoutes from './mcp/mcpEndpoint.js';
+import { isMcpDispatchRequest } from './mcp/mcpLogging.js';
 import davRoutes from './routes/dav.js';
 import backupRoutes from './routes/backups.js';
 import undoRoutes from './routes/undo.js';
@@ -84,11 +86,16 @@ import { hashPassword, verifyPassword } from './services/userService.js';
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
 export async function buildApp(): Promise<FastifyInstance> {
-  const app = Fastify({
+  const app: FastifyInstance = Fastify({
     logger: {
       level: process.env.LOG_LEVEL || 'info',
     },
     trustProxy: process.env.TRUST_PROXY === 'true',
+    // Internal MCP tool-call requests carry the tool arguments in their URL: no request log lines
+    // for them (ADR-041 §6, ADR-043 §10)
+    logController: new LogController({
+      disableRequestLogging: (req) => isMcpDispatchRequest(app, req.headers),
+    }),
   });
 
   // MCP tool registry (ADR-043 §11): collects every /api route; frozen at onReady
@@ -168,6 +175,9 @@ export async function buildApp(): Promise<FastifyInstance> {
   await app.register(oauthGrantRoutes, { prefix: '/api/users/me/oauth-grants' });
   await app.register(oauthConsentRoutes, { prefix: '/api/oauth/authorization-requests' });
   await app.register(oauthRoutes);
+
+  // MCP endpoint (ADR-043 §10): POST /mcp, outside /api
+  await app.register(mcpRoutes);
 
   // Work item routes
   await app.register(workItemRoutes, { prefix: '/api/work-items' });
@@ -405,7 +415,12 @@ export async function buildApp(): Promise<FastifyInstance> {
     // SPA fallback: serve index.html for any non-API route
     app.setNotFoundHandler((request, reply) => {
       // API and legacy feed routes: return JSON 404 (unchanged behavior)
-      if (request.url.startsWith('/api/') || request.url.startsWith('/feeds/')) {
+      // /mcp/... is no SPA route either: only POST /mcp exists (ADR-043 §10)
+      if (
+        request.url.startsWith('/api/') ||
+        request.url.startsWith('/feeds/') ||
+        request.url.startsWith('/mcp/')
+      ) {
         const response: ApiErrorResponse = {
           error: {
             code: 'ROUTE_NOT_FOUND',
@@ -445,7 +460,7 @@ export async function buildApp(): Promise<FastifyInstance> {
   } else {
     // Development: no static files, just API
     app.setNotFoundHandler((request, reply) => {
-      if (request.url.startsWith('/api/')) {
+      if (request.url.startsWith('/api/') || request.url.startsWith('/mcp/')) {
         const response: ApiErrorResponse = {
           error: {
             code: 'ROUTE_NOT_FOUND',

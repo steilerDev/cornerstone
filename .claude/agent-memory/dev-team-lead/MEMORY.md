@@ -103,4 +103,5 @@ You operate in three modes: `[MODE: spec]`, `[MODE: review]`, `[MODE: commit]`. 
 - [OAuth server specs](oauth-server-specs.md) — SPA fallback vs inactive 404, auth-first on /api, pinned session-only + non-/api lists, ErrorCode→errors.json, per-boot activation captured once, backup fixtures + credential tables
 - [MCP tool registry specs](mcp-tool-registry-specs.md) — measure routes w/o DB, schema-less ambiguity, body combinators, role source, policy vs registry, binary scan, inject dot segments
 - [OAuth consent specs](oauth-consent-specs.md) — E2E MCP inactive, grants listed after exchange, banned en copy (Project/Manage), RelatedList limits, Auth-section sweeps, unfailable after-unmount tests, WebKit goto after fulfilled loopback
+- [MCP endpoint specs](mcp-endpoint-specs.md) — SDK legacy leg answers SSE, maxSubscriptions 0, batch cap 100, logger guard, http token endpoint refused, dead route handler
 - [Backup transfer specs](backup-transfer-specs.md) — early-refusal drain, parse-before-auth 415, VACUUM INTO vs secure_delete residue, tar strict side effects, toy-DB fixtures
