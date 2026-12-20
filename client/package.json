@@ -13,7 +13,7 @@
     "@cornerstone/shared": "*",
     "@floating-ui/react": "0.27.20",
     "i18next": "27.2.16",
-    "konva": "10.11.0",
+    "konva": "10.14.0",
     "nanoid": "6.0.2",
     "pdf-lib": "1.17.1",
     "pdfmake": "0.3.16",
@@ -21,7 +21,7 @@
     "react-dom": "19.3.1",
     "react-i18next": "18.0.3",
     "react-konva": "19.3.2",
-    "react-router-dom": "7.18.7"
+    "react-router-dom": "7.18.8"
   },
   "devDependencies": {
     "@babel/core": "8.0.6",
