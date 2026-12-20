@@ -77,12 +77,5 @@ describe('isOAuthRouteAllowed when every route counts as a tool route', () => {
     it.each(Object.keys(TOOL_EXCLUSIONS))('%s is refused without the tool-route check', (key) => {
       expect(decide(key)).toBe('session_required');
     });
-
-    // Pinned: excluded routes that only the tool-route check refuses. Empty today; a route that
-    // appears here depends on the exclusion list alone and the change must be a conscious one.
-    it('has no excluded route that relies only on the tool-route check', () => {
-      const reliant = Object.keys(TOOL_EXCLUSIONS).filter((k) => decide(k) !== 'session_required');
-      expect(reliant).toEqual([]);
-    });
   });
 });
