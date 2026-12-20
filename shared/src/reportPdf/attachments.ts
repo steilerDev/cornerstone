@@ -2,6 +2,7 @@
  * Attachment acquisition for the multi-PDF split (#2161): fetch each linked invoice PDF once,
  * validate it with pdf-lib and cache the bytes by documentId so sizing and merging share them.
  */
+import { isAbortError } from './abort.js';
 import type { SourceReportResponse } from '../types/sourceReport.js';
 import type {
   AcquireResult,
@@ -22,10 +23,6 @@ export interface AcquireOptions {
   skipFetch?: ReadonlySet<number>;
   signal?: AbortSignal;
   onProgress?: (done: number, total: number) => void;
-}
-
-function isAbortError(err: unknown): boolean {
-  return err instanceof DOMException && err.name === 'AbortError';
 }
 
 /** Number of (invoice, document) pairs across the included invoices. */

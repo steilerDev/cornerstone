@@ -110,9 +110,31 @@ Some actions are never available to an agent, whatever scopes it has:
 - Create, list or revoke personal API tokens or DAV tokens
 - Approve or refuse a consent request, or list or revoke connected apps
 - Download or upload a backup file
-- Send or receive file content: photos, Paperless-ngx documents, and reports as files
+- Send or receive file content: photos, Paperless-ngx documents, and reports as files (an agent can file a bank report in Paperless-ngx, see below, but never receives the file)
 
 An agent cannot attach a photo or a PDF, and it cannot open the file itself. It can read the text that Paperless-ngx extracted from a document. Use the browser for the files.
+
+## File a bank report in Paperless-ngx
+
+The tool `post_source_reports_paperless_upload` builds the same bank report as the bank report wizard in [Bank Reports](../budget/bank-reports). It files the report in Paperless-ngx as new PDF documents. The tool needs the [Paperless-ngx integration](../documents/setup). Without it, the tool answers that Paperless-ngx is not configured.
+
+The tool returns facts only: the Paperless-ngx task ids, the file names and sizes, the invoice count, the skipped documents and the warnings. It never returns the PDF. Find the documents in Paperless-ngx.
+
+:::caution Every call files new documents
+A repeated call files the report again. There is no duplicate check. If a call times out on the agent's side, check Paperless-ngx before you ask the agent to repeat it. The server may still finish and file the report. If a later part of a multi-file report fails, the error lists the task ids that were already filed.
+:::
+
+The call does not mark invoices as submitted. Do that in the wizard with **Mark as submitted**, or ask the agent to call `post_source_reports_mark_claimed`.
+
+For AI-written texts, the agent first calls `post_source_reports_generate_content`. It then passes the cover letter and usage texts into the filing call. The Paperless-ngx tag, correspondent and document-type ids must exist. An unknown id is refused before anything is generated.
+
+| Limit | What happens |
+| --- | --- |
+| One report at a time per server | A second call is refused. Wait 30 seconds, then retry. |
+| Documents over 25 MB | Left out. The document is listed under skipped documents. |
+| Attached documents over 75 MB in total | The call is refused. Leave out some documents or invoices, then try again. |
+| Preparing the report | At most 45 seconds. If Paperless-ngx does not answer in time, the call fails and nothing is filed. |
+| Title | 1 to 100 characters |
 
 ## Review and revoke connected apps
 
@@ -146,6 +168,8 @@ The server also limits failed sign-in attempts. See [Authentication Rate Limitin
 **A tool is reported as unknown.** The tool is not available to your account or to this connection. Members do not see tools that need the admin role. Administrators see the user and backup tools that change data only when the app has the **Administration** scope; see the next entry.
 
 **An admin tool asks you to sign in again.** You are an administrator, but the connected app has only the **All building data** scope. Connect it again and ask for the admin scope: for `sbx`, add it with `--scope admin`. For other apps, check **Administration** on the consent screen if the app offers it.
+
+**The bank report tool answers that a report is being generated.** One report is built at a time. Wait 30 seconds and retry.
 
 **The claude.ai connector cannot connect.** claude.ai connects from the internet. Check that the server is reachable on `https://` from outside your network.
 

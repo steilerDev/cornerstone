@@ -9,7 +9,7 @@ import {
 
 const NAMES = ['a_tool', 'b_tool', 'c_tool'];
 const HASH = visibleSetHash(NAMES);
-const TOTAL = 207;
+const TOTAL = 208;
 const raw = (value: unknown): string => Buffer.from(JSON.stringify(value)).toString('base64url');
 
 describe('visibleSetHash', () => {

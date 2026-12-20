@@ -1,4 +1,6 @@
 import type { AttachmentType } from './document.js';
+import type { ReportSkipReason } from '../lib/reportKeys.js';
+import type { AppLocale } from '../lib/formatting.js';
 import type { BudgetSourceType } from './budgetSource.js';
 import type { InvoiceStatus, InvoiceDepositStatus, InvoiceDepositEntryType } from './invoice.js';
 
@@ -168,4 +170,77 @@ export interface GenerateReportContentResponse {
   letterSubject: string;
   letterBody: string;
   descriptions: Record<string, string>;
+}
+
+/** Report columns an agent may hide (`allocatedAmount` is always shown). Story #2426. */
+export const REPORT_HIDEABLE_COLUMNS = [
+  'vendor',
+  'invoiceNumber',
+  'date',
+  'status',
+  'invoiceAmount',
+  'usage',
+] as const;
+export type ReportHideableColumn = (typeof REPORT_HIDEABLE_COLUMNS)[number];
+
+/** Kinds of size warning a filed report can carry. */
+export const FILE_REPORT_WARNING_KINDS = [
+  'oversizedAttachment',
+  'reportExceedsLimit',
+  'partOverLimit',
+] as const;
+export type FileSourceReportWarningKind = (typeof FILE_REPORT_WARNING_KINDS)[number];
+
+/** Request to create a bank report on the server and file it in Paperless-ngx. Story #2426. */
+export interface FileSourceReportRequest {
+  type: SourceReportType;
+  sourceId: string;
+  language: AppLocale;
+  includedInvoiceIds?: string[];
+  excludedLineIds?: string[];
+  includeCoverLetter?: boolean;
+  attachDocuments?: boolean;
+  hiddenColumns?: ReportHideableColumn[];
+  maxFileSizeMb?: number;
+  coverLetter?: {
+    sender?: string;
+    recipient?: string;
+    reference?: string;
+    subject?: string;
+    body?: string;
+    signature?: string;
+  };
+  /** Invoice id -> usage text. */
+  usageTexts?: Record<string, string>;
+  title: string;
+  /** Paperless tag ids (the filter tag is always added). */
+  tags?: number[];
+  /** Paperless correspondent id. */
+  correspondent?: number;
+  /** Paperless document type id. */
+  documentType?: number;
+}
+
+/** A size warning of a filed report: ids and sizes only, never names or titles. */
+export interface FileSourceReportWarning {
+  kind: FileSourceReportWarningKind;
+  /** 0-based part index; null where the kind has none. */
+  partIndex: number | null;
+  documentId: number | null;
+  sizeBytes: number;
+  limitBytes: number;
+}
+
+/** Response of filing a bank report: Paperless task ids and part facts, never the file. */
+export interface FileSourceReportResponse {
+  /** `taskIds[i]` belongs to `parts[i]`. */
+  taskIds: string[];
+  parts: Array<{ fileName: string; sizeBytes: number }>;
+  invoiceCount: number;
+  skippedDocuments: Array<{
+    invoiceId: string;
+    documentId: number;
+    reason: ReportSkipReason;
+  }>;
+  warnings: FileSourceReportWarning[];
 }

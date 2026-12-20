@@ -5,12 +5,13 @@
   "type": "module",
   "main": "./dist/server.js",
   "scripts": {
-    "dev": "tsc -b && npm run copy-migrations && concurrently -k -n tsc,node -c yellow,blue \"tsc -b --watch --preserveWatchOutput\" \"node --watch dist/server.js\"",
-    "build": "tsc && npm run copy-migrations",
+    "dev": "tsc -b && npm run copy-migrations && npm run copy-report-locales && concurrently -k -n tsc,node -c yellow,blue \"tsc -b --watch --preserveWatchOutput\" \"node --watch dist/server.js\"",
+    "build": "tsc && npm run copy-migrations && npm run copy-report-locales",
     "copy-migrations": "node scripts/copyMigrations.mjs",
     "start": "node dist/server.js",
     "typecheck": "tsc --noEmit",
-    "db:migrate": "npm run copy-migrations && node dist/db/runMigrate.js"
+    "db:migrate": "npm run copy-migrations && node dist/db/runMigrate.js",
+    "copy-report-locales": "node scripts/copyReportLocales.mjs"
   },
   "dependencies": {
     "@cornerstone/shared": "*",
@@ -25,14 +26,18 @@
     "drizzle-orm": "0.45.4",
     "fastify": "5.12.8",
     "fastify-plugin": "6.0.1",
+    "i18next": "27.2.16",
     "ical-generator": "11.1.4",
     "node-cron": "4.6.0",
     "openid-client": "6.9.1",
+    "pdf-lib": "1.17.1",
+    "pdfmake": "0.3.16",
     "sharp": "0.35.5",
     "tar": "8.1.7",
     "vcard-creator": "1.1.0"
   },
   "devDependencies": {
-    "@types/better-sqlite3": "9.6.0"
+    "@types/better-sqlite3": "9.6.0",
+    "@types/pdfmake": "0.3.6"
   }
 }

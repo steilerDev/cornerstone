@@ -565,7 +565,7 @@ describe('lifecycle', () => {
     controller.freeze({ error: jest.fn(), info: jest.fn() });
     // Nothing was collected, so every catalog and exclusion key is stale.
     expect(controller.list()).toEqual([]);
-    expect(controller.problems).toHaveLength(237);
+    expect(controller.problems).toHaveLength(238);
     expect(controller.problems.every((p) => p.code === 'stale-entry')).toBe(true);
   });
 });

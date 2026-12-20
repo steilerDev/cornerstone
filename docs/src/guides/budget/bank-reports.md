@@ -107,6 +107,8 @@ From here you can:
 - **Download PDF(s)** -- saves the report to your device
 - **Upload to Paperless** -- if [Paperless-ngx integration](../documents/setup) is configured, uploads the generated PDF(s) directly into your document library
 
+An AI agent connected through MCP can also file the report in Paperless-ngx. See [Connect an AI agent](../users/connect-an-ai-agent#file-a-bank-report-in-paperless-ngx).
+
 #### Multi-File Reports
 
 If you set a max file size in step 4 and the report exceeds it, the report is automatically split across multiple PDF files. The first file's cover letter notes "This report is sent in multiple attachments." Continuation files each have their own cover letter (with reference, date, closing, and signature fields) but no repeated totals or table headers -- they continue directly from where the previous file left off.

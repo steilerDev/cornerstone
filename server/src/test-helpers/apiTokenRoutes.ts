@@ -197,6 +197,7 @@ export const ALLOWED_ROUTES: readonly string[] = [
   'POST /api/source-reports/batches/:batchId/revert',
   'POST /api/source-reports/generate-content',
   'POST /api/source-reports/mark-claimed',
+  'POST /api/source-reports/paperless-upload',
   'POST /api/subsidy-programs',
   'POST /api/subsidy-programs/:id/items',
   'POST /api/trades',

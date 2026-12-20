@@ -42,6 +42,8 @@ const OPEN_WORLD = [
   'POST /api/invoices/auto-itemize/preview',
   'POST /api/invoices/auto-itemize/merge-lines',
   'POST /api/source-reports/generate-content',
+  // files the report in Paperless-ngx (#2426)
+  'POST /api/source-reports/paperless-upload',
   // search and links that call Paperless-ngx
   'GET /api/search',
   'GET /api/document-links',
@@ -53,8 +55,8 @@ const keysWith = (pick: (hints: ToolHints) => boolean): string[] =>
   entries.filter(([, e]) => e.hints && pick(e.hints)).map(([key]) => key);
 
 describe('TOOL_CATALOG', () => {
-  it('has 207 entries and is frozen', () => {
-    expect(entries).toHaveLength(207);
+  it('has 208 entries and is frozen', () => {
+    expect(entries).toHaveLength(208);
     expect(Object.isFrozen(TOOL_CATALOG)).toBe(true);
   });
 
@@ -157,6 +159,20 @@ describe('TOOL_CATALOG', () => {
           expect(typeof value).toBe('boolean');
         }
       }
+    });
+  });
+
+  describe('POST /api/source-reports/paperless-upload (#2426)', () => {
+    const entry = TOOL_CATALOG['POST /api/source-reports/paperless-upload'];
+
+    it('is described as filing a new PDF on every call without marking invoices submitted', () => {
+      expect(entry?.summary).toBe(
+        'File a bank report as new PDFs in Paperless-ngx on every call; does not mark invoices submitted',
+      );
+    });
+
+    it('is open-world only: not read-only, not destructive, not idempotent', () => {
+      expect(entry?.hints).toEqual({ openWorldHint: true });
     });
   });
 
