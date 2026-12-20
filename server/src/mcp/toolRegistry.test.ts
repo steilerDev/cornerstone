@@ -325,17 +325,6 @@ describe('MCP tool registry against the real app', () => {
       expect(refused.map((t) => t.key)).toEqual([]);
     });
 
-    // Mutation caught: an exclusion that the policy would still allow.
-    it('allows no excluded route, whatever the scope', () => {
-      const allowed = Object.keys(TOOL_EXCLUSIONS).filter((key) => {
-        const [method, pattern] = split(key);
-        return (
-          isOAuthRouteAllowed(method, pattern, ['project', 'admin'], { id: 'x' }, 'u') === 'allowed'
-        );
-      });
-      expect(allowed).toEqual([]);
-    });
-
     it('refuses every route that is not a tool', () => {
       const notTools = [...collected.keys()].filter((k) => !byKey.has(k));
       expect(notTools).toHaveLength(30);

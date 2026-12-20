@@ -2,7 +2,6 @@ import { describe, it, expect } from '@jest/globals';
 import { TOOL_EXCLUSION_REASONS, TOOL_EXCLUSIONS } from './toolExclusions.js';
 import { TOOL_CATALOG } from './toolCatalog.js';
 import {
-  isOAuthRouteAllowed,
   OAUTH_FILE_TRANSFER_ROUTES,
   OAUTH_NEVER_ROUTES,
   OAUTH_NEVER_ROUTE_PREFIXES,
@@ -130,13 +129,5 @@ describe('TOOL_EXCLUSIONS', () => {
   ])('does not exclude %s', (key) => {
     expect(Object.hasOwn(TOOL_EXCLUSIONS, key)).toBe(false);
     expect(Object.hasOwn(TOOL_CATALOG, key)).toBe(true);
-  });
-
-  // Mutation caught: a session-only exclusion that the policy would let an OAuth token call.
-  it.each(keysOf('session-only'))('%s is session_required for an OAuth token', (key) => {
-    const [method, route] = key.split(' ') as [string, string];
-    expect(isOAuthRouteAllowed(method, route, ['project', 'admin'], { id: 'other' }, 'u')).toBe(
-      'session_required',
-    );
   });
 });

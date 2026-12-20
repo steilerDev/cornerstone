@@ -7,6 +7,7 @@ jest.unstable_mockModule('../mcp/toolRoutes.js', () => ({
   toolRouteKey: (method: string, url: string) => `${method} ${url}`,
 }));
 const { isOAuthRouteAllowed, OAUTH_FILE_TRANSFER_ROUTES } = await import('./oauthPolicy.js');
+const { TOOL_EXCLUSIONS } = await import('../mcp/toolExclusions.js');
 
 describe('isOAuthRouteAllowed when every route counts as a tool route', () => {
   it('still refuses an unknown family through the token policy (final branch)', () => {
@@ -60,5 +61,28 @@ describe('isOAuthRouteAllowed when every route counts as a tool route', () => {
   it('allows an allowed-family route and GET /api/config', () => {
     expect(isOAuthRouteAllowed('GET', '/api/areas', ['project'], {}, 'u')).toBe('allowed');
     expect(isOAuthRouteAllowed('GET', '/api/config', ['project'], {}, 'u')).toBe('allowed');
+  });
+
+  // Mutation caught: removing an entry from OAUTH_FILE_TRANSFER_ROUTES (the photo and
+  // Paperless families are token-allowed, so with the tool check mocked to true nothing
+  // else refuses them). A removed never-list entry or prefix is not caught here: the token
+  // policy refuses those routes anyway (defence in depth); the pinned list contents in
+  // oauthPolicy.test.ts catch that edit.
+  describe('every excluded route', () => {
+    const decide = (key: string) => {
+      const [method, route] = key.split(' ') as [string, string];
+      return isOAuthRouteAllowed(method, route, ['project', 'admin'], { id: 'other' }, 'u');
+    };
+
+    it.each(Object.keys(TOOL_EXCLUSIONS))('%s is refused without the tool-route check', (key) => {
+      expect(decide(key)).toBe('session_required');
+    });
+
+    // Pinned: excluded routes that only the tool-route check refuses. Empty today; a route that
+    // appears here depends on the exclusion list alone and the change must be a conscious one.
+    it('has no excluded route that relies only on the tool-route check', () => {
+      const reliant = Object.keys(TOOL_EXCLUSIONS).filter((k) => decide(k) !== 'session_required');
+      expect(reliant).toEqual([]);
+    });
   });
 });
