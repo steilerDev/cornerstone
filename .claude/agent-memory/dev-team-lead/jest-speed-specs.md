@@ -1,6 +1,6 @@
 ---
 name: jest-speed-specs
-description: Hazards when speeding up the Jest suite — ts-jest transpile-only form, files only ts-jest type-checked, setupTests import graph vs unstable_mockModule, fastify getPluginName scan, test-mode DB template
+description: Hazards when speeding up the Jest suite — ts-jest transpile-only form, files only ts-jest type-checked, setupTests import graph vs unstable_mockModule, fastify getPluginName scan, sqlite addon realm, test-mode DB template
 metadata:
   type: project
 ---
@@ -23,6 +23,14 @@ Learned speccing #2431 (Jest shards 12-18 min).
   `require.cache` twice per register — cheap in production, slow under Jest's registry proxy. All route files export
   `export default async function xRoutes`, so display name = `fn.name` reproduces the production name exactly.
 - **Count call sites by matching the pattern, not by subtraction**: I specced 63 wrapped `register` calls as
-  69 minus 6 fp plugins and forgot dbPlugin and 4 `@fastify/*` registrations; the real number was 58. Grep the
+  69 minus 6 fp plugins and forgot dbPlugin and 4 `@fastify/*` registrations; the real number was 58, and 59 after #2424 added `mcpRoutes` (59 registrations of 58
+  distinct plugins, `invoiceDepositRoutes` registers twice). A rebase can add call sites too. Grep the
   exact pattern (`app.register\(\w+Routes`) before stating a number a guard test will pin.
+- **better-sqlite3 binds its JS classes to the first test file of a worker**: Node caches the `.node` addon per
+  process, so `addon.isInitialized` survives Jest's per-file registries and `SqliteError`/row factories stay in the
+  first file's realm. Later files see `err instanceof Error === false`. Order-dependent: any change to shard
+  packing or speed surfaces it (PR #2435: 7 tests in 2 files). Reproduce by forcing order with a tiny
+  `testSequencer` (DB-opening file first, `--runInBand`); fix = reset `isInitialized` per file in setupTests.
+  Proving "not caused by this PR": run the forced order with `git show origin/beta:jest.config.ts` (+ `rootDir`
+  in both the root and the base project config, or presets resolve from /tmp).
 - Module-level test hooks reset on `jest.resetModules()` (new module instance) — the fallback must be the normal path.

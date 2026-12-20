@@ -57,3 +57,14 @@ See also [[recurring-patterns]].
   per job for 270 MB of egress each).
 - Blob reporter file name embeds the `--project` filter (`report-<project>-<n>.zip`), so
   `merge-multiple` downloads don't collide; artifact names must include the project too.
+
+## Jest is transpile-only since #2431 (PR #2435)
+
+All three ts-jest transforms run `isolatedModules: true` + `diagnostics: false`, so a green local
+`npx jest <file>` proves nothing about types. CLAUDE.md Local Validation Policy now requires a
+per-workspace `npx tsc --noEmit -p <ws>/tsconfig.json` (plus `-p tsconfig.mocks.json` for root
+`__mocks__/`; `npm run build -w shared` first after a shared change, since server/client read
+`shared/dist`) — the full `npm run typecheck` stays CI-owned. The same PR added the test-only
+migrated-template db hook and `withDisplayName` route registration (wiki Architecture). **Review trap:**
+a PR whose only proof is a passing Jest run can still break CI "Type check"; and a test that asserts
+migration behaviour on a new db must switch the template off.
